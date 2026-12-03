@@ -1,0 +1,60 @@
+name: Wall Street Macro & Crypto 4H Quant v2
+
+on:
+  schedule:
+    # Run 2 minutes after every 4H UTC candle close (00:02, 04:02, 08:02, 12:02, 16:02, 20:02 UTC)
+    - cron: '2 0,4,8,12,16,20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macro-quant-4h
+  cancel-in-progress: false
+
+jobs:
+  run-macro-quant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run 4H Macro Quant Engine v2
+        env:
+          RISK_PCT: "0.02"
+          EVENT_NAME: ${{ github.event_name }}
+          PAGES_URL: ${{ vars.PAGES_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: python macro_quant.py
+
+      - name: Commit and push docs report & settlement ledger
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/
+          if git diff --staged --quiet; then
+            echo "No changes in docs/ to commit."
+          else
+            TW_TIME=$(TZ="Asia/Taipei" date "+%Y-%m-%d %H:%M UTC+8")
+            git commit -m "chore(quant): update 4H macro report & ledger (${TW_TIME})"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push
+          fi
