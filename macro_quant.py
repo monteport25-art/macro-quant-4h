@@ -2058,35 +2058,19 @@ def generate_html_report(
     )
     score_pct = max(0.0, min(100.0, (macro_snap.lag1_score + 8.0) / 16.0 * 100.0))
 
-    # Blackout Banner
-    if blackout.is_blackout and blackout.active_event:
-        ev = blackout.active_event
-        unlock_ts_ms = int((ev.event_utc + timedelta(hours=BLACKOUT_AFTER_HOURS)).timestamp() * 1000)
-        blackout_html = f"""
-        <div class="banner banner-danger">
-          <div class="banner-title">🚨 高危經濟數據熔斷鎖倉（EVENT BLACKOUT）</div>
-          <div class="banner-body">
-            觸發事件：<strong>{html.escape(ev.title)}</strong>（{html.escape(ev.event_tw_str)}）｜
-            公布前 2 小時至後 1 小時強制鎖倉封鎖新單，預計約 <strong id="blackout-countdown" data-unlock-ms="{unlock_ts_ms}">{blackout.minutes_to_unlock} 分鐘</strong>後解除（既有持倉仍持續自動更新追蹤止損）。
-          </div>
-        </div>
-        """
-    else:
-        next_ev_txt = (
-            f"下一個高危事件：<strong>{html.escape(blackout.next_event.title)}</strong>（{html.escape(blackout.next_event.event_tw_str)}）"
-            if blackout.next_event
-            else "本週目前無剩餘高危美元事件"
-        )
-        blackout_html = f"""
-        <div class="banner banner-safe">
-          <div class="banner-title">🟢 高危數據熔斷狀態：交易窗口正常開放（CLEAR）</div>
-          <div class="banner-body">
-            日曆來源：{html.escape(blackout.source)} ｜ 未來 72h 紅標事件：<strong>{len(blackout.upcoming_72h_events)}</strong> 筆 ｜ {next_ev_txt}
-          </div>
-        </div>
-        """
+    # Human-readable WAIT reason helper
+    def _friendly_wait_reason(reason: str) -> str:
+        if "EVENT_BLACKOUT" in reason:
+            return "高危經濟數據熔斷，暫停開新單"
+        if "NO_ENTRY_TRIGGER" in reason:
+            return "未達突破／回踩條件，續觀望"
+        if "FUNDING" in reason:
+            return "資金費率擁擠過濾，暫不追單"
+        if "MACRO" in reason or "REGIME" in reason:
+            return "總經環境過濾不符，暫不進場"
+        return reason
 
-    # Macro cards
+    # Macro cards (shown inside the Macro tab)
     macro_cards = []
     for ticker, comp in macro_snap.components.items():
         sc = comp["score"]
@@ -2108,30 +2092,20 @@ def generate_html_report(
         </div>
         """)
 
-    # Live Signal cards (GOLD, SOL, ETH + BTC WATCH_ONLY)
-    signal_cards = []
+    # Live Signal cards (3 Active Coins: GOLD, SOL, ETH) + Compact BTC Watch Strip
+    active_signal_cards: List[str] = []
+    btc_watch_html = ""
     live_assets_payload: List[Dict[str, Any]] = []
+    new_entry_summaries: List[str] = []
+    holding_summaries: List[str] = []
+    total_init_upnl = 0.0
+    holding_count = 0
+
     for s in signals:
         d = s.price_decimals
         sym_id = html.escape(s.symbol)
         fr_str = f"{s.funding_rate * 100:+.4f}%" if s.funding_rate is not None else "N/A"
         oi_str = fmt_oi_usd(s.oi_usd)
-        if s.action == "LONG":
-            act_cls = "badge-green"
-        elif s.action == "SHORT":
-            act_cls = "badge-red"
-        elif s.action == "HOLDING":
-            act_cls = "badge-cyan"
-        elif s.action == "WATCH_ONLY":
-            act_cls = "badge-amber"
-        else:
-            act_cls = "badge-slate"
-
-        inst_note = (
-            f"{html.escape(s.resolved_inst_id)} (自動對應 {html.escape(s.requested_inst_id)})"
-            if s.resolved_inst_id != s.requested_inst_id
-            else html.escape(s.resolved_inst_id)
-        )
 
         asset_live_meta: Dict[str, Any] = {
             "symbol": s.symbol,
@@ -2142,42 +2116,97 @@ def generate_html_report(
         }
 
         if s.watch_only:
-            trend_lbl = "站上 EMA100（偏多結構）" if s.close_price > s.ema100 else "低於 EMA100（偏空結構）"
-            plan_html = f"""
-            <div class="wait-box" style="border-left:3px solid var(--amber);">
-              <div>模式：<strong>WATCH_ONLY（大盤基準觀察，不開單、不計入組合風險）</strong></div>
-              <div>結構狀態：<code>{trend_lbl}</code></div>
+            is_bull = s.close_price > s.ema100
+            trend_lbl = "偏多（站上 EMA100）" if is_bull else "偏空（低於 EMA100）"
+            trend_cls = "pos" if is_bull else "neg"
+            live_assets_payload.append(asset_live_meta)
+            btc_watch_html = f"""
+            <div class="btc-strip" data-symbol="{sym_id}" data-inst="{html.escape(s.resolved_inst_id)}">
+              <div class="btc-left">
+                <span class="badge badge-amber">大盤參考</span>
+                <strong>{sym_id}</strong>
+                <span class="btc-px" id="live-px-{sym_id}">${fmt_price(s.close_price, d)}</span>
+                <span class="live-chg muted" id="live-chg-{sym_id}">4H 收盤</span>
+              </div>
+              <div class="btc-right">
+                <span>趨勢：<strong class="{trend_cls}">{trend_lbl}</strong></span>
+                <span>費率 <b>{fr_str}</b></span>
+                <span>OI <b>{oi_str}</b></span>
+                <span class="muted">（僅觀察不開單）</span>
+              </div>
             </div>
             """
-        elif s.action in ("LONG", "SHORT"):
+            continue
+
+        card_tone = "tone-wait"
+        badge_cls = "badge-slate"
+        badge_txt = "空手觀望"
+
+        if s.action in ("LONG", "SHORT"):
+            is_long = (s.action == "LONG")
+            dir_zh = "做多" if is_long else "做空"
+            card_tone = "tone-long" if is_long else "tone-short"
+            badge_cls = "badge-green" if is_long else "badge-red"
+            badge_txt = f"新單 {dir_zh}"
+            new_entry_summaries.append(
+                f"{s.symbol} {dir_zh} @ ${fmt_price(s.entry_price, d)}（掛止損 ${fmt_price(s.initial_sl, d)}）"
+            )
+            r_dist = abs((s.entry_price or 0.0) - (s.initial_sl or 0.0))
+            tp1 = (s.entry_price + r_dist) if is_long else (s.entry_price - r_dist)
+            tp2 = (s.entry_price + 2.0 * r_dist) if is_long else (s.entry_price - 2.0 * r_dist)
             plan_html = f"""
-            <div class="trade-grid">
-              <div><span class="lbl">市價確認進場參考</span><strong>${fmt_price(s.entry_price, d)}</strong></div>
-              <div><span class="lbl">初始止損 (2.5x ATR)</span><strong class="neg">${fmt_price(s.initial_sl, d)}</strong></div>
-              <div><span class="lbl">出場規則</span><strong class="cyan">2.5x ATR 吊燈追蹤（無上限）</strong></div>
-              <div><span class="lbl">建議倉位 / 槓桿</span><strong>{s.position_qty:.4f} {s.symbol} ({s.leverage:.2f}x)</strong></div>
-              <div><span class="lbl">名義價值</span><strong>${s.notional_usd:,.1f}</strong></div>
-              <div><span class="lbl">單筆風險 ({RISK_PCT*100:.0f}%)</span><strong>${s.risk_usd:.2f}</strong></div>
+            <div class="focus-panel focus-new">
+              <div class="focus-main-row">
+                <div>
+                  <span class="f-lbl">市價進場參考</span>
+                  <div class="f-big">${fmt_price(s.entry_price, d)}</div>
+                </div>
+                <div class="right-align">
+                  <span class="f-lbl">必掛初始止損 (2.5x ATR)</span>
+                  <div class="f-big neg">${fmt_price(s.initial_sl, d)}</div>
+                </div>
+              </div>
+              <div class="focus-meta-row">
+                <span>建議倉位 <b>{s.position_qty:.4f} {sym_id}</b> ({s.leverage:.2f}x)</span>
+                <span>風險 <b>${s.risk_usd:.2f}</b></span>
+              </div>
+              <div class="milestone-line">參考里程碑：1R <b>${fmt_price(tp1, d)}</b> ｜ 2R <b>${fmt_price(tp2, d)}</b>（追蹤止盈無上限）</div>
             </div>
             """
         elif s.action == "HOLDING" and s.open_position_info:
             ep = float(s.open_position_info["entry_price"])
+            init_sl = float(s.open_position_info.get("initial_sl") or s.trailing_sl or ep)
             qty_f = float(s.open_position_info["qty"])
             risk_f = float(s.open_position_info.get("risk_usd") or (BASE_CAPITAL_USD * RISK_PCT))
             dir_s = s.open_position_info["direction"]
-            upnl = (s.close_price - ep) * qty_f if dir_s == "LONG" else (ep - s.close_price) * qty_f
+            is_long = (dir_s == "LONG")
+            dir_zh = "做多" if is_long else "做空"
+            card_tone = "tone-hold-long" if is_long else "tone-hold-short"
+            badge_cls = "badge-green" if is_long else "badge-red"
+            badge_txt = f"持倉中 · {dir_zh}"
+
+            upnl = (s.close_price - ep) * qty_f if is_long else (ep - s.close_price) * qty_f
             upnl_r = (upnl / risk_f) if risk_f > 0 else 0.0
             upnl_cls = "pos" if upnl >= 0 else "neg"
+            total_init_upnl += upnl
+            holding_count += 1
+            holding_summaries.append(f"{s.symbol} {dir_zh}（追蹤止損 ${fmt_price(s.trailing_sl, d)}）")
+
             if s.close_price > 0 and s.trailing_sl > 0:
                 sl_dist_pct = (
                     (s.close_price - s.trailing_sl) / s.close_price * 100.0
-                    if dir_s == "LONG"
+                    if is_long
                     else (s.trailing_sl - s.close_price) / s.close_price * 100.0
                 )
             else:
                 sl_dist_pct = 0.0
             sl_dist_cls = "neg" if sl_dist_pct <= 0 else ("neu" if sl_dist_pct < 1.5 else "pos")
-            sl_dist_str = f"觸及止損線 ({sl_dist_pct:+.2f}%)" if sl_dist_pct <= 0 else f"安全緩衝 {sl_dist_pct:+.2f}%"
+            sl_dist_str = f"觸及止損線 ({sl_dist_pct:+.2f}%)" if sl_dist_pct <= 0 else f"緩衝 +{sl_dist_pct:.2f}%"
+
+            r_dist = abs(ep - init_sl)
+            tp1 = (ep + r_dist) if is_long else (ep - r_dist)
+            tp2 = (ep + 2.0 * r_dist) if is_long else (ep - 2.0 * r_dist)
+
             asset_live_meta.update({
                 "holding": True,
                 "direction": dir_s,
@@ -2187,53 +2216,91 @@ def generate_html_report(
                 "riskUsd": risk_f,
             })
             plan_html = f"""
-            <div class="trade-grid">
-              <div><span class="lbl">持倉方向 / 進場價</span><strong>{dir_s} @ ${fmt_price(ep, d)}</strong></div>
-              <div><span class="lbl">最新 2.5x ATR 追蹤止損</span><strong class="cyan">${fmt_price(s.trailing_sl, d)}</strong></div>
-              <div><span class="lbl">未實現浮動盈虧 <span class="live-mini-tag" id="upnl-tag-{sym_id}">4H</span></span><strong class="{upnl_cls}" id="live-upnl-{sym_id}">${upnl:+.2f} ({upnl_r:+.2f}R)</strong></div>
-              <div><span class="lbl">距追蹤止損緩衝</span><strong class="{sl_dist_cls}" id="live-sl-dist-{sym_id}">{sl_dist_str}</strong></div>
-              <div><span class="lbl">進場時間 (UTC+8)</span><strong>{html.escape(s.open_position_info['entry_time_tw'])}</strong></div>
-              <div><span class="lbl">單筆風險 / 倉位</span><strong>${risk_f:.2f} ｜ {qty_f:.4f} {sym_id}</strong></div>
+            <div class="focus-panel focus-hold">
+              <div class="focus-main-row">
+                <div>
+                  <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{sym_id}">4H</span></span>
+                  <div class="f-big {upnl_cls}" id="live-upnl-{sym_id}">${upnl:+.2f} <span class="f-sub">({upnl_r:+.2f}R)</span></div>
+                </div>
+                <div class="right-align">
+                  <span class="f-lbl">交易所掛單追蹤止損</span>
+                  <div class="f-big cyan">${fmt_price(s.trailing_sl, d)}</div>
+                </div>
+              </div>
+              <div class="sl-bar-row">
+                <span class="muted">進場 ${fmt_price(ep, d)} ｜ {qty_f:.4f} {sym_id}</span>
+                <span class="sl-pill {sl_dist_cls}" id="live-sl-dist-{sym_id}">{sl_dist_str}</span>
+              </div>
+              <div class="milestone-line">參考里程碑：1R <b>${fmt_price(tp1, d)}</b> ｜ 2R <b>${fmt_price(tp2, d)}</b>（追蹤止盈無上限）</div>
             </div>
             """
         else:
+            friendly_reason = _friendly_wait_reason(s.reason)
             plan_html = f"""
-            <div class="wait-box">
-              <div>策略：<strong>{html.escape(s.strategy_label)}</strong></div>
-              <div>判定原因：<code>{html.escape(s.reason)}</code></div>
-              <div class="sub-hint">單筆風險 {RISK_PCT*100:.0f}% (${BASE_CAPITAL_USD*RISK_PCT:.2f}) ｜ 出場：2.5x ATR Chandelier Trailing Stop</div>
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">{html.escape(friendly_reason)}</div>
+              <div class="wait-sub">{html.escape(s.strategy_label)} ｜ <code>{html.escape(s.reason)}</code></div>
             </div>
             """
 
         live_assets_payload.append(asset_live_meta)
 
-        signal_cards.append(f"""
-        <div class="card" data-symbol="{sym_id}" data-inst="{html.escape(s.resolved_inst_id)}">
-          <div class="card-top">
+        active_signal_cards.append(f"""
+        <div class="sig-card {card_tone}" data-symbol="{sym_id}" data-inst="{html.escape(s.resolved_inst_id)}">
+          <div class="sig-head">
             <div>
-              <div class="sym-title">{sym_id} <span class="sym-sub">{html.escape(s.name)}</span></div>
-              <div class="ticker-code">{inst_note}</div>
+              <span class="sym-title">{sym_id}</span>
+              <span class="sym-sub">{html.escape(s.name)}</span>
             </div>
-            <span class="badge {act_cls}">{html.escape(s.action)}</span>
+            <span class="badge {badge_cls}">{badge_txt}</span>
           </div>
           <div class="price-row">
             <div class="price-main">
               <span class="live-price" id="live-px-{sym_id}">${fmt_price(s.close_price, d)}</span>
               <span class="live-chg muted" id="live-chg-{sym_id}">4H 收盤</span>
             </div>
-            <span class="bar-time">4H 收盤：${fmt_price(s.close_price, d)}（{html.escape(s.candle_close_tw)}）</span>
-          </div>
-          <div class="ind-strip">
-            <span>EMA21 <b>{fmt_price(s.ema21, d)}</b></span>
-            <span>EMA50 <b>{fmt_price(s.ema50, d)}</b></span>
-            <span>EMA100 <b>{fmt_price(s.ema100, d)}</b></span>
-            <span>RSI14 <b>{s.rsi14:.1f}</b></span>
-            <span>ATR14 <b>{fmt_price(s.atr14, d)}</b></span>
-            <span>費率 / OI <b>{fr_str} / {oi_str}</b></span>
           </div>
           {plan_html}
+          <details class="tech-details">
+            <summary>技術指標與 4H 收盤明細</summary>
+            <div class="ind-strip">
+              <span>4H 收盤 <b>${fmt_price(s.close_price, d)}</b></span>
+              <span>ATR14 <b>{fmt_price(s.atr14, d)}</b></span>
+              <span>RSI14 <b>{s.rsi14:.1f}</b></span>
+              <span>EMA21 <b>{fmt_price(s.ema21, d)}</b></span>
+              <span>EMA50 <b>{fmt_price(s.ema50, d)}</b></span>
+              <span>EMA100 <b>{fmt_price(s.ema100, d)}</b></span>
+              <span>費率 <b>{fr_str}</b></span>
+              <span>OI <b>{oi_str}</b></span>
+              <span>合約 <b>{html.escape(s.resolved_inst_id)}</b></span>
+            </div>
+          </details>
         </div>
         """)
+
+    # One-line Action Callout
+    if new_entry_summaries:
+        action_banner_cls = "callout-entry"
+        action_banner_html = (
+            f"🎯 <strong>本根 4H 觸發新單：</strong>{' ｜ '.join(html.escape(x) for x in new_entry_summaries)}"
+        )
+    elif blackout.is_blackout and blackout.active_event:
+        ev = blackout.active_event
+        unlock_ts_ms = int((ev.event_utc + timedelta(hours=BLACKOUT_AFTER_HOURS)).timestamp() * 1000)
+        hold_hint = f"；既有持倉續抱（{'、'.join(html.escape(x) for x in holding_summaries)}）" if holding_summaries else ""
+        action_banner_cls = "callout-danger"
+        action_banner_html = (
+            f"🚨 <strong>數據熔斷暫停開新單：</strong>{html.escape(ev.title)}（{html.escape(ev.event_tw_str)}），"
+            f"預計 <strong id=\"blackout-countdown\" data-unlock-ms=\"{unlock_ts_ms}\">{blackout.minutes_to_unlock} 分鐘</strong>後解除{hold_hint}。"
+        )
+    elif holding_summaries:
+        action_banner_cls = "callout-hold"
+        action_banner_html = (
+            f"📌 <strong>目前無新進場訊號，維持持倉：</strong>{' ｜ '.join(html.escape(x) for x in holding_summaries)} — 交易所止損單對齊青色追蹤價即可。"
+        )
+    else:
+        action_banner_cls = "callout-idle"
+        action_banner_html = "⏸️ <strong>目前無持倉、無新進場訊號：</strong>空手觀望，等待下一根 4H 收盤確認。"
 
     # 3-Coin Combined Portfolio Hero Section + SVG Curve
     port_svg = _build_is_oos_svg(portfolio_is.equity_curve, portfolio_oos.equity_curve, width=820, height=200)
@@ -2342,19 +2409,38 @@ def generate_html_report(
         else '<tr><td colspan="10" class="muted center">目前尚無已觸發之實戰進場訊號；每 4 小時收盤觸發新單或平倉時將自動登錄並結算。</td></tr>'
     )
 
+    # Top 3-Box Glance Strip values
+    regime_short = "RISK-ON" if regime == "RISK_ON" else ("RISK-OFF" if regime == "RISK_OFF" else "NEUTRAL")
+    regime_hint = "偏多風險開啟" if regime == "RISK_ON" else ("偏空避險防禦" if regime == "RISK_OFF" else "中性震盪")
+    regime_color_cls = "pos" if regime == "RISK_ON" else ("neg" if regime == "RISK_OFF" else "neu")
+
+    if blackout.is_blackout and blackout.active_event:
+        window_val_html = '<span class="neg">🚨 熔斷鎖倉中</span>'
+        window_sub_html = f"{html.escape(blackout.active_event.title)}（{html.escape(blackout.active_event.event_tw_str)}）"
+    else:
+        window_val_html = '<span class="pos">🟢 可正常交易</span>'
+        window_sub_html = (
+            f"下個事件：{html.escape(blackout.next_event.title)}（{html.escape(blackout.next_event.event_tw_str)}）"
+            if blackout.next_event
+            else "本週無剩餘高危美元事件"
+        )
+
+    total_upnl_cls = "pos" if total_init_upnl > 0 else ("neg" if total_init_upnl < 0 else "cyan")
+    total_upnl_str = f"${total_init_upnl:+.2f}" if holding_count > 0 else "$0.00"
+
     html_doc = f"""<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>華爾街總經 × 幣圈 4H 量化實戰戰報 v2</title>
+  <title>4H 量化實戰戰報 v2</title>
   <style>
     :root {{
-      --bg: #0b0f17;
-      --panel: #111827;
-      --panel-2: #161f30;
-      --border: #1f2937;
-      --text: #e5e7eb;
+      --bg: #080c14;
+      --panel: #101725;
+      --panel-2: #151f32;
+      --border: #1e293b;
+      --text: #f1f5f9;
       --muted: #94a3b8;
       --green: #10b981;
       --red: #ef4444;
@@ -2367,47 +2453,132 @@ def generate_html_report(
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.45;
     }}
-    .wrap {{ max-width: 1220px; margin: 0 auto; padding: 18px 14px 48px; }}
+    .wrap {{ max-width: 1180px; margin: 0 auto; padding: 14px 14px 40px; }}
+
+    /* Compact Header */
     header {{
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
-      gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 16px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
     }}
-    h1 {{ margin: 0; font-size: 1.45rem; letter-spacing: 0.3px; }}
-    .subtitle {{ color: var(--muted); font-size: 0.84rem; margin-top: 4px; }}
-    .meta-pills {{ display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.78rem; }}
+    h1 {{ margin: 0; font-size: 1.28rem; font-weight: 800; letter-spacing: 0.2px; }}
+    .meta-pills {{ display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.76rem; }}
     .pill {{ background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; color: var(--muted); }}
     .pill strong {{ color: var(--text); }}
-    .banner {{ border-radius: 12px; padding: 12px 16px; margin-bottom: 18px; border: 1px solid var(--border); }}
-    .banner-safe {{ background: rgba(16, 185, 129, 0.08); border-color: rgba(16, 185, 129, 0.35); }}
-    .banner-danger {{ background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.55); }}
-    .banner-title {{ font-weight: 700; font-size: 0.96rem; margin-bottom: 4px; }}
-    .banner-body {{ font-size: 0.85rem; color: #cbd5e1; }}
-    section {{ margin-bottom: 24px; }}
+
+    /* Top 3-Second Glance Strip */
+    .glance-strip {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }}
+    @media (max-width: 760px) {{ .glance-strip {{ grid-template-columns: 1fr; }} }}
+    .glance-box {{
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 14px; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease;
+    }}
+    .glance-box:hover {{ border-color: rgba(56, 189, 248, 0.45); background: #131c2e; }}
+    .g-lbl {{ font-size: 0.74rem; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }}
+    .g-val {{ font-size: 1.32rem; font-weight: 800; margin: 3px 0 2px; }}
+    .g-sub {{ font-size: 0.76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+
+    /* Action Callout */
+    .callout {{
+      border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 0.88rem;
+      border: 1px solid var(--border); line-height: 1.5;
+    }}
+    .callout-entry {{ background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.5); color: #d1fae5; }}
+    .callout-danger {{ background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.5); color: #fee2e2; }}
+    .callout-hold {{ background: rgba(56, 189, 248, 0.10); border-color: rgba(56, 189, 248, 0.4); color: #e0f2fe; }}
+    .callout-idle {{ background: var(--panel); border-color: var(--border); color: #cbd5e1; }}
+
+    /* 3-Column Active Trading Cards */
+    .sig-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }}
+    @media (max-width: 960px) {{ .sig-grid {{ grid-template-columns: 1fr; }} }}
+    .sig-card {{
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; border-top: 3px solid var(--border); display: flex; flex-direction: column;
+    }}
+    .sig-card.tone-long, .sig-card.tone-hold-long {{ border-top-color: var(--green); }}
+    .sig-card.tone-short, .sig-card.tone-hold-short {{ border-top-color: var(--red); }}
+    .sig-card.tone-wait {{ border-top-color: #475569; }}
+    .sig-head {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; }}
+    .sym-title {{ font-size: 1.18rem; font-weight: 800; letter-spacing: 0.3px; }}
+    .sym-sub {{ color: var(--muted); font-size: 0.78rem; margin-left: 5px; }}
+    .price-row {{ margin: 8px 0 10px; }}
+    .price-main {{ display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }}
+    .live-price {{ font-size: 1.65rem; font-weight: 800; color: #f8fafc; letter-spacing: -0.3px; transition: color 0.25s ease; }}
+    .live-price.flash-up {{ color: #34d399; }}
+    .live-price.flash-down {{ color: #f87171; }}
+    .live-chg {{ font-size: 0.76rem; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--panel-2); }}
+    .live-mini-tag {{ display: inline-block; font-size: 0.64rem; font-weight: 700; padding: 0 5px; border-radius: 4px; background: rgba(56, 189, 248, 0.16); color: var(--cyan); margin-left: 4px; vertical-align: middle; }}
+    .live-dot {{ display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: var(--amber); }}
+    .live-dot.connected {{ background: var(--green); box-shadow: 0 0 8px rgba(16, 185, 129, 0.85); }}
+    .live-dot.fallback {{ background: var(--amber); }}
+    .live-dot.offline {{ background: var(--red); }}
+
+    .focus-panel {{ border-radius: 10px; padding: 11px 12px; margin-bottom: 10px; flex: 1; }}
+    .focus-hold {{ background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.25); }}
+    .focus-new {{ background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.35); }}
+    .focus-wait {{ background: var(--panel-2); border: 1px solid var(--border); display: flex; flex-direction: column; justify-content: center; }}
+    .focus-main-row {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px; }}
+    .right-align {{ text-align: right; }}
+    .f-lbl {{ display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 2px; }}
+    .f-big {{ font-size: 1.16rem; font-weight: 800; }}
+    .f-sub {{ font-size: 0.82rem; font-weight: 700; opacity: 0.9; }}
+    .sl-bar-row, .focus-meta-row {{ display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.76rem; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }}
+    .sl-pill {{ font-weight: 700; padding: 2px 7px; border-radius: 6px; background: rgba(15, 23, 42, 0.75); }}
+    .milestone-line {{ font-size: 0.72rem; color: var(--muted); margin-top: 7px; }}
+    .milestone-line b {{ color: #cbd5e1; }}
+    .wait-main {{ font-size: 0.92rem; font-weight: 700; color: #e2e8f0; margin-bottom: 5px; }}
+    .wait-sub {{ font-size: 0.75rem; color: var(--muted); }}
+
+    /* Collapsible Technical Details */
+    .tech-details {{ font-size: 0.76rem; color: var(--muted); }}
+    .tech-details summary {{ cursor: pointer; user-select: none; padding: 4px 2px; color: var(--muted); }}
+    .tech-details summary:hover {{ color: var(--cyan); }}
+    .ind-strip {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; background: var(--panel-2); border-radius: 8px; padding: 8px; margin-top: 6px; font-size: 0.72rem; color: var(--muted); }}
+    .ind-strip b {{ display: block; color: var(--text); font-size: 0.78rem; }}
+
+    /* Compact BTC Watch Strip */
+    .btc-strip {{
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 9px 14px; margin-bottom: 18px; display: flex; flex-wrap: wrap;
+      justify-content: space-between; align-items: center; gap: 10px; font-size: 0.82rem;
+    }}
+    .btc-left, .btc-right {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
+    .btc-px {{ font-size: 1.04rem; font-weight: 800; color: #f8fafc; }}
+
+    /* Tabs for Secondary Details */
+    .tab-bar {{
+      display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border);
+      padding-bottom: 10px; margin-bottom: 14px;
+    }}
+    .tab-btn {{
+      background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+      padding: 7px 14px; border-radius: 8px; font-size: 0.84rem; font-weight: 700;
+      cursor: pointer; transition: all 0.15s ease;
+    }}
+    .tab-btn:hover {{ border-color: rgba(56, 189, 248, 0.5); color: var(--text); }}
+    .tab-btn.active {{ background: rgba(56, 189, 248, 0.14); border-color: var(--cyan); color: var(--cyan); }}
+    .tab-panel {{ display: none; }}
+    .tab-panel.active {{ display: block; }}
+
+    /* Shared Components inside Tabs */
     .sec-head {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }}
-    h2 {{ margin: 0; font-size: 1.08rem; font-weight: 700; color: #f8fafc; }}
+    h2 {{ margin: 0; font-size: 1.02rem; font-weight: 700; color: #f8fafc; }}
     .card {{ background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }}
     .regime-box {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }}
     .gauge-wrap {{ width: 100%; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #ef4444 0%, #f59e0b 50%, #10b981 100%); position: relative; margin-top: 6px; }}
     .gauge-pin {{ position: absolute; top: -4px; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid #0b0f17; transform: translateX(-50%); box-shadow: 0 0 0 2px var(--cyan); }}
     .grid-4 {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }}
     .grid-3 {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }}
-    .grid-2 {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }}
-    @media (max-width: 960px) {{
-      .grid-4, .grid-3 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-      .grid-2 {{ grid-template-columns: 1fr; }}
-    }}
-    @media (max-width: 560px) {{
-      .grid-4, .grid-3 {{ grid-template-columns: 1fr; }}
-    }}
+    @media (max-width: 960px) {{ .grid-4, .grid-3 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+    @media (max-width: 560px) {{ .grid-4, .grid-3 {{ grid-template-columns: 1fr; }} }}
     .card-top {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }}
-    .ticker-name {{ font-weight: 600; font-size: 0.92rem; }}
-    .ticker-code {{ color: var(--muted); font-size: 0.76rem; }}
-    .macro-price {{ font-size: 1.32rem; font-weight: 700; margin: 4px 0 8px; }}
-    .macro-meta {{ display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); }}
-    .score-pill {{ font-size: 0.78rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--panel-2); }}
-    .badge {{ display: inline-block; font-size: 0.74rem; font-weight: 700; padding: 3px 9px; border-radius: 6px; letter-spacing: 0.4px; }}
+    .ticker-name {{ font-weight: 600; font-size: 0.9rem; }}
+    .ticker-code {{ color: var(--muted); font-size: 0.74rem; }}
+    .macro-price {{ font-size: 1.28rem; font-weight: 700; margin: 4px 0 8px; }}
+    .macro-meta {{ display: flex; justify-content: space-between; font-size: 0.76rem; color: var(--muted); }}
+    .score-pill {{ font-size: 0.76rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--panel-2); }}
+    .badge {{ display: inline-block; font-size: 0.73rem; font-weight: 700; padding: 3px 9px; border-radius: 6px; letter-spacing: 0.3px; }}
     .badge-green {{ background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }}
     .badge-red {{ background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }}
     .badge-amber {{ background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }}
@@ -2417,37 +2588,17 @@ def generate_html_report(
     .neg {{ color: var(--red); }}
     .neu {{ color: var(--amber); }}
     .cyan {{ color: var(--cyan); }}
-    .muted {{ color: var(--muted); font-size: 0.78rem; }}
-    .sym-title {{ font-size: 1.08rem; font-weight: 700; }}
-    .sym-sub {{ color: var(--muted); font-weight: 400; font-size: 0.82rem; }}
-    .price-row {{ display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0 10px; flex-wrap: wrap; gap: 6px; }}
-    .price-main {{ display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }}
-    .live-price {{ font-size: 1.38rem; font-weight: 800; color: #f8fafc; transition: color 0.25s ease; }}
-    .live-price.flash-up {{ color: #34d399; }}
-    .live-price.flash-down {{ color: #f87171; }}
-    .live-chg {{ font-size: 0.78rem; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--panel-2); }}
-    .live-mini-tag {{ display: inline-block; font-size: 0.65rem; font-weight: 700; padding: 0 5px; border-radius: 4px; background: rgba(56, 189, 248, 0.16); color: var(--cyan); margin-left: 4px; vertical-align: middle; }}
-    .live-dot {{ display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: var(--amber); }}
-    .live-dot.connected {{ background: var(--green); box-shadow: 0 0 8px rgba(16, 185, 129, 0.85); }}
-    .live-dot.fallback {{ background: var(--amber); }}
-    .live-dot.offline {{ background: var(--red); }}
-    .bar-time {{ font-size: 0.76rem; color: var(--muted); }}
-    .ind-strip {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; background: var(--panel-2); border-radius: 8px; padding: 8px 10px; font-size: 0.74rem; color: var(--muted); margin-bottom: 10px; }}
-    .ind-strip b {{ display: block; color: var(--text); font-size: 0.82rem; }}
-    .trade-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.24); border-radius: 8px; padding: 10px; font-size: 0.82rem; }}
-    .trade-grid .lbl {{ display: block; font-size: 0.72rem; color: var(--muted); }}
-    .wait-box {{ background: var(--panel-2); border-radius: 8px; padding: 10px; font-size: 0.82rem; color: #cbd5e1; }}
-    .sub-hint {{ color: var(--muted); font-size: 0.74rem; margin-top: 6px; }}
-    code {{ background: rgba(15, 23, 42, 0.9); padding: 2px 6px; border-radius: 4px; font-size: 0.78rem; color: #93c5fd; }}
+    .muted {{ color: var(--muted); font-size: 0.76rem; }}
+    code {{ background: rgba(15, 23, 42, 0.9); padding: 1px 5px; border-radius: 4px; font-size: 0.73rem; color: #93c5fd; }}
     .kpi-row {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }}
     @media (max-width: 720px) {{ .kpi-row {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
     .kpi {{ background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }}
-    .kpi .k-lbl {{ font-size: 0.74rem; color: var(--muted); }}
-    .kpi .k-val {{ font-size: 1.25rem; font-weight: 800; margin-top: 2px; }}
+    .kpi .k-lbl {{ font-size: 0.72rem; color: var(--muted); }}
+    .kpi .k-val {{ font-size: 1.2rem; font-weight: 800; margin-top: 2px; }}
     .table-wrap {{ overflow-x: auto; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); }}
-    table {{ width: 100%; border-collapse: collapse; font-size: 0.83rem; min-width: 720px; }}
-    th, td {{ padding: 9px 11px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }}
-    th {{ background: var(--panel-2); color: var(--muted); font-weight: 600; font-size: 0.76rem; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 0.82rem; min-width: 700px; }}
+    th, td {{ padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }}
+    th {{ background: var(--panel-2); color: var(--muted); font-weight: 600; font-size: 0.75rem; }}
     tr:last-child td {{ border-bottom: none; }}
     .macro-row {{ background: rgba(56, 189, 248, 0.04); }}
     .sym-cell {{ vertical-align: middle; background: rgba(15, 23, 42, 0.45); }}
@@ -2455,61 +2606,130 @@ def generate_html_report(
     .tag-tech {{ background: rgba(100, 116, 139, 0.25); color: #cbd5e1; }}
     .tag-macro {{ background: rgba(56, 189, 248, 0.18); color: #38bdf8; }}
     .eq-svg {{ width: 100%; height: auto; display: block; margin: 6px 0; }}
-    .eq-foot {{ display: flex; justify-content: space-between; font-size: 0.76rem; color: var(--muted); gap: 8px; flex-wrap: wrap; }}
-    .filter-btns {{ display: flex; gap: 8px; align-items: center; }}
-    .btn {{ background: var(--panel); border: 1px solid var(--border); color: var(--text); padding: 5px 10px; border-radius: 7px; font-size: 0.78rem; cursor: pointer; text-decoration: none; }}
+    .eq-foot {{ display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); gap: 8px; flex-wrap: wrap; }}
+    .filter-btns {{ display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }}
+    .btn {{ background: var(--panel); border: 1px solid var(--border); color: var(--text); padding: 5px 10px; border-radius: 7px; font-size: 0.76rem; cursor: pointer; text-decoration: none; }}
     .btn.active, .btn:hover {{ border-color: var(--cyan); color: var(--cyan); }}
     .center {{ text-align: center; }}
-    footer {{ text-align: center; color: var(--muted); font-size: 0.76rem; padding-top: 16px; border-top: 1px solid var(--border); }}
+    footer {{ text-align: center; color: var(--muted); font-size: 0.74rem; padding-top: 16px; margin-top: 22px; border-top: 1px solid var(--border); }}
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <div>
-        <h1>華爾街總經 × 幣圈 4H 量化實戰戰報 v2</h1>
-        <div class="subtitle">精簡三幣實戰池（GOLD＋SOL＋ETH，單筆風險 {RISK_PCT*100:.0f}%，2.5x ATR 吊燈追蹤止損）｜BTC 大盤觀察｜嚴格 shift(1) 防未來函數</div>
-      </div>
+      <h1>4H 量化實戰戰報 v2</h1>
       <div class="meta-pills">
-        <span class="pill">更新時間：<strong>{html.escape(updated_tw)}</strong></span>
-        <span class="pill">最新 4H 收盤：<strong>{html.escape(latest_bar_tw)}</strong></span>
-        <span class="pill">下次 4H 收盤：<strong id="next-4h-countdown" class="cyan">--:--:--</strong></span>
-        <span class="pill" id="live-feed-pill"><span class="live-dot" id="live-dot"></span>即時報價：<strong id="live-feed-status">連線 OKX 中...</strong></span>
-        <span class="pill">單筆風險：<strong>{RISK_PCT*100:.0f}% (${BASE_CAPITAL_USD*RISK_PCT:.2f})</strong></span>
+        <span class="pill" id="live-feed-pill"><span class="live-dot" id="live-dot"></span><strong id="live-feed-status">連線 OKX 中...</strong></span>
+        <span class="pill">下次 4H 收盤 <strong id="next-4h-countdown" class="cyan">--:--:--</strong></span>
+        <span class="pill">4H 基準 <strong>{html.escape(latest_bar_tw)}</strong></span>
+        <span class="pill">報表更新 <strong>{html.escape(updated_tw)}</strong></span>
       </div>
     </header>
 
-    {blackout_html}
+    <div class="glance-strip">
+      <div class="glance-box" onclick="switchTab('macro')">
+        <div class="g-lbl"><span>總經風向 (shift 1)</span><span>看明細 ›</span></div>
+        <div class="g-val {regime_color_cls}">{regime_short} <span style="font-size:0.95rem;color:var(--text);">{macro_snap.lag1_score:+.1f} / ±8</span></div>
+        <div class="g-sub">{regime_hint} ｜ 生效日線 {html.escape(macro_snap.lag1_date_str)}</div>
+      </div>
+      <div class="glance-box" onclick="switchTab('calendar')">
+        <div class="g-lbl"><span>經濟數據熔斷</span><span>看日曆 ›</span></div>
+        <div class="g-val">{window_val_html}</div>
+        <div class="g-sub">{window_sub_html}</div>
+      </div>
+      <div class="glance-box" onclick="switchTab('ledger')">
+        <div class="g-lbl"><span>持倉即時浮動盈虧 <span class="live-mini-tag" id="total-upnl-tag">4H</span></span><span>看帳本 ›</span></div>
+        <div class="g-val {total_upnl_cls}" id="total-live-upnl">{total_upnl_str}</div>
+        <div class="g-sub">持倉中 {len(open_rows)} 筆 ｜ 已結算 {len(closed_rows)} 筆（累計 ${cum_realized:+.2f}）</div>
+      </div>
+    </div>
 
-    <section>
+    <div class="callout {action_banner_cls}">{action_banner_html}</div>
+
+    <div class="sig-grid">{''.join(active_signal_cards)}</div>
+
+    {btc_watch_html}
+
+    <div class="tab-bar">
+      <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 實盤帳本 (OPEN {len(open_rows)})</button>
+      <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經明細 ({macro_snap.lag1_score:+.1f})</button>
+      <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 經濟日曆 ({len(blackout.upcoming_week_events)})</button>
+      <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年回測 (OOS {portfolio_oos.total_return_pct:+.1f}%)</button>
+    </div>
+
+    <div class="tab-panel active" id="panel-ledger">
       <div class="sec-head">
-        <h2>1. 華爾街跨資產總經環境（嚴格 shift(1) 零未來函數）</h2>
+        <h2>自動追蹤止損與結算帳本（docs/live_signals.csv）</h2>
+        <div class="filter-btns">
+          <button class="btn active" id="btn-all" onclick="filterLedger('ALL')">全部</button>
+          <button class="btn" id="btn-open" onclick="filterLedger('OPEN')">持倉中</button>
+          <button class="btn" id="btn-closed" onclick="filterLedger('CLOSED')">已結算</button>
+          <a class="btn" href="live_signals.csv" download>下載 CSV</a>
+        </div>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi"><div class="k-lbl">持倉中部位 (OPEN)</div><div class="k-val cyan">{len(open_rows)}</div></div>
+        <div class="kpi"><div class="k-lbl">已自動結算 (CLOSED)</div><div class="k-val">{len(closed_rows)}</div></div>
+        <div class="kpi"><div class="k-lbl">實盤已結算勝率</div><div class="k-val">{live_wr:.1f}%</div></div>
+        <div class="kpi"><div class="k-lbl">實盤累計淨損益（含手續費）</div><div class="k-val {'pos' if cum_realized >= 0 else 'neg'}">${cum_realized:+.2f}</div></div>
+      </div>
+      <div class="table-wrap">
+        <table id="ledger-table">
+          <thead>
+            <tr>
+              <th>狀態</th>
+              <th>幣種 / 方向</th>
+              <th>進場時間 (UTC+8)</th>
+              <th>進場價</th>
+              <th>最新追蹤止損</th>
+              <th>出場時間 (UTC+8)</th>
+              <th>出場價</th>
+              <th>手續費</th>
+              <th>單筆淨損益 (R)</th>
+              <th>累計淨損益</th>
+            </tr>
+          </thead>
+          <tbody>{ledger_body}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="panel-macro">
+      <div class="sec-head">
+        <h2>華爾街跨資產總經環境（嚴格 shift(1) 零未來函數）</h2>
         <span class="muted">生效日線基準：{html.escape(macro_snap.lag1_date_str)} ｜ 最新行情日：{html.escape(macro_snap.latest_date_str)}</span>
       </div>
       <div class="card" style="margin-bottom:12px;">
         <div class="regime-box">
-          <span class="badge {regime_cls}" style="font-size:0.9rem;padding:5px 12px;">{html.escape(regime_label)}</span>
-          <div style="font-size:1.08rem;font-weight:700;">
+          <span class="badge {regime_cls}" style="font-size:0.86rem;padding:4px 11px;">{html.escape(regime_label)}</span>
+          <div style="font-size:1.02rem;font-weight:700;">
             總經綜合評分：<span class="cyan">{macro_snap.lag1_score:+.1f}</span> <span class="muted">/ ±8.0（≥ +2 Risk-On ｜ ≤ -2 Risk-Off）</span>
           </div>
         </div>
         <div class="gauge-wrap"><div class="gauge-pin" style="left:{score_pct:.1f}%;"></div></div>
       </div>
       <div class="grid-4">{''.join(macro_cards)}</div>
-    </section>
+    </div>
 
-    <section>
+    <div class="tab-panel" id="panel-calendar">
       <div class="sec-head">
-        <h2>2. 四幣 4H 已收盤實戰訊號與風控倉位（GOLD / SOL / ETH 實戰｜BTC 觀察）</h2>
-        <span class="muted">市價確認進場 ＋ 2.5x ATR 吊燈追蹤止損（無上限讓大趨勢奔跑）</span>
+        <h2>本週美元高影響力經濟日曆（公布前 2H ～ 後 1H 鎖倉熔斷）</h2>
+        <span class="muted">日曆來源：{html.escape(blackout.source)} ｜ 全部時間已轉換為台灣時間 UTC+8</span>
       </div>
-      <div class="grid-2">{''.join(signal_cards)}</div>
-    </section>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>台灣時間 (UTC+8)</th><th>經濟數據 / 事件</th><th>影響力</th><th>預測值</th><th>前值</th></tr>
+          </thead>
+          <tbody>{cal_rows}</tbody>
+        </table>
+      </div>
+    </div>
 
-    <section>
+    <div class="tab-panel" id="panel-backtest">
       <div class="sec-head">
-        <h2>3. 三幣實戰合併投資組合（GOLD＋SOL＋ETH，每筆 {RISK_PCT*100:.0f}% 風險）2 年真實回測</h2>
-        <span class="muted">共用 ${BASE_CAPITAL_USD:.0f} 本金池 ｜ 嚴格逐根 Mark-to-Market 回撤計算 ｜ Taker 0.05% + 滑點 0.02% ｜ 同根 K 線先判止損</span>
+        <h2>三幣實戰合併投資組合（GOLD＋SOL＋ETH，每筆 {RISK_PCT*100:.0f}% 風險）2 年真實回測</h2>
+        <span class="muted">共用 ${BASE_CAPITAL_USD:.0f} 本金池 ｜ Taker 0.05% + 滑點 0.02% ｜ 同根 K 線先判止損</span>
       </div>
       <div class="card" style="margin-bottom:14px;">
         <div class="kpi-row">
@@ -2579,8 +2799,8 @@ def generate_html_report(
       </div>
 
       <div class="sec-head">
-        <h2>4. 各幣種 2 年獨立績效（IS 70% / OOS 30% 分段統計）</h2>
-        <span class="muted">GOLD 自動抓滿自 2025-04-09 起完整上市歷史；SOL / ETH 為完整 2 年 4,380 根 4H</span>
+        <h2>各幣種 2 年獨立績效（IS 70% / OOS 30%）</h2>
+        <span class="muted">GOLD 自 2025-04-09 起完整歷史；SOL / ETH 為完整 2 年 4,380 根 4H</span>
       </div>
       <div class="table-wrap" style="margin-bottom:14px;">
         <table>
@@ -2601,62 +2821,10 @@ def generate_html_report(
         </table>
       </div>
       <div class="grid-3">{''.join(asset_svg_cards)}</div>
-    </section>
-
-    <section>
-      <div class="sec-head">
-        <h2>5. 自動追蹤止損與結算帳本（docs/live_signals.csv）</h2>
-        <div class="filter-btns">
-          <button class="btn active" id="btn-all" onclick="filterLedger('ALL')">全部紀錄</button>
-          <button class="btn" id="btn-open" onclick="filterLedger('OPEN')">持倉中 (OPEN)</button>
-          <button class="btn" id="btn-closed" onclick="filterLedger('CLOSED')">已結算 (CLOSED)</button>
-          <a class="btn" href="live_signals.csv" download>下載 CSV</a>
-        </div>
-      </div>
-      <div class="kpi-row">
-        <div class="kpi"><div class="k-lbl">持倉中部位 (OPEN)</div><div class="k-val cyan">{len(open_rows)}</div></div>
-        <div class="kpi"><div class="k-lbl">已自動結算 (CLOSED)</div><div class="k-val">{len(closed_rows)}</div></div>
-        <div class="kpi"><div class="k-lbl">實盤已結算勝率</div><div class="k-val">{live_wr:.1f}%</div></div>
-        <div class="kpi"><div class="k-lbl">實盤累計淨損益（含手續費）</div><div class="k-val {'pos' if cum_realized >= 0 else 'neg'}">${cum_realized:+.2f}</div></div>
-      </div>
-      <div class="table-wrap">
-        <table id="ledger-table">
-          <thead>
-            <tr>
-              <th>狀態</th>
-              <th>幣種 / 方向</th>
-              <th>進場時間 (UTC+8)</th>
-              <th>進場價</th>
-              <th>最新追蹤止損</th>
-              <th>出場時間 (UTC+8)</th>
-              <th>出場價</th>
-              <th>手續費</th>
-              <th>單筆淨損益 (R)</th>
-              <th>累計淨損益</th>
-            </tr>
-          </thead>
-          <tbody>{ledger_body}</tbody>
-        </table>
-      </div>
-    </section>
-
-    <section>
-      <div class="sec-head">
-        <h2>6. 本週美元高影響力經濟日曆（公布前 2H ～ 後 1H 鎖倉熔斷）</h2>
-        <span class="muted">全部時間轉換為台灣時間 UTC+8</span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>台灣時間 (UTC+8)</th><th>經濟數據 / 事件</th><th>影響力</th><th>預測值</th><th>前值</th></tr>
-          </thead>
-          <tbody>{cal_rows}</tbody>
-        </table>
-      </div>
-    </section>
+    </div>
 
     <footer>
-      Wall Street Macro × Crypto 4H Quant v2 ｜ Frozen Pool: GOLD + SOL + ETH (2% Risk, 2.5x ATR Chandelier) ｜ Data: Yahoo Finance &amp; OKX Public V5 API
+      Wall Street Macro × Crypto 4H Quant v2 ｜ 實戰池 GOLD + SOL + ETH (單筆風險 {RISK_PCT*100:.0f}%，2.5x ATR 追蹤止損) ｜ Yahoo Finance &amp; OKX Public V5
     </footer>
   </div>
   <script>
@@ -2666,7 +2834,16 @@ __LIVE_SCRIPT__
 </html>
 """
     live_assets_json = json.dumps(live_assets_payload, ensure_ascii=False).replace("</", "<\\/")
-    live_script = """    function filterLedger(mode) {
+    live_script = """    function switchTab(name) {
+      ['ledger', 'macro', 'calendar', 'backtest'].forEach(k => {
+        const btn = document.getElementById('tab-' + k);
+        const panel = document.getElementById('panel-' + k);
+        if (btn) btn.classList.toggle('active', k === name);
+        if (panel) panel.classList.toggle('active', k === name);
+      });
+    }
+
+    function filterLedger(mode) {
       document.querySelectorAll('#ledger-table tbody tr[data-status]').forEach(tr => {
         const st = tr.getAttribute('data-status');
         tr.style.display = (mode === 'ALL' || st === mode) ? '' : 'none';
@@ -2681,7 +2858,15 @@ __LIVE_SCRIPT__
       const ASSETS = __LIVE_ASSETS_JSON__;
       const byInst = {};
       const lastPxMap = {};
-      ASSETS.forEach(a => { byInst[a.instId] = a; });
+      const upnlMap = {};
+      ASSETS.forEach(a => {
+        byInst[a.instId] = a;
+        if (a.holding) {
+          upnlMap[a.symbol] = a.direction === 'LONG'
+            ? (a.close4h - a.entryPrice) * a.qty
+            : (a.entryPrice - a.close4h) * a.qty;
+        }
+      });
 
       function fmtNum(val, dec) {
         return Number(val).toLocaleString('en-US', {
@@ -2706,6 +2891,20 @@ __LIVE_SCRIPT__
         if (lbl) lbl.textContent = text;
       }
 
+      function refreshTotalUpnl(isLive) {
+        const keys = Object.keys(upnlMap);
+        if (!keys.length) return;
+        let sum = 0;
+        for (const k of keys) sum += upnlMap[k];
+        const el = document.getElementById('total-live-upnl');
+        if (el) {
+          el.textContent = (sum >= 0 ? '+$' : '-$') + Math.abs(sum).toFixed(2);
+          el.className = 'g-val ' + (sum > 0 ? 'pos' : (sum < 0 ? 'neg' : 'cyan'));
+        }
+        const tag = document.getElementById('total-upnl-tag');
+        if (tag && isLive) tag.textContent = 'LIVE';
+      }
+
       function updateCountdowns() {
         const now = Date.now();
         const periodMs = 4 * 3600 * 1000;
@@ -2717,7 +2916,7 @@ __LIVE_SCRIPT__
         const closeTw = new Date(nextCloseMs + 8 * 3600 * 1000);
         const closeHr = String(closeTw.getUTCHours()).padStart(2, '0') + ':00';
         const cdEl = document.getElementById('next-4h-countdown');
-        if (cdEl) cdEl.textContent = h + ':' + m + ':' + s + ' (' + closeHr + ' UTC+8)';
+        if (cdEl) cdEl.textContent = h + ':' + m + ':' + s + ' (' + closeHr + ')';
 
         const boEl = document.getElementById('blackout-countdown');
         if (boEl) {
@@ -2758,7 +2957,7 @@ __LIVE_SCRIPT__
         const chgEl = document.getElementById('live-chg-' + asset.symbol);
         if (chgEl && asset.close4h > 0) {
           const pct = ((px - asset.close4h) / asset.close4h) * 100;
-          chgEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% 盤中';
+          chgEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
           chgEl.className = 'live-chg ' + (pct > 0 ? 'pos' : (pct < 0 ? 'neg' : 'muted'));
         }
 
@@ -2766,11 +2965,16 @@ __LIVE_SCRIPT__
           const upnl = asset.direction === 'LONG'
             ? (px - asset.entryPrice) * asset.qty
             : (asset.entryPrice - px) * asset.qty;
+          upnlMap[asset.symbol] = upnl;
+          refreshTotalUpnl(true);
+
           const upnlR = asset.riskUsd > 0 ? (upnl / asset.riskUsd) : 0;
           const upnlEl = document.getElementById('live-upnl-' + asset.symbol);
           if (upnlEl) {
-            upnlEl.textContent = (upnl >= 0 ? '+$' : '-$') + Math.abs(upnl).toFixed(2) + ' (' + (upnlR >= 0 ? '+' : '') + upnlR.toFixed(2) + 'R)';
-            upnlEl.className = upnl >= 0 ? 'pos' : 'neg';
+            const sign = upnl >= 0 ? '+$' : '-$';
+            const rSign = upnlR >= 0 ? '+' : '';
+            upnlEl.innerHTML = sign + Math.abs(upnl).toFixed(2) + ' <span class="f-sub">(' + rSign + upnlR.toFixed(2) + 'R)</span>';
+            upnlEl.className = 'f-big ' + (upnl >= 0 ? 'pos' : 'neg');
           }
           const tagEl = document.getElementById('upnl-tag-' + asset.symbol);
           if (tagEl) tagEl.textContent = 'LIVE';
@@ -2782,10 +2986,10 @@ __LIVE_SCRIPT__
               : ((asset.trailingSl - px) / px) * 100;
             if (distPct <= 0) {
               slDistEl.textContent = '觸及止損線 (' + distPct.toFixed(2) + '%)';
-              slDistEl.className = 'neg';
+              slDistEl.className = 'sl-pill neg';
             } else {
-              slDistEl.textContent = '安全緩衝 +' + distPct.toFixed(2) + '%';
-              slDistEl.className = distPct < 1.5 ? 'neu' : 'pos';
+              slDistEl.textContent = '緩衝 +' + distPct.toFixed(2) + '%';
+              slDistEl.className = 'sl-pill ' + (distPct < 1.5 ? 'neu' : 'pos');
             }
           }
         }
@@ -2809,7 +3013,7 @@ __LIVE_SCRIPT__
           }
         }
         if (updateStatus && okCount > 0) {
-          setFeedState('fallback', 'OKX REST 輪詢 (' + fmtTwTime(Date.now()) + ')');
+          setFeedState('fallback', 'OKX 輪詢 ' + fmtTwTime(Date.now()));
         }
       }
 
@@ -2828,7 +3032,7 @@ __LIVE_SCRIPT__
         ws.onopen = () => {
           wsConnected = true;
           retryDelay = 2000;
-          setFeedState('connected', 'OKX 即時連線中 (' + fmtTwTime(Date.now()) + ')');
+          setFeedState('connected', 'OKX 即時 ' + fmtTwTime(Date.now()));
           ws.send(JSON.stringify({
             op: 'subscribe',
             args: ASSETS.map(a => ({ channel: 'tickers', instId: a.instId }))
@@ -2848,14 +3052,14 @@ __LIVE_SCRIPT__
               for (const row of msg.data) {
                 if (row.instId && row.last) applyTick(row.instId, row.last);
               }
-              setFeedState('connected', 'OKX 即時 (' + fmtTwTime(Date.now()) + ')');
+              setFeedState('connected', 'OKX 即時 ' + fmtTwTime(Date.now()));
             }
           } catch (_) {}
         };
         ws.onclose = () => {
           wsConnected = false;
           if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
-          setFeedState('fallback', 'WebSocket 重連中...');
+          setFeedState('fallback', '重連中...');
           setTimeout(connectWs, retryDelay);
           retryDelay = Math.min(30000, retryDelay * 2);
         };
