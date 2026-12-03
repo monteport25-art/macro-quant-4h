@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import csv
 import html
+import json
 import logging
 import math
 import os
@@ -32,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import numpy as np
 import pandas as pd
@@ -1862,6 +1864,16 @@ def build_discord_embed_payload(
     return {"embeds": [embed]}
 
 
+def _append_cache_bust_url(url: str, now_utc: datetime) -> str:
+    """Append unix-timestamp query param so notification links bypass GitHub Pages 10-min cache."""
+    if not url:
+        return url
+    parts = urlsplit(url)
+    qs = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "v"]
+    qs.append(("v", str(int(now_utc.timestamp()))))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(qs), parts.fragment))
+
+
 def send_notifications(
     session: requests.Session,
     signals: List[LiveSignal],
@@ -1882,7 +1894,7 @@ def send_notifications(
     tg_token = os.getenv("TG_BOT_TOKEN", "").strip()
     tg_chat_id = os.getenv("TG_CHAT_ID", "").strip()
     event_name = os.getenv("EVENT_NAME", "local").strip() or "local"
-    pages_url = os.getenv("PAGES_URL", "").strip()
+    pages_url = _append_cache_bust_url(os.getenv("PAGES_URL", "").strip(), now_utc)
     force_notify = os.getenv("FORCE_NOTIFY", "").strip() == "1"
 
     is_manual_test = (event_name == "workflow_dispatch")
@@ -2049,12 +2061,13 @@ def generate_html_report(
     # Blackout Banner
     if blackout.is_blackout and blackout.active_event:
         ev = blackout.active_event
+        unlock_ts_ms = int((ev.event_utc + timedelta(hours=BLACKOUT_AFTER_HOURS)).timestamp() * 1000)
         blackout_html = f"""
         <div class="banner banner-danger">
           <div class="banner-title">🚨 高危經濟數據熔斷鎖倉（EVENT BLACKOUT）</div>
           <div class="banner-body">
             觸發事件：<strong>{html.escape(ev.title)}</strong>（{html.escape(ev.event_tw_str)}）｜
-            公布前 2 小時至後 1 小時強制鎖倉封鎖新單，預計約 <strong>{blackout.minutes_to_unlock} 分鐘</strong>後解除（既有持倉仍持續自動更新追蹤止損）。
+            公布前 2 小時至後 1 小時強制鎖倉封鎖新單，預計約 <strong id="blackout-countdown" data-unlock-ms="{unlock_ts_ms}">{blackout.minutes_to_unlock} 分鐘</strong>後解除（既有持倉仍持續自動更新追蹤止損）。
           </div>
         </div>
         """
@@ -2097,8 +2110,10 @@ def generate_html_report(
 
     # Live Signal cards (GOLD, SOL, ETH + BTC WATCH_ONLY)
     signal_cards = []
+    live_assets_payload: List[Dict[str, Any]] = []
     for s in signals:
         d = s.price_decimals
+        sym_id = html.escape(s.symbol)
         fr_str = f"{s.funding_rate * 100:+.4f}%" if s.funding_rate is not None else "N/A"
         oi_str = fmt_oi_usd(s.oi_usd)
         if s.action == "LONG":
@@ -2117,6 +2132,14 @@ def generate_html_report(
             if s.resolved_inst_id != s.requested_inst_id
             else html.escape(s.resolved_inst_id)
         )
+
+        asset_live_meta: Dict[str, Any] = {
+            "symbol": s.symbol,
+            "instId": s.resolved_inst_id,
+            "decimals": d,
+            "close4h": float(s.close_price),
+            "holding": False,
+        }
 
         if s.watch_only:
             trend_lbl = "站上 EMA100（偏多結構）" if s.close_price > s.ema100 else "低於 EMA100（偏空結構）"
@@ -2140,15 +2163,37 @@ def generate_html_report(
         elif s.action == "HOLDING" and s.open_position_info:
             ep = float(s.open_position_info["entry_price"])
             qty_f = float(s.open_position_info["qty"])
+            risk_f = float(s.open_position_info.get("risk_usd") or (BASE_CAPITAL_USD * RISK_PCT))
             dir_s = s.open_position_info["direction"]
             upnl = (s.close_price - ep) * qty_f if dir_s == "LONG" else (ep - s.close_price) * qty_f
+            upnl_r = (upnl / risk_f) if risk_f > 0 else 0.0
             upnl_cls = "pos" if upnl >= 0 else "neg"
+            if s.close_price > 0 and s.trailing_sl > 0:
+                sl_dist_pct = (
+                    (s.close_price - s.trailing_sl) / s.close_price * 100.0
+                    if dir_s == "LONG"
+                    else (s.trailing_sl - s.close_price) / s.close_price * 100.0
+                )
+            else:
+                sl_dist_pct = 0.0
+            sl_dist_cls = "neg" if sl_dist_pct <= 0 else ("neu" if sl_dist_pct < 1.5 else "pos")
+            sl_dist_str = f"觸及止損線 ({sl_dist_pct:+.2f}%)" if sl_dist_pct <= 0 else f"安全緩衝 {sl_dist_pct:+.2f}%"
+            asset_live_meta.update({
+                "holding": True,
+                "direction": dir_s,
+                "entryPrice": ep,
+                "trailingSl": float(s.trailing_sl),
+                "qty": qty_f,
+                "riskUsd": risk_f,
+            })
             plan_html = f"""
             <div class="trade-grid">
               <div><span class="lbl">持倉方向 / 進場價</span><strong>{dir_s} @ ${fmt_price(ep, d)}</strong></div>
               <div><span class="lbl">最新 2.5x ATR 追蹤止損</span><strong class="cyan">${fmt_price(s.trailing_sl, d)}</strong></div>
-              <div><span class="lbl">未實現浮動盈虧</span><strong class="{upnl_cls}">${upnl:+.2f}</strong></div>
+              <div><span class="lbl">未實現浮動盈虧 <span class="live-mini-tag" id="upnl-tag-{sym_id}">4H</span></span><strong class="{upnl_cls}" id="live-upnl-{sym_id}">${upnl:+.2f} ({upnl_r:+.2f}R)</strong></div>
+              <div><span class="lbl">距追蹤止損緩衝</span><strong class="{sl_dist_cls}" id="live-sl-dist-{sym_id}">{sl_dist_str}</strong></div>
               <div><span class="lbl">進場時間 (UTC+8)</span><strong>{html.escape(s.open_position_info['entry_time_tw'])}</strong></div>
+              <div><span class="lbl">單筆風險 / 倉位</span><strong>${risk_f:.2f} ｜ {qty_f:.4f} {sym_id}</strong></div>
             </div>
             """
         else:
@@ -2160,18 +2205,23 @@ def generate_html_report(
             </div>
             """
 
+        live_assets_payload.append(asset_live_meta)
+
         signal_cards.append(f"""
-        <div class="card">
+        <div class="card" data-symbol="{sym_id}" data-inst="{html.escape(s.resolved_inst_id)}">
           <div class="card-top">
             <div>
-              <div class="sym-title">{html.escape(s.symbol)} <span class="sym-sub">{html.escape(s.name)}</span></div>
+              <div class="sym-title">{sym_id} <span class="sym-sub">{html.escape(s.name)}</span></div>
               <div class="ticker-code">{inst_note}</div>
             </div>
             <span class="badge {act_cls}">{html.escape(s.action)}</span>
           </div>
           <div class="price-row">
-            <span class="live-price">${fmt_price(s.close_price, d)}</span>
-            <span class="bar-time">4H 收盤：{html.escape(s.candle_close_tw)}</span>
+            <div class="price-main">
+              <span class="live-price" id="live-px-{sym_id}">${fmt_price(s.close_price, d)}</span>
+              <span class="live-chg muted" id="live-chg-{sym_id}">4H 收盤</span>
+            </div>
+            <span class="bar-time">4H 收盤：${fmt_price(s.close_price, d)}（{html.escape(s.candle_close_tw)}）</span>
           </div>
           <div class="ind-strip">
             <span>EMA21 <b>{fmt_price(s.ema21, d)}</b></span>
@@ -2371,7 +2421,16 @@ def generate_html_report(
     .sym-title {{ font-size: 1.08rem; font-weight: 700; }}
     .sym-sub {{ color: var(--muted); font-weight: 400; font-size: 0.82rem; }}
     .price-row {{ display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0 10px; flex-wrap: wrap; gap: 6px; }}
-    .live-price {{ font-size: 1.38rem; font-weight: 800; color: #f8fafc; }}
+    .price-main {{ display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }}
+    .live-price {{ font-size: 1.38rem; font-weight: 800; color: #f8fafc; transition: color 0.25s ease; }}
+    .live-price.flash-up {{ color: #34d399; }}
+    .live-price.flash-down {{ color: #f87171; }}
+    .live-chg {{ font-size: 0.78rem; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--panel-2); }}
+    .live-mini-tag {{ display: inline-block; font-size: 0.65rem; font-weight: 700; padding: 0 5px; border-radius: 4px; background: rgba(56, 189, 248, 0.16); color: var(--cyan); margin-left: 4px; vertical-align: middle; }}
+    .live-dot {{ display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: var(--amber); }}
+    .live-dot.connected {{ background: var(--green); box-shadow: 0 0 8px rgba(16, 185, 129, 0.85); }}
+    .live-dot.fallback {{ background: var(--amber); }}
+    .live-dot.offline {{ background: var(--red); }}
     .bar-time {{ font-size: 0.76rem; color: var(--muted); }}
     .ind-strip {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; background: var(--panel-2); border-radius: 8px; padding: 8px 10px; font-size: 0.74rem; color: var(--muted); margin-bottom: 10px; }}
     .ind-strip b {{ display: block; color: var(--text); font-size: 0.82rem; }}
@@ -2414,6 +2473,8 @@ def generate_html_report(
       <div class="meta-pills">
         <span class="pill">更新時間：<strong>{html.escape(updated_tw)}</strong></span>
         <span class="pill">最新 4H 收盤：<strong>{html.escape(latest_bar_tw)}</strong></span>
+        <span class="pill">下次 4H 收盤：<strong id="next-4h-countdown" class="cyan">--:--:--</strong></span>
+        <span class="pill" id="live-feed-pill"><span class="live-dot" id="live-dot"></span>即時報價：<strong id="live-feed-status">連線 OKX 中...</strong></span>
         <span class="pill">單筆風險：<strong>{RISK_PCT*100:.0f}% (${BASE_CAPITAL_USD*RISK_PCT:.2f})</strong></span>
       </div>
     </header>
@@ -2599,20 +2660,217 @@ def generate_html_report(
     </footer>
   </div>
   <script>
-    function filterLedger(mode) {{
-      document.querySelectorAll('#ledger-table tbody tr[data-status]').forEach(tr => {{
-        const st = tr.getAttribute('data-status');
-        tr.style.display = (mode === 'ALL' || st === mode) ? '' : 'none';
-      }});
-      ['all', 'open', 'closed'].forEach(k => {{
-        const el = document.getElementById('btn-' + k);
-        if (el) el.classList.toggle('active', mode === k.toUpperCase());
-      }});
-    }}
+__LIVE_SCRIPT__
   </script>
 </body>
 </html>
 """
+    live_assets_json = json.dumps(live_assets_payload, ensure_ascii=False).replace("</", "<\\/")
+    live_script = """    function filterLedger(mode) {
+      document.querySelectorAll('#ledger-table tbody tr[data-status]').forEach(tr => {
+        const st = tr.getAttribute('data-status');
+        tr.style.display = (mode === 'ALL' || st === mode) ? '' : 'none';
+      });
+      ['all', 'open', 'closed'].forEach(k => {
+        const el = document.getElementById('btn-' + k);
+        if (el) el.classList.toggle('active', mode === k.toUpperCase());
+      });
+    }
+
+    (function initLiveWarRoom() {
+      const ASSETS = __LIVE_ASSETS_JSON__;
+      const byInst = {};
+      const lastPxMap = {};
+      ASSETS.forEach(a => { byInst[a.instId] = a; });
+
+      function fmtNum(val, dec) {
+        return Number(val).toLocaleString('en-US', {
+          minimumFractionDigits: dec,
+          maximumFractionDigits: dec
+        });
+      }
+
+      function fmtTwTime(ms) {
+        const d = new Date(ms + 8 * 3600 * 1000);
+        const pad = n => String(n).padStart(2, '0');
+        return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+      }
+
+      function setFeedState(mode, text) {
+        const dot = document.getElementById('live-dot');
+        const lbl = document.getElementById('live-feed-status');
+        if (dot) {
+          dot.classList.remove('connected', 'fallback', 'offline');
+          if (mode) dot.classList.add(mode);
+        }
+        if (lbl) lbl.textContent = text;
+      }
+
+      function updateCountdowns() {
+        const now = Date.now();
+        const periodMs = 4 * 3600 * 1000;
+        const nextCloseMs = (Math.floor(now / periodMs) + 1) * periodMs;
+        const remSec = Math.max(0, Math.floor((nextCloseMs - now) / 1000));
+        const h = String(Math.floor(remSec / 3600)).padStart(2, '0');
+        const m = String(Math.floor((remSec % 3600) / 60)).padStart(2, '0');
+        const s = String(remSec % 60).padStart(2, '0');
+        const closeTw = new Date(nextCloseMs + 8 * 3600 * 1000);
+        const closeHr = String(closeTw.getUTCHours()).padStart(2, '0') + ':00';
+        const cdEl = document.getElementById('next-4h-countdown');
+        if (cdEl) cdEl.textContent = h + ':' + m + ':' + s + ' (' + closeHr + ' UTC+8)';
+
+        const boEl = document.getElementById('blackout-countdown');
+        if (boEl) {
+          const unlockMs = Number(boEl.getAttribute('data-unlock-ms') || '0');
+          if (unlockMs > 0) {
+            const diffSec = Math.floor((unlockMs - now) / 1000);
+            if (diffSec <= 0) {
+              boEl.textContent = '已屆解鎖時間（待下次報表更新）';
+            } else {
+              const bm = Math.floor(diffSec / 60);
+              const bs = String(diffSec % 60).padStart(2, '0');
+              boEl.textContent = bm + ' 分 ' + bs + ' 秒';
+            }
+          }
+        }
+      }
+
+      function applyTick(instId, priceRaw) {
+        const asset = byInst[instId];
+        const px = Number(priceRaw);
+        if (!asset || !Number.isFinite(px) || px <= 0) return;
+
+        const prevPx = lastPxMap[instId];
+        lastPxMap[instId] = px;
+
+        const pxEl = document.getElementById('live-px-' + asset.symbol);
+        if (pxEl) {
+          pxEl.textContent = '$' + fmtNum(px, asset.decimals);
+          if (prevPx !== undefined && px !== prevPx) {
+            const cls = px > prevPx ? 'flash-up' : 'flash-down';
+            pxEl.classList.remove('flash-up', 'flash-down');
+            void pxEl.offsetWidth;
+            pxEl.classList.add(cls);
+            setTimeout(() => pxEl.classList.remove(cls), 350);
+          }
+        }
+
+        const chgEl = document.getElementById('live-chg-' + asset.symbol);
+        if (chgEl && asset.close4h > 0) {
+          const pct = ((px - asset.close4h) / asset.close4h) * 100;
+          chgEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% 盤中';
+          chgEl.className = 'live-chg ' + (pct > 0 ? 'pos' : (pct < 0 ? 'neg' : 'muted'));
+        }
+
+        if (asset.holding) {
+          const upnl = asset.direction === 'LONG'
+            ? (px - asset.entryPrice) * asset.qty
+            : (asset.entryPrice - px) * asset.qty;
+          const upnlR = asset.riskUsd > 0 ? (upnl / asset.riskUsd) : 0;
+          const upnlEl = document.getElementById('live-upnl-' + asset.symbol);
+          if (upnlEl) {
+            upnlEl.textContent = (upnl >= 0 ? '+$' : '-$') + Math.abs(upnl).toFixed(2) + ' (' + (upnlR >= 0 ? '+' : '') + upnlR.toFixed(2) + 'R)';
+            upnlEl.className = upnl >= 0 ? 'pos' : 'neg';
+          }
+          const tagEl = document.getElementById('upnl-tag-' + asset.symbol);
+          if (tagEl) tagEl.textContent = 'LIVE';
+
+          const slDistEl = document.getElementById('live-sl-dist-' + asset.symbol);
+          if (slDistEl && asset.trailingSl > 0) {
+            const distPct = asset.direction === 'LONG'
+              ? ((px - asset.trailingSl) / px) * 100
+              : ((asset.trailingSl - px) / px) * 100;
+            if (distPct <= 0) {
+              slDistEl.textContent = '觸及止損線 (' + distPct.toFixed(2) + '%)';
+              slDistEl.className = 'neg';
+            } else {
+              slDistEl.textContent = '安全緩衝 +' + distPct.toFixed(2) + '%';
+              slDistEl.className = distPct < 1.5 ? 'neu' : 'pos';
+            }
+          }
+        }
+      }
+
+      const REST_HOSTS = ['https://www.okx.com', 'https://aws.okx.com'];
+      async function fetchRestSnapshot(updateStatus) {
+        let okCount = 0;
+        for (const asset of ASSETS) {
+          for (const host of REST_HOSTS) {
+            try {
+              const res = await fetch(host + '/api/v5/market/ticker?instId=' + encodeURIComponent(asset.instId));
+              if (!res.ok) continue;
+              const j = await res.json();
+              if (j && j.code === '0' && j.data && j.data[0] && j.data[0].last) {
+                applyTick(asset.instId, j.data[0].last);
+                okCount++;
+                break;
+              }
+            } catch (_) {}
+          }
+        }
+        if (updateStatus && okCount > 0) {
+          setFeedState('fallback', 'OKX REST 輪詢 (' + fmtTwTime(Date.now()) + ')');
+        }
+      }
+
+      let ws = null;
+      let pingTimer = null;
+      let retryDelay = 2000;
+      let wsConnected = false;
+
+      function connectWs() {
+        if (typeof WebSocket === 'undefined') return;
+        try {
+          ws = new WebSocket('wss://ws.okx.com/ws/v5/public');
+        } catch (_) {
+          return;
+        }
+        ws.onopen = () => {
+          wsConnected = true;
+          retryDelay = 2000;
+          setFeedState('connected', 'OKX 即時連線中 (' + fmtTwTime(Date.now()) + ')');
+          ws.send(JSON.stringify({
+            op: 'subscribe',
+            args: ASSETS.map(a => ({ channel: 'tickers', instId: a.instId }))
+          }));
+          if (pingTimer) clearInterval(pingTimer);
+          pingTimer = setInterval(() => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              try { ws.send('ping'); } catch (_) {}
+            }
+          }, 20000);
+        };
+        ws.onmessage = (ev) => {
+          if (ev.data === 'pong') return;
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg && msg.data && msg.data.length) {
+              for (const row of msg.data) {
+                if (row.instId && row.last) applyTick(row.instId, row.last);
+              }
+              setFeedState('connected', 'OKX 即時 (' + fmtTwTime(Date.now()) + ')');
+            }
+          } catch (_) {}
+        };
+        ws.onclose = () => {
+          wsConnected = false;
+          if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+          setFeedState('fallback', 'WebSocket 重連中...');
+          setTimeout(connectWs, retryDelay);
+          retryDelay = Math.min(30000, retryDelay * 2);
+        };
+        ws.onerror = () => {
+          try { ws.close(); } catch (_) {}
+        };
+      }
+
+      updateCountdowns();
+      setInterval(updateCountdowns, 1000);
+      fetchRestSnapshot(true);
+      connectWs();
+      setInterval(() => { if (!wsConnected) fetchRestSnapshot(true); }, 15000);
+    })();""".replace("__LIVE_ASSETS_JSON__", live_assets_json)
+    html_doc = html_doc.replace("__LIVE_SCRIPT__", live_script)
     HTML_PATH.write_text(html_doc, encoding="utf-8")
     logger.info("HTML war room generated: %s (%d bytes)", HTML_PATH, len(html_doc.encode("utf-8")))
 

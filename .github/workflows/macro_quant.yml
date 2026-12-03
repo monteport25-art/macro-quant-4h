@@ -2,9 +2,19 @@ name: Wall Street Macro & Crypto 4H Quant v2
 
 on:
   schedule:
-    # Run 11 minutes after every 4H UTC candle close (off-peak: 00:11, 04:11, 08:11, 12:11, 16:11, 20:11 UTC)
+    # Dual off-peak backup schedule (primary accurate trigger can be driven via workflow_dispatch from cron-job.org)
     - cron: '11 0,4,8,12,16,20 * * *'
+    - cron: '29 0,4,8,12,16,20 * * *'
   workflow_dispatch:
+    inputs:
+      source:
+        description: 'Trigger source (manual = send Discord test card; cron = treat as scheduled 4H run)'
+        required: false
+        default: 'manual'
+        type: choice
+        options:
+          - manual
+          - cron
 
 permissions:
   contents: write
@@ -38,7 +48,7 @@ jobs:
       - name: Run 4H Macro Quant Engine v2
         env:
           RISK_PCT: "0.02"
-          EVENT_NAME: ${{ github.event_name }}
+          EVENT_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.source == 'cron' && 'schedule' || github.event_name }}
           PAGES_URL: ${{ vars.PAGES_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
