@@ -51,6 +51,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DOCS_DIR = BASE_DIR / "docs"
 CSV_PATH = DOCS_DIR / "live_signals.csv"
 HTML_PATH = DOCS_DIR / "index.html"
+NOTIFY_STATE_PATH = DOCS_DIR / "last_notify.json"
 
 # Risk & Trade Management Parameters (Frozen v2)
 BASE_CAPITAL_USD = float(os.getenv("BASE_CAPITAL_USD", "300.0"))
@@ -1874,6 +1875,37 @@ def _append_cache_bust_url(url: str, now_utc: datetime) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(qs), parts.fragment))
 
 
+def _load_last_notified_bar(path: Optional[Path] = None) -> str:
+    """Return the last 4H candle close timestamp (UTC+8) that successfully sent a push notification."""
+    target = path or NOTIFY_STATE_PATH
+    if not target.exists():
+        return ""
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        return str(data.get("last_4h_close_tw", "")).strip()
+    except Exception:
+        return ""
+
+
+def _save_last_notified_bar(
+    bar_close_tw: str,
+    now_utc: datetime,
+    event_name: str,
+    path: Optional[Path] = None,
+) -> None:
+    """Persist last successfully notified 4H candle close so backup runs never send duplicate spam."""
+    if not bar_close_tw:
+        return
+    target = path or NOTIFY_STATE_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "last_4h_close_tw": bar_close_tw,
+        "sent_at_tw": now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8"),
+        "event_name": event_name,
+    }
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 def send_notifications(
     session: requests.Session,
     signals: List[LiveSignal],
@@ -1886,8 +1918,9 @@ def send_notifications(
 ) -> bool:
     """
     Send Discord Rich Embed & optional Telegram alerts.
-    - Mandatory send when EVENT_NAME == "workflow_dispatch" (manual connectivity test).
-    - Otherwise sends when new entry opened, open position auto-closed, or blackout active.
+    - Mandatory send when EVENT_NAME == "workflow_dispatch" (manual connectivity test) or FORCE_NOTIFY == "1".
+    - Sends once per confirmed 4H candle close (deduplicated via docs/last_notify.json so backup cron runs never spam).
+    - Also sends immediately whenever a new position opens or an open position auto-closes.
     - Never logs secrets.
     """
     discord_webhook = os.getenv("DISCORD_WEBHOOK", "").strip()
@@ -1897,16 +1930,23 @@ def send_notifications(
     pages_url = _append_cache_bust_url(os.getenv("PAGES_URL", "").strip(), now_utc)
     force_notify = os.getenv("FORCE_NOTIFY", "").strip() == "1"
 
+    latest_bar_tw = signals[0].candle_close_tw if signals else ""
+    last_notified_bar = _load_last_notified_bar()
+    is_new_4h_bar = bool(latest_bar_tw and latest_bar_tw != last_notified_bar)
     is_manual_test = (event_name == "workflow_dispatch")
-    has_live_event = bool(newly_opened or newly_closed or blackout.is_blackout)
-    should_send = is_manual_test or has_live_event or force_notify
+    has_trade_event = bool(newly_opened or newly_closed)
+    should_send = is_manual_test or is_new_4h_bar or has_trade_event or force_notify
 
     if not discord_webhook and not (tg_token and tg_chat_id):
         logger.info("Push notifications skipped (no DISCORD_WEBHOOK or Telegram credentials configured).")
         return False
 
     if not should_send:
-        logger.info("Push notifications skipped (all active symbols WAIT, no new settlements, event=%s).", event_name)
+        logger.info(
+            "Push notifications skipped (4H bar '%s' already notified and no new trade events, event=%s).",
+            latest_bar_tw,
+            event_name,
+        )
         return False
 
     sent_any = False
@@ -1962,6 +2002,9 @@ def send_notifications(
                 logger.warning("Telegram returned HTTP %d", resp.status_code)
         except Exception as exc:
             logger.warning("Telegram error: %s", exc)
+
+    if sent_any and latest_bar_tw:
+        _save_last_notified_bar(latest_bar_tw, now_utc, event_name)
 
     return sent_any
 
