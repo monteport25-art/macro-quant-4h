@@ -2,8 +2,8 @@ name: Wall Street Macro & Crypto 4H Quant v2
 
 on:
   schedule:
-    # Run 2 minutes after every 4H UTC candle close (00:02, 04:02, 08:02, 12:02, 16:02, 20:02 UTC)
-    - cron: '2 0,4,8,12,16,20 * * *'
+    # Run 11 minutes after every 4H UTC candle close (off-peak: 00:11, 04:11, 08:11, 12:11, 16:11, 20:11 UTC)
+    - cron: '11 0,4,8,12,16,20 * * *'
   workflow_dispatch:
 
 permissions:
@@ -47,14 +47,48 @@ jobs:
 
       - name: Commit and push docs report & settlement ledger
         run: |
+          set -euo pipefail
+          BRANCH="${GITHUB_REF_NAME:-main}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/
+
+          test -s docs/index.html
+          test -s docs/live_signals.csv
+
+          git add -A -- docs/
           if git diff --staged --quiet; then
-            echo "No changes in docs/ to commit."
-          else
-            TW_TIME=$(TZ="Asia/Taipei" date "+%Y-%m-%d %H:%M UTC+8")
-            git commit -m "chore(quant): update 4H macro report & ledger (${TW_TIME})"
-            git pull --rebase origin "${GITHUB_REF_NAME}" || true
-            git push
+            echo "::error::Expected fresh docs/ output after running macro_quant.py, but no staged diff was found."
+            exit 1
           fi
+
+          TW_TIME=$(TZ="Asia/Taipei" date "+%Y-%m-%d %H:%M UTC+8")
+          git commit -m "chore(quant): update 4H macro report & ledger (${TW_TIME})"
+          COMMIT_SHA=$(git rev-parse HEAD)
+
+          for attempt in 1 2 3; do
+            git fetch origin "${BRANCH}"
+            if ! git rebase "origin/${BRANCH}"; then
+              echo "Rebase conflict detected on attempt ${attempt}; resetting onto origin/${BRANCH} and applying freshly generated docs/."
+              git rebase --abort
+              git checkout -B "${BRANCH}" "origin/${BRANCH}"
+              git checkout "${COMMIT_SHA}" -- docs/
+              git add -A -- docs/
+              if git diff --staged --quiet; then
+                echo "docs/ already matches origin/${BRANCH} after sync."
+                exit 0
+              fi
+              git commit -m "chore(quant): update 4H macro report & ledger (${TW_TIME})"
+              COMMIT_SHA=$(git rev-parse HEAD)
+            fi
+
+            if git push origin "HEAD:${BRANCH}"; then
+              echo "Successfully pushed $(git rev-parse --short HEAD) to origin/${BRANCH}."
+              exit 0
+            fi
+
+            echo "git push failed on attempt ${attempt}; retrying in 3s..."
+            sleep 3
+          done
+
+          echo "::error::Failed to push docs/ to origin/${BRANCH} after 3 attempts."
+          exit 1
