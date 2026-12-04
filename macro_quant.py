@@ -318,6 +318,19 @@ def fmt_tw(dt_utc: datetime) -> str:
     return dt_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M UTC+8")
 
 
+def parse_tw_to_utc(tw_str: str) -> Optional[datetime]:
+    s = (tw_str or "").strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M UTC+8", "%Y-%m-%d %H:%M:%S UTC+8"):
+        try:
+            dt = datetime.strptime(s, fmt).replace(tzinfo=TW_TZ)
+            return dt.astimezone(UTC_TZ)
+        except ValueError:
+            continue
+    return None
+
+
 def fmt_price(val: Optional[float], decimals: int) -> str:
     if val is None or (isinstance(val, float) and math.isnan(val)):
         return "—"
@@ -727,6 +740,27 @@ class OKXClient:
         df = pd.DataFrame(records)
         assert (df["confirm"] == "1").all(), f"Zero-repaint violation on {inst_id}"
         return df
+
+    def fetch_active_4h_candle(self, inst_id: str) -> Optional[Dict[str, Any]]:
+        """Fetch currently open (unconfirmed, confirm=='0') 4H bar for intraday stop-loss settlement only."""
+        try:
+            payload = self._get("/api/v5/market/candles", {"instId": inst_id, "bar": "4H", "limit": "2"})
+            if payload.get("code") == "0":
+                for b in payload.get("data", []):
+                    if len(b) >= 9 and str(b[8]) == "0":
+                        ts_ms = int(b[0])
+                        return {
+                            "ts_ms": ts_ms,
+                            "open_time_utc": datetime.fromtimestamp(ts_ms / 1000.0, tz=UTC_TZ),
+                            "open": float(b[1]),
+                            "high": float(b[2]),
+                            "low": float(b[3]),
+                            "close": float(b[4]),
+                            "confirm": "0",
+                        }
+        except Exception as exc:
+            logger.warning("Active 4H candle unavailable for %s: %s", inst_id, exc)
+        return None
 
     def fetch_funding_rate(self, inst_id: str) -> Optional[float]:
         if not inst_id.endswith("-SWAP"):
@@ -1382,13 +1416,14 @@ def reconcile_open_positions(
     asset_frames: Dict[str, pd.DataFrame],
     asset_decimals: Dict[str, int],
     now_utc: datetime,
+    active_bars: Optional[Dict[str, Optional[Dict[str, Any]]]] = None,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     """
     Reconcile all OPEN rows in docs/live_signals.csv against confirmed 4H bars
-    strictly AFTER entry_ts_ms:
-    - Updates Chandelier 2.5x ATR Trailing Stop on every surviving bar.
+    strictly AFTER entry_ts_ms, plus intraday stop-loss check on the active unconfirmed 4H bar:
+    - Updates Chandelier 2.5x ATR Trailing Stop strictly on surviving confirmed bars (zero-repaint).
     - Automatically marks status=CLOSED and calculates real PnL (incl. Taker fees & slippage)
-      if any subsequent confirmed 4H candle touched the trailing stop.
+      if any subsequent confirmed 4H candle OR the active intraday 4H candle touched trailing_sl.
     Returns (updated_rows, newly_closed_rows).
     """
     updated_tw = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8")
@@ -1464,6 +1499,40 @@ def reconcile_open_positions(
             # Preserve monotonic ratchet even if historical bar window shifted
             prev_trail = float(row["trailing_sl"]) if row.get("trailing_sl") else trail_sl
             trail_sl = max(trail_sl, prev_trail) if direction == 1 else min(trail_sl, prev_trail)
+
+            # Intraday stop-loss check on active unconfirmed 4H candle (SL-only; never ratchets trailing_sl!)
+            ab = (active_bars or {}).get(sym)
+            if ab is not None and int(ab["ts_ms"]) > entry_ts_ms:
+                ab_o = float(ab["open"])
+                ab_h = float(ab["high"])
+                ab_l = float(ab["low"])
+                intraday_hit = (ab_l <= trail_sl) if direction == 1 else (ab_h >= trail_sl)
+                if intraday_hit:
+                    raw_exit = min(ab_o, trail_sl) if direction == 1 else max(ab_o, trail_sl)
+                    fill_exit = raw_exit * (1.0 - SLIPPAGE_PCT) if direction == 1 else raw_exit * (1.0 + SLIPPAGE_PCT)
+                    gross = (fill_exit - entry_price) * qty if direction == 1 else (entry_price - fill_exit) * qty
+                    fee = qty * entry_price * TAKER_FEE + qty * fill_exit * TAKER_FEE
+                    net_pnl = gross - fee
+                    r_mult = (net_pnl / risk_usd) if risk_usd > 0 else 0.0
+
+                    row["status"] = "CLOSED"
+                    row["trailing_sl"] = f"{trail_sl:.{d}f}"
+                    row["extreme_price"] = f"{ext_price:.{d}f}"
+                    row["exit_time_tw"] = fmt_tw(now_utc)
+                    row["exit_price"] = f"{fill_exit:.{d}f}"
+                    row["fee_usd"] = f"{fee:.2f}"
+                    row["realized_pnl_usd"] = f"{net_pnl:.2f}"
+                    row["realized_r"] = f"{r_mult:+.2f}"
+                    row["last_updated_tw"] = updated_tw
+                    row["notes"] = "CLOSED: INTRADAY_2.5ATR_TRAIL_STOP"
+                    newly_closed.append(row)
+                    closed_hit = True
+                    logger.info(
+                        "  Intraday auto-settled %s %s (%s): active_low/high breached trail_sl=%s -> exit=%s, net_pnl=$%+.2f (%+.2fR)",
+                        sym, row["direction"], row["signal_id"], row["trailing_sl"], row["exit_price"], net_pnl, r_mult
+                    )
+
+        if not closed_hit:
             row["trailing_sl"] = f"{trail_sl:.{d}f}"
             row["extreme_price"] = f"{ext_price:.{d}f}"
             row["last_updated_tw"] = updated_tw
@@ -1577,6 +1646,7 @@ def build_live_signal(
     blackout: BlackoutStatus,
     open_ledger_row: Optional[Dict[str, str]],
     current_live_equity: float,
+    last_closed_exit_utc: Optional[datetime] = None,
 ) -> LiveSignal:
     latest = df.iloc[-1]
     close_p = float(latest["close"])
@@ -1663,6 +1733,46 @@ def build_live_signal(
             price_decimals=asset.price_decimals,
             confirmed_bars_count=len(df),
             open_position_info=open_ledger_row,
+        )
+
+    # Guard against stale-bar re-entry right after an intraday stop-loss settlement
+    latest_close_utc = latest["close_time_utc"].to_pydatetime() if hasattr(latest["close_time_utc"], "to_pydatetime") else latest["close_time_utc"]
+    if last_closed_exit_utc is not None and last_closed_exit_utc > latest_close_utc:
+        return LiveSignal(
+            symbol=asset.symbol,
+            name=asset.name,
+            requested_inst_id=asset.requested_inst_id,
+            resolved_inst_id=resolved_inst_id,
+            strategy=asset.strategy,
+            strategy_label=asset.strategy_label,
+            watch_only=False,
+            candle_open_ts_ms=open_ts_ms,
+            candle_open_tw=fmt_tw(latest["open_time_utc"]),
+            candle_close_tw=fmt_tw(latest["close_time_utc"]),
+            close_price=close_p,
+            ema21=ema21,
+            ema50=ema50,
+            ema100=ema100,
+            rsi14=rsi14,
+            atr14=atr14,
+            funding_rate=live_funding,
+            oi_usd=oi_usd,
+            raw_tech_signal="WAIT",
+            action="WAIT",
+            reason="INTRADAY_SL_SETTLED_WAIT_NEXT_4H",
+            macro_regime=macro_snap.lag1_regime,
+            macro_score=macro_snap.lag1_score,
+            event_blackout=blackout.is_blackout,
+            entry_price=None,
+            initial_sl=None,
+            trailing_sl=None,
+            position_qty=None,
+            notional_usd=None,
+            leverage=None,
+            risk_usd=current_live_equity * RISK_PCT,
+            price_decimals=asset.price_decimals,
+            confirmed_bars_count=len(df),
+            open_position_info=None,
         )
 
     raw_dir = int(signals_arr[-1])
@@ -2103,6 +2213,8 @@ def generate_html_report(
 
     # Human-readable WAIT reason helper
     def _friendly_wait_reason(reason: str) -> str:
+        if "INTRADAY_SL_SETTLED" in reason:
+            return "盤中已觸發追蹤止損結算，待下根 4H 收盤重新評估"
         if "EVENT_BLACKOUT" in reason:
             return "高危經濟數據熔斷，暫停開新單"
         if "NO_ENTRY_TRIGGER" in reason:
@@ -2254,6 +2366,7 @@ def generate_html_report(
                 "holding": True,
                 "direction": dir_s,
                 "entryPrice": ep,
+                "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
                 "trailingSl": float(s.trailing_sl),
                 "qty": qty_f,
                 "riskUsd": risk_f,
@@ -2293,9 +2406,9 @@ def generate_html_report(
           <div class="sig-head">
             <div>
               <span class="sym-title">{sym_id}</span>
-              <span class="sym-sub">{html.escape(s.name)}</span>
+              <span class="sym-sub">{html.escape(s.resolved_inst_id)}</span>
             </div>
-            <span class="badge {badge_cls}">{badge_txt}</span>
+            <span class="badge {badge_cls}" id="live-badge-{sym_id}">{badge_txt}</span>
           </div>
           <div class="price-row">
             <div class="price-main">
@@ -2977,6 +3090,25 @@ __LIVE_SCRIPT__
         }
       }
 
+      const slBreached = {};
+
+      function markSlBreached(asset, distPct) {
+        slBreached[asset.symbol] = true;
+        const slDistEl = document.getElementById('live-sl-dist-' + asset.symbol);
+        if (slDistEl) {
+          const suffix = (typeof distPct === 'number' && Number.isFinite(distPct) && distPct <= 0)
+            ? ' (' + distPct.toFixed(2) + '%)'
+            : '';
+          slDistEl.textContent = '盤中已觸及止損' + suffix + '（待自動結算）';
+          slDistEl.className = 'sl-pill neg';
+        }
+        const badgeEl = document.getElementById('live-badge-' + asset.symbol);
+        if (badgeEl) {
+          badgeEl.textContent = '已觸及止損';
+          badgeEl.className = 'badge badge-red';
+        }
+      }
+
       function applyTick(instId, priceRaw) {
         const asset = byInst[instId];
         const px = Number(priceRaw);
@@ -3027,9 +3159,8 @@ __LIVE_SCRIPT__
             const distPct = asset.direction === 'LONG'
               ? ((px - asset.trailingSl) / px) * 100
               : ((asset.trailingSl - px) / px) * 100;
-            if (distPct <= 0) {
-              slDistEl.textContent = '觸及止損線 (' + distPct.toFixed(2) + '%)';
-              slDistEl.className = 'sl-pill neg';
+            if (slBreached[asset.symbol] || distPct <= 0) {
+              markSlBreached(asset, distPct);
             } else {
               slDistEl.textContent = '緩衝 +' + distPct.toFixed(2) + '%';
               slDistEl.className = 'sl-pill ' + (distPct < 1.5 ? 'neu' : 'pos');
@@ -3039,6 +3170,29 @@ __LIVE_SCRIPT__
       }
 
       const REST_HOSTS = ['https://www.okx.com', 'https://aws.okx.com'];
+      async function checkActiveBarSlBreach() {
+        for (const asset of ASSETS) {
+          if (!asset.holding || !(asset.trailingSl > 0)) continue;
+          for (const host of REST_HOSTS) {
+            try {
+              const res = await fetch(host + '/api/v5/market/candles?instId=' + encodeURIComponent(asset.instId) + '&bar=4H&limit=1');
+              if (!res.ok) continue;
+              const j = await res.json();
+              if (j && j.code === '0' && j.data && j.data[0]) {
+                const c = j.data[0];
+                const ts = Number(c[0]);
+                const high = Number(c[2]);
+                const low = Number(c[3]);
+                if (ts > (asset.entryTsMs || 0)) {
+                  const hit = asset.direction === 'LONG' ? (low <= asset.trailingSl) : (high >= asset.trailingSl);
+                  if (hit) markSlBreached(asset);
+                }
+                break;
+              }
+            } catch (_) {}
+          }
+        }
+      }
       async function fetchRestSnapshot(updateStatus) {
         let okCount = 0;
         for (const asset of ASSETS) {
@@ -3114,8 +3268,10 @@ __LIVE_SCRIPT__
       updateCountdowns();
       setInterval(updateCountdowns, 1000);
       fetchRestSnapshot(true);
+      checkActiveBarSlBreach();
       connectWs();
       setInterval(() => { if (!wsConnected) fetchRestSnapshot(true); }, 15000);
+      setInterval(checkActiveBarSlBreach, 60000);
     })();""".replace("__LIVE_ASSETS_JSON__", live_assets_json)
     html_doc = html_doc.replace("__LIVE_SCRIPT__", live_script)
     HTML_PATH.write_text(html_doc, encoding="utf-8")
@@ -3219,6 +3375,7 @@ def main() -> int:
     resolved_ids: Dict[str, str] = {}
     live_fundings: Dict[str, Optional[float]] = {}
     live_ois: Dict[str, Optional[float]] = {}
+    active_bars: Dict[str, Optional[Dict[str, Any]]] = {}
     asset_decimals: Dict[str, int] = {a.symbol: a.price_decimals for a in ASSETS}
 
     for asset in ASSETS:
@@ -3230,12 +3387,14 @@ def main() -> int:
         sigs = compute_strategy_signals(df_4h, asset.strategy)
         fr = okx.fetch_funding_rate(inst_id)
         oi = okx.fetch_open_interest_usd(inst_id)
+        active_bar = None if asset.watch_only else okx.fetch_active_4h_candle(inst_id)
 
         resolved_ids[asset.symbol] = inst_id
         asset_frames[asset.symbol] = df_4h
         asset_signals[asset.symbol] = sigs
         live_fundings[asset.symbol] = fr
         live_ois[asset.symbol] = oi
+        active_bars[asset.symbol] = active_bar
 
         logger.info(
             "  %s [%s]: %d confirmed 4H bars (%s -> %s) | funding=%s | OI=%s",
@@ -3273,10 +3432,10 @@ def main() -> int:
         asset_frames, asset_signals, active_assets
     )
 
-    # 5. Reconcile Existing OPEN Ledger Positions & Auto-Settle Closed Positions
+    # 5. Reconcile Existing OPEN Ledger Positions & Auto-Settle Closed Positions (incl. intraday SL)
     ledger_rows = load_ledger(CSV_PATH)
     ledger_rows, newly_closed = reconcile_open_positions(
-        ledger_rows, asset_frames, asset_decimals, now_utc
+        ledger_rows, asset_frames, asset_decimals, now_utc, active_bars=active_bars
     )
 
     # Compute current live equity from base capital + cumulative realized ledger PnL
@@ -3286,6 +3445,16 @@ def main() -> int:
     )
     current_live_equity = max(50.0, BASE_CAPITAL_USD + realized_total)
     open_by_sym = {r["symbol"]: r for r in ledger_rows if r.get("status") == "OPEN"}
+
+    last_closed_exit_by_sym: Dict[str, datetime] = {}
+    for r in ledger_rows:
+        if r.get("status") == "CLOSED":
+            ex_dt = parse_tw_to_utc(r.get("exit_time_tw", ""))
+            sym = r.get("symbol", "")
+            if ex_dt is not None and sym:
+                prev_dt = last_closed_exit_by_sym.get(sym)
+                if prev_dt is None or ex_dt > prev_dt:
+                    last_closed_exit_by_sym[sym] = ex_dt
 
     # 6. Build Live Signals for all 4 symbols (GOLD/SOL/ETH + BTC WATCH_ONLY)
     signals: List[LiveSignal] = []
@@ -3301,6 +3470,7 @@ def main() -> int:
             blackout=blackout,
             open_ledger_row=open_by_sym.get(asset.symbol),
             current_live_equity=current_live_equity,
+            last_closed_exit_utc=last_closed_exit_by_sym.get(asset.symbol),
         )
         signals.append(sig)
 
