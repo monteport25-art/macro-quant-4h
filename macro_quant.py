@@ -7,7 +7,7 @@ Frozen Production Architecture (based on 2-Year Blind IS/OOS Strategy Tournament
 - Unified Execution & Exit: 4H Confirmed Close (confirm == "1", Zero-Repaint) +
   Market Confirmation Entry + 2.5x ATR Chandelier Trailing Stop (uncapped trend capture)
 - Four-Asset Production Pool:
-  1. GOLD (auto-resolved XAU-USDT-SWAP): ACTIVE | A_Donchian(20)+EMA100 + 2.5x ATR Trail | Independent (Macro OFF)
+  1. GOLD (auto-resolved XAU-USDT-SWAP): ACTIVE | A_Donchian(20)+EMA100 + 2.5x ATR Trail | Macro Filter ON (RISK_OFF blocks LONG, RISK_ON blocks SHORT)
   2. SOL  (SOL-USDT-SWAP)              : ACTIVE | B_RightPullback(EMA21) + 2.5x ATR Trail | Macro + Funding Filter ON
   3. ETH  (ETH-USDT-SWAP)              : ACTIVE | A_Donchian(20)+EMA100 + 2.5x ATR Trail | Macro + Funding Filter ON
   4. BTC  (BTC-USDT-SWAP)              : WATCH_ONLY (market reference only, never generates trades or portfolio risk)
@@ -152,8 +152,8 @@ ASSETS: List[AssetConfig] = [
         requested_inst_id="XAUT-USDT-SWAP",
         candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜獨立運作",
-        use_macro_filter=False,
+        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        use_macro_filter=True,
         use_funding_filter=False,
         is_gold=True,
         watch_only=False,
@@ -880,7 +880,7 @@ def check_macro_and_funding_gate(
 ) -> Tuple[bool, str]:
     """
     Filter check:
-    - GOLD: use_macro_filter=False, use_funding_filter=False -> always passes (independent).
+    - GOLD: use_macro_filter=True (RISK_OFF blocks LONG; RISK_ON blocks SHORT), use_funding_filter=False.
     - SOL & ETH: RISK_OFF blocks LONG; RISK_ON blocks SHORT; extreme funding blocks crowded side.
     """
     if asset.use_macro_filter:
@@ -895,7 +895,7 @@ def check_macro_and_funding_gate(
         if direction == -1 and funding_rate <= FUNDING_CROWDED_SHORT:
             return (False, f"BLOCKED: FUNDING_CROWDED_SHORT ({funding_rate*100:+.3f}%)")
 
-    tag = "GOLD_INDEPENDENT_PASS" if asset.is_gold else f"MACRO_{macro_regime}_PASS"
+    tag = f"MACRO_{macro_regime}_PASS" if asset.use_macro_filter else "INDEPENDENT_PASS"
     return (True, tag)
 
 
