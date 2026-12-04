@@ -192,7 +192,7 @@
         <span class="pill" id="live-feed-pill"><span class="live-dot" id="live-dot"></span><strong id="live-feed-status">連線 OKX 中...</strong></span>
         <span class="pill">下次 4H 收盤 <strong id="next-4h-countdown" class="cyan">--:--:--</strong></span>
         <span class="pill">4H 基準 <strong>2026-12-04 20:00 UTC+8</strong></span>
-        <span class="pill">報表更新 <strong>2026-12-04 22:00:42 UTC+8</strong></span>
+        <span class="pill">報表更新 <strong>2026-12-04 22:14:45 UTC+8</strong></span>
       </div>
     </header>
 
@@ -214,7 +214,7 @@
       </div>
     </div>
 
-    <div class="callout callout-danger">🚨 <strong>數據熔斷暫停開新單：</strong>Unemployment Rate（2026-12-04 21:30 UTC+8），預計 <strong id="blackout-countdown" data-unlock-ms="1796394600000">30 分鐘</strong>後解除；既有持倉續抱（SOL 做空（追蹤止損 $71.78））。</div>
+    <div class="callout callout-danger">🚨 <strong>數據熔斷暫停開新單：</strong>Unemployment Rate（2026-12-04 21:30 UTC+8），預計 <strong id="blackout-countdown" data-unlock-ms="1796394600000">16 分鐘</strong>後解除；既有持倉續抱（SOL 做空（追蹤止損 $71.78））。</div>
 
     <div class="sig-grid">
         <div class="sig-card tone-wait" data-symbol="GOLD" data-inst="XAU-USDT-SWAP">
@@ -247,7 +247,7 @@
               <span>EMA50 <b>3,660.97</b></span>
               <span>EMA100 <b>3,687.37</b></span>
               <span>費率 <b>+0.0000%</b></span>
-              <span>OI <b>$125.88M</b></span>
+              <span>OI <b>$127.52M</b></span>
               <span>合約 <b>XAU-USDT-SWAP</b></span>
             </div>
           </details>
@@ -296,7 +296,7 @@
               <span>EMA50 <b>70.55</b></span>
               <span>EMA100 <b>72.49</b></span>
               <span>費率 <b>+0.0100%</b></span>
-              <span>OI <b>$200.56M</b></span>
+              <span>OI <b>$201.39M</b></span>
               <span>合約 <b>SOL-USDT-SWAP</b></span>
             </div>
           </details>
@@ -331,7 +331,7 @@
               <span>EMA21 <b>1,618.92</b></span>
               <span>EMA50 <b>1,651.93</b></span>
               <span>EMA100 <b>1,715.93</b></span>
-              <span>費率 <b>+0.0037%</b></span>
+              <span>費率 <b>+0.0032%</b></span>
               <span>OI <b>$1.15B</b></span>
               <span>合約 <b>ETH-USDT-SWAP</b></span>
             </div>
@@ -349,7 +349,7 @@
               </div>
               <div class="btc-right">
                 <span>趨勢：<strong class="neg">偏空（低於 EMA100）</strong></span>
-                <span>費率 <b>+0.0073%</b></span>
+                <span>費率 <b>+0.0069%</b></span>
                 <span>OI <b>$1.91B</b></span>
                 <span class="muted">（僅觀察不開單）</span>
               </div>
@@ -358,6 +358,7 @@
 
     <div class="tab-bar">
       <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 實盤帳本 (OPEN 1)</button>
+      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A/B/D/F｜蓄力 OPEN 0)</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經明細 (-2.0)</button>
       <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 經濟日曆 (3)</button>
       <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年回測 (OOS +31.7%)</button>
@@ -437,6 +438,171 @@
           <td><strong>$-3.79</strong></td>
         </tr>
         </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="panel-arena">
+      <div class="sec-head">
+        <h2>🏆 多策略實盤平行賽場（A / B / D / F 同步追蹤對決）</h2>
+        <span class="muted">不覆蓋原趨勢帳本 ｜ 低波蓄力組獨立自動對帳並支援盤中即時止損</span>
+      </div>
+      <div class="table-wrap" style="margin-bottom:14px;">
+        <table>
+          <thead>
+            <tr>
+              <th>方案配置</th>
+              <th>單筆風險</th>
+              <th>2年 IS 樣本內</th>
+              <th>2年 OOS 樣本外</th>
+              <th>實盤已結算成績</th>
+              <th>目前實盤持倉</th>
+            </tr>
+          </thead>
+          <tbody>
+        <tr class="">
+          <td><strong>方案 A｜現行趨勢組</strong> <span class="mode-tag tag-macro">現行主帳本</span><br><span class="muted">GOLD 唐奇安 + SOL 右側回踩 + ETH 唐奇安</span></td>
+          <td><strong>2.0%</strong></td>
+          <td>PF <strong>1.27</strong><br><span class="pos">+44.0%</span> <span class="muted">/ -20.9%</span></td>
+          <td>PF <strong class="cyan">1.41</strong> <span class="muted">(41%勝)</span><br><span class="pos"><strong>+31.7%</strong></span> <span class="muted">/ MDD -12.7%</span></td>
+          <td>已結算 <strong>2</strong> 筆 <span class="muted">(0%勝)</span><br><span class="neg"><strong>$-9.20</strong> (-1.53R)</span></td>
+          <td><span class="badge badge-blue">OPEN 1</span><br><span class="muted">SOL(趨勢 SHORT)</span></td>
+        </tr>
+        
+
+        <tr class="macro-row">
+          <td><strong>方案 B｜純低波蓄力組</strong> <span class="mode-tag tag-macro">高勝率少出手</span><br><span class="muted">GOLD / SOL / ETH 全面跑 VolSqueeze（絕不追高）</span></td>
+          <td><strong>2.0%</strong></td>
+          <td>PF <strong>1.25</strong><br><span class="pos">+25.1%</span> <span class="muted">/ -19.2%</span></td>
+          <td>PF <strong class="cyan">1.93</strong> <span class="muted">(45%勝)</span><br><span class="pos"><strong>+44.5%</strong></span> <span class="muted">/ MDD -10.1%</span></td>
+          <td>已結算 <strong>0</strong> 筆 <span class="muted">(0%勝)</span><br><span class="muted"><strong>$+0.00</strong> (+0.00R)</span></td>
+          <td><span class="badge badge-slate">OPEN 0</span><br><span class="muted">空手</span></td>
+        </tr>
+        
+
+        <tr class="macro-row">
+          <td><strong>方案 D｜穩健雙策略</strong> <span class="mode-tag tag-macro">IS/OOS 全面最穩</span><br><span class="muted">現行 3 幣趨勢 + GOLD 低波蓄力（降單筆風險至 1.5%）</span></td>
+          <td><strong>1.5%</strong></td>
+          <td>PF <strong>1.41</strong><br><span class="pos">+60.5%</span> <span class="muted">/ -17.6%</span></td>
+          <td>PF <strong class="cyan">1.47</strong> <span class="muted">(42%勝)</span><br><span class="pos"><strong>+35.1%</strong></span> <span class="muted">/ MDD -11.8%</span></td>
+          <td>已結算 <strong>2</strong> 筆 <span class="muted">(0%勝)</span><br><span class="neg"><strong>$-6.90</strong> (-1.53R)</span></td>
+          <td><span class="badge badge-blue">OPEN 1</span><br><span class="muted">SOL(趨勢 SHORT)</span></td>
+        </tr>
+        
+
+        <tr class="">
+          <td><strong>方案 F｜進階雙策略</strong> <span class="mode-tag tag-macro">高報酬混搭</span><br><span class="muted">GOLD 雙策並跑 + SOL 右側回踩 + ETH 改跑低波蓄力</span></td>
+          <td><strong>2.0%</strong></td>
+          <td>PF <strong>1.37</strong><br><span class="pos">+65.2%</span> <span class="muted">/ -19.2%</span></td>
+          <td>PF <strong class="cyan">1.64</strong> <span class="muted">(44%勝)</span><br><span class="pos"><strong>+60.8%</strong></span> <span class="muted">/ MDD -15.6%</span></td>
+          <td>已結算 <strong>1</strong> 筆 <span class="muted">(0%勝)</span><br><span class="neg"><strong>$-3.79</strong> (-0.63R)</span></td>
+          <td><span class="badge badge-blue">OPEN 1</span><br><span class="muted">SOL(趨勢 SHORT)</span></td>
+        </tr>
+        </tbody>
+        </table>
+      </div>
+
+      <div class="sec-head">
+        <h2>⚡ 低波蓄力組（VolSqueeze）即時訊號與壓縮狀態</h2>
+        <span class="muted">只在 60 根最低 25% 低波動盤整起爆時出手，絕不追高</span>
+      </div>
+      <div class="sig-grid" style="margin-bottom:14px;">
+        <div class="sig-card tone-wait">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">GOLD</span>
+              <span class="sym-sub">VolSqueeze · XAU-USDT-SWAP</span>
+            </div>
+            <span class="badge badge-slate" id="live-badge-SQ-GOLD">空手觀望</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-SQ-GOLD">$3,663.70</span>
+              <span class="live-chg muted" id="live-chg-SQ-GOLD">4H 收盤</span>
+            </div>
+          </div>
+          
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">高危經濟數據熔斷，暫停開新單</div>
+              <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 5.34% &gt; 門檻 2.87%）</span></div>
+            </div>
+            
+        </div>
+        
+        <div class="sig-card tone-wait">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">SOL</span>
+              <span class="sym-sub">VolSqueeze · SOL-USDT-SWAP</span>
+            </div>
+            <span class="badge badge-slate" id="live-badge-SQ-SOL">空手觀望</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-SQ-SOL">$66.61</span>
+              <span class="live-chg muted" id="live-chg-SQ-SOL">4H 收盤</span>
+            </div>
+          </div>
+          
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">高危經濟數據熔斷，暫停開新單</div>
+              <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 16.61% &gt; 門檻 5.43%）</span></div>
+            </div>
+            
+        </div>
+        
+        <div class="sig-card tone-wait">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">ETH</span>
+              <span class="sym-sub">VolSqueeze · ETH-USDT-SWAP</span>
+            </div>
+            <span class="badge badge-slate" id="live-badge-SQ-ETH">空手觀望</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-SQ-ETH">$1,566.46</span>
+              <span class="live-chg muted" id="live-chg-SQ-ETH">4H 收盤</span>
+            </div>
+          </div>
+          
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">高危經濟數據熔斷，暫停開新單</div>
+              <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 13.66% &gt; 門檻 5.78%）</span></div>
+            </div>
+            
+        </div>
+        </div>
+
+      <div class="sec-head">
+        <h2>📒 低波蓄力組獨立結算帳本（docs/squeeze_signals.csv）</h2>
+        <div class="filter-btns">
+          <a class="btn" href="squeeze_signals.csv" download>下載蓄力組 CSV</a>
+        </div>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi"><div class="k-lbl">蓄力組持倉 (OPEN)</div><div class="k-val cyan">0</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組已結算 (CLOSED)</div><div class="k-val">0</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組實盤勝率</div><div class="k-val">0.0%</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組累計淨損益</div><div class="k-val pos">$+0.00</div></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>狀態</th>
+              <th>幣種 / 方向</th>
+              <th>進場時間 (UTC+8)</th>
+              <th>進場價</th>
+              <th>最新追蹤止損</th>
+              <th>出場時間 (UTC+8)</th>
+              <th>出場價</th>
+              <th>手續費</th>
+              <th>單筆淨損益 (R)</th>
+              <th>累計淨損益</th>
+            </tr>
+          </thead>
+          <tbody><tr><td colspan="10" class="muted center">低波蓄力組（VolSqueeze）已上線平行追蹤，待下一次布林帶壓縮起爆訊號自動建倉並對帳。</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -746,7 +912,7 @@
   </div>
   <script>
     function switchTab(name) {
-      ['ledger', 'macro', 'calendar', 'backtest'].forEach(k => {
+      ['ledger', 'arena', 'macro', 'calendar', 'backtest'].forEach(k => {
         const btn = document.getElementById('tab-' + k);
         const panel = document.getElementById('panel-' + k);
         if (btn) btn.classList.toggle('active', k === name);
@@ -766,13 +932,18 @@
     }
 
     (function initLiveWarRoom() {
-      const ASSETS = [{"symbol": "GOLD", "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3663.7, "holding": false}, {"symbol": "SOL", "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 66.61, "holding": true, "direction": "SHORT", "entryPrice": 68.05, "entryTsMs": 1796342400000, "trailingSl": 71.78, "qty": 1.017218, "riskUsd": 5.89}, {"symbol": "ETH", "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1566.46, "holding": false}, {"symbol": "BTC", "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 51096.9, "holding": false}];
+      const ASSETS = [{"symbol": "GOLD", "domKey": "GOLD", "isPrimary": true, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3663.7, "holding": false}, {"symbol": "SOL", "domKey": "SOL", "isPrimary": true, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 66.61, "holding": true, "direction": "SHORT", "entryPrice": 68.05, "entryTsMs": 1796342400000, "trailingSl": 71.78, "qty": 1.017218, "riskUsd": 5.89}, {"symbol": "ETH", "domKey": "ETH", "isPrimary": true, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1566.46, "holding": false}, {"symbol": "BTC", "domKey": "BTC", "isPrimary": true, "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 51096.9, "holding": false}, {"symbol": "GOLD", "domKey": "SQ-GOLD", "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3663.7, "holding": false}, {"symbol": "SOL", "domKey": "SQ-SOL", "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 66.61, "holding": false}, {"symbol": "ETH", "domKey": "SQ-ETH", "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1566.46, "holding": false}];
       const byInst = {};
+      const uniqueInstIds = [];
       const lastPxMap = {};
       const upnlMap = {};
       ASSETS.forEach(a => {
-        byInst[a.instId] = a;
-        if (a.holding) {
+        if (!byInst[a.instId]) {
+          byInst[a.instId] = [];
+          uniqueInstIds.push(a.instId);
+        }
+        byInst[a.instId].push(a);
+        if (a.holding && a.isPrimary) {
           upnlMap[a.symbol] = a.direction === 'LONG'
             ? (a.close4h - a.entryPrice) * a.qty
             : (a.entryPrice - a.close4h) * a.qty;
@@ -848,8 +1019,9 @@
       const slBreached = {};
 
       function markSlBreached(asset, distPct) {
-        slBreached[asset.symbol] = true;
-        const slDistEl = document.getElementById('live-sl-dist-' + asset.symbol);
+        const key = asset.domKey || asset.symbol;
+        slBreached[key] = true;
+        const slDistEl = document.getElementById('live-sl-dist-' + key);
         if (slDistEl) {
           const suffix = (typeof distPct === 'number' && Number.isFinite(distPct) && distPct <= 0)
             ? ' (' + distPct.toFixed(2) + '%)'
@@ -857,7 +1029,7 @@
           slDistEl.textContent = '盤中已觸及止損' + suffix + '（待自動結算）';
           slDistEl.className = 'sl-pill neg';
         }
-        const badgeEl = document.getElementById('live-badge-' + asset.symbol);
+        const badgeEl = document.getElementById('live-badge-' + key);
         if (badgeEl) {
           badgeEl.textContent = '已觸及止損';
           badgeEl.className = 'badge badge-red';
@@ -865,60 +1037,65 @@
       }
 
       function applyTick(instId, priceRaw) {
-        const asset = byInst[instId];
+        const list = byInst[instId];
         const px = Number(priceRaw);
-        if (!asset || !Number.isFinite(px) || px <= 0) return;
+        if (!list || !list.length || !Number.isFinite(px) || px <= 0) return;
 
         const prevPx = lastPxMap[instId];
         lastPxMap[instId] = px;
 
-        const pxEl = document.getElementById('live-px-' + asset.symbol);
-        if (pxEl) {
-          pxEl.textContent = '$' + fmtNum(px, asset.decimals);
-          if (prevPx !== undefined && px !== prevPx) {
-            const cls = px > prevPx ? 'flash-up' : 'flash-down';
-            pxEl.classList.remove('flash-up', 'flash-down');
-            void pxEl.offsetWidth;
-            pxEl.classList.add(cls);
-            setTimeout(() => pxEl.classList.remove(cls), 350);
+        for (const asset of list) {
+          const key = asset.domKey || asset.symbol;
+          const pxEl = document.getElementById('live-px-' + key);
+          if (pxEl) {
+            pxEl.textContent = '$' + fmtNum(px, asset.decimals);
+            if (prevPx !== undefined && px !== prevPx) {
+              const cls = px > prevPx ? 'flash-up' : 'flash-down';
+              pxEl.classList.remove('flash-up', 'flash-down');
+              void pxEl.offsetWidth;
+              pxEl.classList.add(cls);
+              setTimeout(() => pxEl.classList.remove(cls), 350);
+            }
           }
-        }
 
-        const chgEl = document.getElementById('live-chg-' + asset.symbol);
-        if (chgEl && asset.close4h > 0) {
-          const pct = ((px - asset.close4h) / asset.close4h) * 100;
-          chgEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
-          chgEl.className = 'live-chg ' + (pct > 0 ? 'pos' : (pct < 0 ? 'neg' : 'muted'));
-        }
-
-        if (asset.holding) {
-          const upnl = asset.direction === 'LONG'
-            ? (px - asset.entryPrice) * asset.qty
-            : (asset.entryPrice - px) * asset.qty;
-          upnlMap[asset.symbol] = upnl;
-          refreshTotalUpnl(true);
-
-          const upnlR = asset.riskUsd > 0 ? (upnl / asset.riskUsd) : 0;
-          const upnlEl = document.getElementById('live-upnl-' + asset.symbol);
-          if (upnlEl) {
-            const sign = upnl >= 0 ? '+$' : '-$';
-            const rSign = upnlR >= 0 ? '+' : '';
-            upnlEl.innerHTML = sign + Math.abs(upnl).toFixed(2) + ' <span class="f-sub">(' + rSign + upnlR.toFixed(2) + 'R)</span>';
-            upnlEl.className = 'f-big ' + (upnl >= 0 ? 'pos' : 'neg');
+          const chgEl = document.getElementById('live-chg-' + key);
+          if (chgEl && asset.close4h > 0) {
+            const pct = ((px - asset.close4h) / asset.close4h) * 100;
+            chgEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+            chgEl.className = 'live-chg ' + (pct > 0 ? 'pos' : (pct < 0 ? 'neg' : 'muted'));
           }
-          const tagEl = document.getElementById('upnl-tag-' + asset.symbol);
-          if (tagEl) tagEl.textContent = 'LIVE';
 
-          const slDistEl = document.getElementById('live-sl-dist-' + asset.symbol);
-          if (slDistEl && asset.trailingSl > 0) {
-            const distPct = asset.direction === 'LONG'
-              ? ((px - asset.trailingSl) / px) * 100
-              : ((asset.trailingSl - px) / px) * 100;
-            if (slBreached[asset.symbol] || distPct <= 0) {
-              markSlBreached(asset, distPct);
-            } else {
-              slDistEl.textContent = '緩衝 +' + distPct.toFixed(2) + '%';
-              slDistEl.className = 'sl-pill ' + (distPct < 1.5 ? 'neu' : 'pos');
+          if (asset.holding) {
+            const upnl = asset.direction === 'LONG'
+              ? (px - asset.entryPrice) * asset.qty
+              : (asset.entryPrice - px) * asset.qty;
+            if (asset.isPrimary) {
+              upnlMap[asset.symbol] = upnl;
+              refreshTotalUpnl(true);
+            }
+
+            const upnlR = asset.riskUsd > 0 ? (upnl / asset.riskUsd) : 0;
+            const upnlEl = document.getElementById('live-upnl-' + key);
+            if (upnlEl) {
+              const sign = upnl >= 0 ? '+$' : '-$';
+              const rSign = upnlR >= 0 ? '+' : '';
+              upnlEl.innerHTML = sign + Math.abs(upnl).toFixed(2) + ' <span class="f-sub">(' + rSign + upnlR.toFixed(2) + 'R)</span>';
+              upnlEl.className = 'f-big ' + (upnl >= 0 ? 'pos' : 'neg');
+            }
+            const tagEl = document.getElementById('upnl-tag-' + key);
+            if (tagEl) tagEl.textContent = 'LIVE';
+
+            const slDistEl = document.getElementById('live-sl-dist-' + key);
+            if (slDistEl && asset.trailingSl > 0) {
+              const distPct = asset.direction === 'LONG'
+                ? ((px - asset.trailingSl) / px) * 100
+                : ((asset.trailingSl - px) / px) * 100;
+              if (slBreached[key] || distPct <= 0) {
+                markSlBreached(asset, distPct);
+              } else {
+                slDistEl.textContent = '緩衝 +' + distPct.toFixed(2) + '%';
+                slDistEl.className = 'sl-pill ' + (distPct < 1.5 ? 'neu' : 'pos');
+              }
             }
           }
         }
@@ -950,14 +1127,14 @@
       }
       async function fetchRestSnapshot(updateStatus) {
         let okCount = 0;
-        for (const asset of ASSETS) {
+        for (const instId of uniqueInstIds) {
           for (const host of REST_HOSTS) {
             try {
-              const res = await fetch(host + '/api/v5/market/ticker?instId=' + encodeURIComponent(asset.instId));
+              const res = await fetch(host + '/api/v5/market/ticker?instId=' + encodeURIComponent(instId));
               if (!res.ok) continue;
               const j = await res.json();
               if (j && j.code === '0' && j.data && j.data[0] && j.data[0].last) {
-                applyTick(asset.instId, j.data[0].last);
+                applyTick(instId, j.data[0].last);
                 okCount++;
                 break;
               }
@@ -987,7 +1164,7 @@
           setFeedState('connected', 'OKX 即時 ' + fmtTwTime(Date.now()));
           ws.send(JSON.stringify({
             op: 'subscribe',
-            args: ASSETS.map(a => ({ channel: 'tickers', instId: a.instId }))
+            args: uniqueInstIds.map(id => ({ channel: 'tickers', instId: id }))
           }));
           if (pingTimer) clearInterval(pingTimer);
           pingTimer = setInterval(() => {

@@ -50,6 +50,7 @@ UTC_TZ = timezone.utc
 BASE_DIR = Path(__file__).resolve().parent
 DOCS_DIR = BASE_DIR / "docs"
 CSV_PATH = DOCS_DIR / "live_signals.csv"
+SQUEEZE_CSV_PATH = DOCS_DIR / "squeeze_signals.csv"
 HTML_PATH = DOCS_DIR / "index.html"
 NOTIFY_STATE_PATH = DOCS_DIR / "last_notify.json"
 
@@ -198,6 +199,85 @@ ASSETS: List[AssetConfig] = [
         watch_only=True,
         price_decimals=1,
     ),
+]
+
+# Shadow VolSqueeze Strategy Sleeve (parallel live arena ledger: docs/squeeze_signals.csv)
+SQUEEZE_ASSETS: List[AssetConfig] = [
+    AssetConfig(
+        symbol="GOLD",
+        name="Gold Perpetual (低波蓄力)",
+        requested_inst_id="XAUT-USDT-SWAP",
+        candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
+        strategy="C_VolSqueeze",
+        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        use_macro_filter=True,
+        use_funding_filter=False,
+        is_gold=True,
+        watch_only=False,
+        price_decimals=2,
+    ),
+    AssetConfig(
+        symbol="SOL",
+        name="Solana (低波蓄力)",
+        requested_inst_id="SOL-USDT-SWAP",
+        candidate_inst_ids=("SOL-USDT-SWAP",),
+        strategy="C_VolSqueeze",
+        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
+        use_macro_filter=True,
+        use_funding_filter=True,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=2,
+    ),
+    AssetConfig(
+        symbol="ETH",
+        name="Ethereum (低波蓄力)",
+        requested_inst_id="ETH-USDT-SWAP",
+        candidate_inst_ids=("ETH-USDT-SWAP",),
+        strategy="C_VolSqueeze",
+        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
+        use_macro_filter=True,
+        use_funding_filter=True,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=2,
+    ),
+]
+
+# Parallel Multi-Strategy Arena Portfolios (A / B / D / F live & 2-year OOS comparison)
+ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
+    {
+        "code": "A",
+        "name": "方案 A｜現行趨勢組",
+        "desc": "GOLD 唐奇安 + SOL 右側回踩 + ETH 唐奇安",
+        "risk_pct": 0.02,
+        "slots": [("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH")],
+        "tag": "現行主帳本",
+    },
+    {
+        "code": "B",
+        "name": "方案 B｜純低波蓄力組",
+        "desc": "GOLD / SOL / ETH 全面跑 VolSqueeze（絕不追高）",
+        "risk_pct": 0.02,
+        "slots": [("SQUEEZE", "GOLD"), ("SQUEEZE", "SOL"), ("SQUEEZE", "ETH")],
+        "tag": "高勝率少出手",
+    },
+    {
+        "code": "D",
+        "name": "方案 D｜穩健雙策略",
+        "desc": "現行 3 幣趨勢 + GOLD 低波蓄力（降單筆風險至 1.5%）",
+        "risk_pct": 0.015,
+        "slots": [("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"), ("SQUEEZE", "GOLD")],
+        "tag": "IS/OOS 全面最穩",
+    },
+    {
+        "code": "F",
+        "name": "方案 F｜進階雙策略",
+        "desc": "GOLD 雙策並跑 + SOL 右側回踩 + ETH 改跑低波蓄力",
+        "risk_pct": 0.02,
+        "slots": [("TREND", "GOLD"), ("TREND", "SOL"), ("SQUEEZE", "GOLD"), ("SQUEEZE", "ETH")],
+        "tag": "高報酬混搭",
+    },
 ]
 
 
@@ -823,6 +903,16 @@ def compute_indicators_and_align_macro(df_4h: pd.DataFrame, macro_snap: MacroSna
     df["dc_high20"] = high.rolling(20, min_periods=20).max().shift(1)
     df["dc_low20"] = low.rolling(20, min_periods=20).min().shift(1)
 
+    # Bollinger Bands (20, 2.0) + 60-bar Low-Volatility Squeeze threshold (strictly shifted by 1)
+    bb_mid = close.rolling(20, min_periods=20).mean()
+    bb_std = close.rolling(20, min_periods=20).std(ddof=0)
+    df["bb_mid20"] = bb_mid
+    df["bb_u20"] = bb_mid + 2.0 * bb_std
+    df["bb_l20"] = bb_mid - 2.0 * bb_std
+    df["bb_width"] = (df["bb_u20"] - df["bb_l20"]) / bb_mid.replace(0.0, np.nan)
+    df["prev_bb_width"] = df["bb_width"].shift(1)
+    df["bb_width_q25_prev"] = df["bb_width"].rolling(60, min_periods=60).quantile(0.25).shift(1)
+
     # Prior bar references for B_RightPullback
     df["prev_low"] = low.shift(1)
     df["prev_high"] = high.shift(1)
@@ -900,6 +990,15 @@ def compute_strategy_signals(df: pd.DataFrame, strategy: str) -> np.ndarray:
         )
         sig[long_cond] = 1
         sig[short_cond] = -1
+
+    elif strategy == "C_VolSqueeze":
+        pbw = df["prev_bb_width"].to_numpy()
+        q25 = df["bb_width_q25_prev"].to_numpy()
+        bu = df["bb_u20"].to_numpy()
+        bl = df["bb_l20"].to_numpy()
+        sq = pbw <= q25
+        sig[sq & (close > bu) & (close > ema100)] = 1
+        sig[sq & (close < bl) & (close < ema100)] = -1
     else:
         raise ValueError(f"Unsupported strategy: {strategy}")
 
@@ -1357,6 +1456,235 @@ def run_combined_portfolio_backtest(
     return is_port, oos_port
 
 
+def run_arena_portfolio_backtest(
+    asset_frames: Dict[str, pd.DataFrame],
+    slot_specs: List[Tuple[str, AssetConfig, np.ndarray]],
+    risk_pct: float,
+    label_prefix: str,
+) -> Tuple[BacktestMetrics, BacktestMetrics]:
+    """
+    Event-driven shared-capital backtest for any multi-strategy arena portfolio (A / B / D / F).
+    Each slot (slot_id, asset_cfg, signals_arr) runs its own independent position while sharing
+    BASE_CAPITAL_USD ($300) and total leverage cap MAX_LEVERAGE.
+    """
+    valid_ts_set = set()
+    bar_lookup: Dict[str, Dict[int, Dict[str, Any]]] = {}
+
+    for slot_id, asset, sigs in slot_specs:
+        df = asset_frames[asset.symbol]
+        lu: Dict[int, Dict[str, Any]] = {}
+        for idx in range(WARMUP_BARS, len(df)):
+            ts = int(df["ts_ms"].iloc[idx])
+            valid_ts_set.add(ts)
+            lu[ts] = {
+                "open": float(df["open"].iloc[idx]),
+                "high": float(df["high"].iloc[idx]),
+                "low": float(df["low"].iloc[idx]),
+                "close": float(df["close"].iloc[idx]),
+                "atr": float(df["atr14"].iloc[idx]),
+                "prev_atr": float(df["atr14"].iloc[idx - 1]),
+                "regime": str(df["macro_regime_lag1"].iloc[idx]),
+                "sig": int(sigs[idx]),
+            }
+        bar_lookup[slot_id] = lu
+
+    all_ts = sorted(valid_ts_set)
+    split_pos = int(len(all_ts) * IS_RATIO)
+
+    def _sim(ts_slice: List[int], seg_label: str) -> BacktestMetrics:
+        start_dt = datetime.fromtimestamp(ts_slice[0] / 1000.0, tz=UTC_TZ)
+        end_dt = datetime.fromtimestamp(ts_slice[-1] / 1000.0, tz=UTC_TZ) + timedelta(hours=4)
+        period_str = f"{start_dt.strftime('%Y-%m-%d')}~{end_dt.strftime('%Y-%m-%d')}"
+
+        equity = BASE_CAPITAL_USD
+        peak_equity = equity
+        max_dd_pct = 0.0
+        equity_curve: List[float] = [equity]
+        trade_pnls: List[float] = []
+        trade_rs: List[float] = []
+        breakdown: Dict[str, int] = {slot_id: 0 for slot_id, _, _ in slot_specs}
+        blocked = 0
+
+        positions: Dict[str, Optional[Dict[str, Any]]] = {slot_id: None for slot_id, _, _ in slot_specs}
+        pending: Dict[str, int] = {slot_id: 0 for slot_id, _, _ in slot_specs}
+        last_close_map: Dict[str, float] = {}
+        n_ts = len(ts_slice)
+
+        for step_i, ts in enumerate(ts_slice):
+            for slot_id, asset, _ in slot_specs:
+                bar = bar_lookup[slot_id].get(ts)
+                if bar is None:
+                    continue
+                o_i, h_i, l_i, c_i, atr_i = bar["open"], bar["high"], bar["low"], bar["close"], bar["atr"]
+                last_close_map[slot_id] = c_i
+                pos = positions[slot_id]
+
+                if pos is None and pending[slot_id] != 0:
+                    prev_atr = bar["prev_atr"]
+                    if prev_atr > 0 and not math.isnan(prev_atr) and o_i > 0 and equity > 0:
+                        direction = pending[slot_id]
+                        entry_p = o_i * (1.0 + SLIPPAGE_PCT) if direction == 1 else o_i * (1.0 - SLIPPAGE_PCT)
+                        used_notional = sum(
+                            p["qty"] * last_close_map.get(s, p["entry"])
+                            for s, p in positions.items()
+                            if p is not None
+                        )
+                        avail_notional = max(0.0, equity * MAX_LEVERAGE - used_notional)
+                        qty, notional, _, risk_usd, stop_dist = compute_position_size(
+                            equity, entry_p, prev_atr, risk_pct=risk_pct
+                        )
+                        if notional > avail_notional and entry_p > 0:
+                            qty = avail_notional / entry_p
+                            risk_usd = qty * stop_dist
+                        sl_p = entry_p - stop_dist if direction == 1 else entry_p + stop_dist
+                        if qty > 0 and risk_usd > 0 and sl_p > 0:
+                            entry_fee = qty * entry_p * TAKER_FEE
+                            if (direction == 1 and l_i <= sl_p) or (direction == -1 and h_i >= sl_p):
+                                fill_sl = sl_p * (1.0 - SLIPPAGE_PCT) if direction == 1 else sl_p * (1.0 + SLIPPAGE_PCT)
+                                gross = (fill_sl - entry_p) * qty if direction == 1 else (entry_p - fill_sl) * qty
+                                net = gross - entry_fee - qty * fill_sl * TAKER_FEE
+                                equity += net
+                                trade_pnls.append(net)
+                                trade_rs.append(net / risk_usd)
+                                breakdown[slot_id] += 1
+                            else:
+                                ext = entry_p
+                                if atr_i > 0 and not math.isnan(atr_i):
+                                    if direction == 1:
+                                        ext = max(ext, h_i)
+                                        sl_p = max(sl_p, ext - CHANDELIER_ATR_MULT * atr_i)
+                                    else:
+                                        ext = min(ext, l_i)
+                                        sl_p = min(sl_p, ext + CHANDELIER_ATR_MULT * atr_i)
+                                positions[slot_id] = {
+                                    "dir": direction,
+                                    "entry": entry_p,
+                                    "sl": sl_p,
+                                    "ext": ext,
+                                    "qty": qty,
+                                    "risk_usd": risk_usd,
+                                    "entry_fee": entry_fee,
+                                }
+                    pending[slot_id] = 0
+
+                elif pos is not None:
+                    d = pos["dir"]
+                    sl_p = pos["sl"]
+                    if (l_i <= sl_p) if d == 1 else (h_i >= sl_p):
+                        raw_exit = min(o_i, sl_p) if d == 1 else max(o_i, sl_p)
+                        fill_sl = raw_exit * (1.0 - SLIPPAGE_PCT) if d == 1 else raw_exit * (1.0 + SLIPPAGE_PCT)
+                        gross = (fill_sl - pos["entry"]) * pos["qty"] if d == 1 else (pos["entry"] - fill_sl) * pos["qty"]
+                        net = gross - pos["entry_fee"] - pos["qty"] * fill_sl * TAKER_FEE
+                        equity += net
+                        trade_pnls.append(net)
+                        trade_rs.append(net / pos["risk_usd"])
+                        breakdown[slot_id] += 1
+                        positions[slot_id] = None
+                    elif atr_i > 0 and not math.isnan(atr_i):
+                        if d == 1:
+                            pos["ext"] = max(pos["ext"], h_i)
+                            pos["sl"] = max(pos["sl"], pos["ext"] - CHANDELIER_ATR_MULT * atr_i)
+                        else:
+                            pos["ext"] = min(pos["ext"], l_i)
+                            pos["sl"] = min(pos["sl"], pos["ext"] + CHANDELIER_ATR_MULT * atr_i)
+
+                if positions[slot_id] is None and step_i < n_ts - 1:
+                    raw_dir = bar["sig"]
+                    if raw_dir != 0:
+                        allowed, _ = check_macro_and_funding_gate(raw_dir, asset, bar["regime"], None)
+                        if allowed:
+                            pending[slot_id] = raw_dir
+                        else:
+                            blocked += 1
+
+            unreal_total = 0.0
+            for slot_id, pos in positions.items():
+                if pos is not None and slot_id in last_close_map:
+                    c_cur = last_close_map[slot_id]
+                    u = (c_cur - pos["entry"]) * pos["qty"] if pos["dir"] == 1 else (pos["entry"] - c_cur) * pos["qty"]
+                    unreal_total += u - pos["entry_fee"]
+
+            mtm_eq = equity + unreal_total
+            if mtm_eq > peak_equity:
+                peak_equity = mtm_eq
+            dd = (mtm_eq - peak_equity) / peak_equity * 100.0 if peak_equity > 0 else 0.0
+            if dd < max_dd_pct:
+                max_dd_pct = dd
+            equity_curve.append(mtm_eq)
+
+        for slot_id, pos in positions.items():
+            if pos is not None and slot_id in last_close_map:
+                c_last = last_close_map[slot_id]
+                fill_c = c_last * (1.0 - SLIPPAGE_PCT) if pos["dir"] == 1 else c_last * (1.0 + SLIPPAGE_PCT)
+                gross = (fill_c - pos["entry"]) * pos["qty"] if pos["dir"] == 1 else (pos["entry"] - fill_c) * pos["qty"]
+                net = gross - pos["entry_fee"] - pos["qty"] * fill_c * TAKER_FEE
+                equity += net
+                trade_pnls.append(net)
+                trade_rs.append(net / pos["risk_usd"])
+                breakdown[slot_id] += 1
+        equity_curve[-1] = equity
+        if equity > peak_equity:
+            peak_equity = equity
+        dd = (equity - peak_equity) / peak_equity * 100.0 if peak_equity > 0 else 0.0
+        if dd < max_dd_pct:
+            max_dd_pct = dd
+
+        return _finalize_metrics(
+            label=seg_label,
+            period_str=period_str,
+            initial_equity=BASE_CAPITAL_USD,
+            final_equity=equity,
+            trade_pnls=trade_pnls,
+            trade_rs=trade_rs,
+            max_dd_pct=max_dd_pct,
+            blocked_signals=blocked,
+            equity_curve=equity_curve,
+            trade_breakdown=breakdown,
+        )
+
+    return _sim(all_ts[:split_pos], f"{label_prefix} IS"), _sim(all_ts[split_pos:], f"{label_prefix} OOS")
+
+
+def compute_arena_live_stats(
+    portfolio_cfg: Dict[str, Any],
+    trend_rows: List[Dict[str, str]],
+    squeeze_rows: List[Dict[str, str]],
+) -> Dict[str, Any]:
+    """Aggregate real forward-test ledger metrics for an arena portfolio (scaling PnL by risk_pct / RISK_PCT)."""
+    scale = (float(portfolio_cfg["risk_pct"]) / RISK_PCT) if RISK_PCT > 0 else 1.0
+    member_slots = set(portfolio_cfg["slots"])
+
+    closed_pnls: List[float] = []
+    closed_rs: List[float] = []
+    open_labels: List[str] = []
+
+    for sleeve_tag, rows in (("TREND", trend_rows), ("SQUEEZE", squeeze_rows)):
+        for r in rows:
+            sym = r.get("symbol", "")
+            if (sleeve_tag, sym) not in member_slots:
+                continue
+            if r.get("status") == "CLOSED" and r.get("realized_pnl_usd"):
+                closed_pnls.append(float(r["realized_pnl_usd"]) * scale)
+                if r.get("realized_r"):
+                    closed_rs.append(float(r["realized_r"]))
+            elif r.get("status") == "OPEN":
+                short_tag = "蓄力" if sleeve_tag == "SQUEEZE" else "趨勢"
+                open_labels.append(f"{sym}({short_tag} {r.get('direction', '')})")
+
+    n_closed = len(closed_pnls)
+    wins = sum(1 for p in closed_pnls if p > 0)
+    wr = (wins / n_closed * 100.0) if n_closed > 0 else 0.0
+    return {
+        "closed_trades": n_closed,
+        "wins": wins,
+        "win_rate_pct": wr,
+        "realized_pnl_usd": sum(closed_pnls),
+        "realized_r": sum(closed_rs),
+        "open_count": len(open_labels),
+        "open_labels": open_labels,
+    }
+
+
 # ==============================================================================
 # 6. Automated Position Reconciliation & Settlement Ledger (docs/live_signals.csv)
 # ==============================================================================
@@ -1545,11 +1873,12 @@ def append_new_ledger_signals(
     signals: List[LiveSignal],
     now_utc: datetime,
     csv_path: Path = CSV_PATH,
+    id_prefix: str = "",
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     """
     Append newly triggered LONG/SHORT entries (only for active non-WATCH_ONLY coins
     with no existing OPEN position and strict signal_id deduplication), recompute
-    cumulative realized PnL, and persist docs/live_signals.csv.
+    cumulative realized PnL, and persist the settlement CSV ledger.
     """
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     recorded_at_tw = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8")
@@ -1563,7 +1892,8 @@ def append_new_ledger_signals(
             continue
         if s.symbol in open_symbols:
             continue
-        sid = f"{s.candle_close_tw.replace(' ', '_')}_{s.symbol}"
+        mid = f"_{id_prefix}_" if id_prefix else "_"
+        sid = f"{s.candle_close_tw.replace(' ', '_')}{mid}{s.symbol}"
         if sid in existing_ids:
             continue
         if s.entry_price is None or s.initial_sl is None or s.position_qty is None:
@@ -1861,15 +2191,20 @@ def build_discord_embed_payload(
     now_utc: datetime,
     event_name: str,
     pages_url: str,
+    squeeze_signals: Optional[List[LiveSignal]] = None,
+    sq_newly_opened: Optional[List[Dict[str, str]]] = None,
+    sq_newly_closed: Optional[List[Dict[str, str]]] = None,
 ) -> Dict[str, Any]:
     """
     Build Discord Rich Embed payload:
     - Color: Green (RISK_ON), Amber (NEUTRAL), Red (RISK_OFF or Event Blackout).
-    - Concise fields: Macro score, Next 72h red-flag events, Latest 4H signals,
+    - Concise fields: Macro score, Next 72h red-flag events, Latest 4H Trend & VolSqueeze signals,
       Ledger settlement summary, and GitHub Pages URL.
     """
     tw_now = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M UTC+8")
     is_manual = (event_name == "workflow_dispatch")
+    sq_opened = sq_newly_opened or []
+    sq_closed = sq_newly_closed or []
 
     if blackout.is_blackout or macro_snap.lag1_regime == "RISK_OFF":
         color = 0xEF4444  # Red
@@ -1880,7 +2215,7 @@ def build_discord_embed_payload(
 
     if blackout.is_blackout:
         title = "🚨 高危經濟數據熔斷鎖倉｜華爾街 4H 量化戰報"
-    elif newly_opened or newly_closed:
+    elif newly_opened or newly_closed or sq_opened or sq_closed:
         title = "🎯 4H 實戰訊號／自動結算通知｜華爾街總經量化"
     elif is_manual:
         title = "✅ 手動連線測試與總經戰況｜華爾街 4H 量化系統"
@@ -1952,9 +2287,31 @@ def build_discord_embed_payload(
     fields = [
         {"name": "🌐 華爾街跨資產總經環境 (shift 1)", "value": macro_val[:1020], "inline": False},
         {"name": "📅 未來 72h 紅標經濟數據", "value": "\n".join(ev_lines)[:1020], "inline": False},
-        {"name": f"🎯 4H 實戰訊號（單筆風險 {RISK_PCT*100:.0f}%）", "value": "\n".join(sig_lines)[:1020], "inline": False},
-        {"name": "📒 自動對帳帳本狀態", "value": "\n".join(ledger_lines)[:1020], "inline": False},
+        {"name": f"🎯 4H 實戰訊號（趨勢組｜風險 {RISK_PCT*100:.0f}%）", "value": "\n".join(sig_lines)[:1020], "inline": False},
     ]
+
+    if squeeze_signals:
+        sq_lines = []
+        for s in squeeze_signals:
+            d = s.price_decimals
+            if s.action in ("LONG", "SHORT"):
+                icon = "🟢" if s.action == "LONG" else "🔴"
+                sq_lines.append(
+                    f"{icon} **{s.symbol} → {s.action}**（`VolSqueeze`）｜進場 `${fmt_price(s.entry_price, d)}`｜SL `${fmt_price(s.initial_sl, d)}`｜倉位 `{s.position_qty:.4f}`"
+                )
+            elif s.action == "HOLDING":
+                sq_lines.append(
+                    f"🔵 **{s.symbol} → 持倉 ({s.raw_tech_signal})**｜進場 `${fmt_price(s.entry_price, d)}`｜追蹤止損 `${fmt_price(s.trailing_sl, d)}`"
+                )
+        for c_row in sq_closed:
+            sq_lines.append(
+                f"🧾 剛結算：`{c_row['symbol']} {c_row['direction']}` 出場 `${c_row['exit_price']}` → **`${float(c_row['realized_pnl_usd']):+.2f}`** (`{c_row['realized_r']}R`)"
+            )
+        if not sq_lines:
+            sq_lines = ["⚪ GOLD / SOL / ETH 皆無低波蓄力突破訊號（觀望中）"]
+        fields.append({"name": "⚡ 多策略賽場｜低波蓄力組 (VolSqueeze)", "value": "\n".join(sq_lines)[:1020], "inline": False})
+
+    fields.append({"name": "📒 自動對帳帳本狀態", "value": "\n".join(ledger_lines)[:1020], "inline": False})
 
     if pages_url:
         fields.append({
@@ -2025,12 +2382,15 @@ def send_notifications(
     newly_opened: List[Dict[str, str]],
     newly_closed: List[Dict[str, str]],
     now_utc: datetime,
+    squeeze_signals: Optional[List[LiveSignal]] = None,
+    sq_newly_opened: Optional[List[Dict[str, str]]] = None,
+    sq_newly_closed: Optional[List[Dict[str, str]]] = None,
 ) -> bool:
     """
     Send Discord Rich Embed & optional Telegram alerts.
     - Mandatory send when EVENT_NAME == "workflow_dispatch" (manual connectivity test) or FORCE_NOTIFY == "1".
     - Sends once per confirmed 4H candle close (deduplicated via docs/last_notify.json so backup cron runs never spam).
-    - Also sends immediately whenever a new position opens or an open position auto-closes.
+    - Also sends immediately whenever a new position opens or an open position auto-closes (Trend or VolSqueeze).
     - Never logs secrets.
     """
     discord_webhook = os.getenv("DISCORD_WEBHOOK", "").strip()
@@ -2044,7 +2404,7 @@ def send_notifications(
     last_notified_bar = _load_last_notified_bar()
     is_new_4h_bar = bool(latest_bar_tw and latest_bar_tw != last_notified_bar)
     is_manual_test = (event_name == "workflow_dispatch")
-    has_trade_event = bool(newly_opened or newly_closed)
+    has_trade_event = bool(newly_opened or newly_closed or sq_newly_opened or sq_newly_closed)
     should_send = is_manual_test or is_new_4h_bar or has_trade_event or force_notify
 
     if not discord_webhook and not (tg_token and tg_chat_id):
@@ -2072,6 +2432,9 @@ def send_notifications(
             now_utc=now_utc,
             event_name=event_name,
             pages_url=pages_url,
+            squeeze_signals=squeeze_signals,
+            sq_newly_opened=sq_newly_opened,
+            sq_newly_closed=sq_newly_closed,
         )
         try:
             resp = session.post(discord_webhook, json=payload, timeout=12)
@@ -2197,6 +2560,10 @@ def generate_html_report(
     portfolio_is: BacktestMetrics,
     portfolio_oos: BacktestMetrics,
     ledger_rows: List[Dict[str, str]],
+    squeeze_signals: Optional[List[LiveSignal]] = None,
+    squeeze_ledger_rows: Optional[List[Dict[str, str]]] = None,
+    arena_results: Optional[List[Dict[str, Any]]] = None,
+    squeeze_state_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> None:
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     updated_tw = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8")
@@ -2264,6 +2631,8 @@ def generate_html_report(
 
         asset_live_meta: Dict[str, Any] = {
             "symbol": s.symbol,
+            "domKey": s.symbol,
+            "isPrimary": True,
             "instId": s.resolved_inst_id,
             "decimals": d,
             "close4h": float(s.close_price),
@@ -2565,6 +2934,194 @@ def generate_html_report(
         else '<tr><td colspan="10" class="muted center">目前尚無已觸發之實戰進場訊號；每 4 小時收盤觸發新單或平倉時將自動登錄並結算。</td></tr>'
     )
 
+    # Multi-Strategy Arena (A / B / D / F Comparison + VolSqueeze Shadow Cards & Ledger)
+    sq_signals_list = squeeze_signals or []
+    sq_rows_all = squeeze_ledger_rows or []
+    sq_open_rows = [r for r in sq_rows_all if r.get("status") == "OPEN"]
+    sq_closed_rows = [r for r in sq_rows_all if r.get("status") == "CLOSED"]
+    sq_cum_pnl = sum(float(r["realized_pnl_usd"]) for r in sq_closed_rows if r.get("realized_pnl_usd"))
+    sq_wins = sum(1 for r in sq_closed_rows if r.get("realized_pnl_usd") and float(r["realized_pnl_usd"]) > 0)
+    sq_wr = (sq_wins / len(sq_closed_rows) * 100.0) if sq_closed_rows else 0.0
+
+    arena_table_rows: List[str] = []
+    for item in (arena_results or []):
+        cfg = item["cfg"]
+        bt_is: BacktestMetrics = item["bt_is"]
+        bt_oos: BacktestMetrics = item["bt_oos"]
+        lv = item["live"]
+        open_txt = "、".join(lv["open_labels"]) if lv["open_labels"] else "空手"
+        live_pnl_cls = "pos" if lv["realized_pnl_usd"] > 0 else ("neg" if lv["realized_pnl_usd"] < 0 else "muted")
+        row_cls = "macro-row" if cfg["code"] in ("D", "B") else ""
+        arena_table_rows.append(f"""
+        <tr class="{row_cls}">
+          <td><strong>{html.escape(cfg['name'])}</strong> <span class="mode-tag tag-macro">{html.escape(cfg['tag'])}</span><br><span class="muted">{html.escape(cfg['desc'])}</span></td>
+          <td><strong>{cfg['risk_pct']*100:.1f}%</strong></td>
+          <td>PF <strong>{fmt_pf(bt_is.profit_factor)}</strong><br><span class="{'pos' if bt_is.total_return_pct >= 0 else 'neg'}">{bt_is.total_return_pct:+.1f}%</span> <span class="muted">/ {bt_is.max_drawdown_pct:.1f}%</span></td>
+          <td>PF <strong class="cyan">{fmt_pf(bt_oos.profit_factor)}</strong> <span class="muted">({bt_oos.win_rate_pct:.0f}%勝)</span><br><span class="{'pos' if bt_oos.total_return_pct >= 0 else 'neg'}"><strong>{bt_oos.total_return_pct:+.1f}%</strong></span> <span class="muted">/ MDD {bt_oos.max_drawdown_pct:.1f}%</span></td>
+          <td>已結算 <strong>{lv['closed_trades']}</strong> 筆 <span class="muted">({lv['win_rate_pct']:.0f}%勝)</span><br><span class="{live_pnl_cls}"><strong>${lv['realized_pnl_usd']:+.2f}</strong> ({lv['realized_r']:+.2f}R)</span></td>
+          <td><span class="badge {'badge-blue' if lv['open_count'] else 'badge-slate'}">OPEN {lv['open_count']}</span><br><span class="muted">{html.escape(open_txt)}</span></td>
+        </tr>
+        """)
+    arena_tbody = "\n".join(arena_table_rows)
+
+    sq_cards_html: List[str] = []
+    for s in sq_signals_list:
+        d = s.price_decimals
+        sym_id = html.escape(s.symbol)
+        dom_key = f"SQ-{sym_id}"
+        sq_st = (squeeze_state_map or {}).get(s.symbol, {})
+        bb_w = sq_st.get("bb_width_pct")
+        bb_q = sq_st.get("bb_q25_pct")
+        is_sq = bool(sq_st.get("is_squeezed", False))
+        sq_pill = (
+            f'<span class="sl-pill pos">低波蓄力中（帶寬 {bb_w:.2f}% ≤ 門檻 {bb_q:.2f}%）</span>'
+            if (is_sq and bb_w is not None and bb_q is not None)
+            else (
+                f'<span class="sl-pill neu">高波過濾（帶寬 {bb_w:.2f}% &gt; 門檻 {bb_q:.2f}%）</span>'
+                if (bb_w is not None and bb_q is not None)
+                else '<span class="sl-pill neu">波動率計算中</span>'
+            )
+        )
+
+        sq_meta: Dict[str, Any] = {
+            "symbol": s.symbol,
+            "domKey": dom_key,
+            "isPrimary": False,
+            "instId": s.resolved_inst_id,
+            "decimals": d,
+            "close4h": float(s.close_price),
+            "holding": False,
+        }
+        c_tone = "tone-wait"
+        b_cls = "badge-slate"
+        b_txt = "空手觀望"
+        if s.action in ("LONG", "SHORT"):
+            is_long = (s.action == "LONG")
+            dir_zh = "做多" if is_long else "做空"
+            c_tone = "tone-long" if is_long else "tone-short"
+            b_cls = "badge-green" if is_long else "badge-red"
+            b_txt = f"蓄力新單 {dir_zh}"
+            p_html = f"""
+            <div class="focus-panel focus-new">
+              <div class="focus-main-row">
+                <div><span class="f-lbl">市價進場參考</span><div class="f-big">${fmt_price(s.entry_price, d)}</div></div>
+                <div class="right-align"><span class="f-lbl">必掛初始止損 (2.5x ATR)</span><div class="f-big neg">${fmt_price(s.initial_sl, d)}</div></div>
+              </div>
+              <div class="focus-meta-row">
+                <span>建議倉位 <b>{s.position_qty:.4f} {sym_id}</b> ({s.leverage:.2f}x)</span>
+                <span>風險 <b>${s.risk_usd:.2f}</b></span>
+              </div>
+            </div>
+            """
+        elif s.action == "HOLDING" and s.open_position_info:
+            ep = float(s.open_position_info["entry_price"])
+            qty_f = float(s.open_position_info["qty"])
+            risk_f = float(s.open_position_info.get("risk_usd") or (BASE_CAPITAL_USD * RISK_PCT))
+            dir_s = s.open_position_info["direction"]
+            is_long = (dir_s == "LONG")
+            dir_zh = "做多" if is_long else "做空"
+            c_tone = "tone-hold-long" if is_long else "tone-hold-short"
+            b_cls = "badge-green" if is_long else "badge-red"
+            b_txt = f"蓄力持倉 · {dir_zh}"
+            upnl = (s.close_price - ep) * qty_f if is_long else (ep - s.close_price) * qty_f
+            upnl_r = (upnl / risk_f) if risk_f > 0 else 0.0
+            upnl_cls = "pos" if upnl >= 0 else "neg"
+            sl_dist_pct = (
+                (s.close_price - s.trailing_sl) / s.close_price * 100.0
+                if is_long else (s.trailing_sl - s.close_price) / s.close_price * 100.0
+            ) if (s.close_price > 0 and s.trailing_sl) else 0.0
+            sl_cls = "neg" if sl_dist_pct <= 0 else ("neu" if sl_dist_pct < 1.5 else "pos")
+            sl_str = f"觸及止損線 ({sl_dist_pct:+.2f}%)" if sl_dist_pct <= 0 else f"緩衝 +{sl_dist_pct:.2f}%"
+            sq_meta.update({
+                "holding": True,
+                "direction": dir_s,
+                "entryPrice": ep,
+                "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
+                "trailingSl": float(s.trailing_sl),
+                "qty": qty_f,
+                "riskUsd": risk_f,
+            })
+            p_html = f"""
+            <div class="focus-panel focus-hold">
+              <div class="focus-main-row">
+                <div>
+                  <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
+                  <div class="f-big {upnl_cls}" id="live-upnl-{dom_key}">${upnl:+.2f} <span class="f-sub">({upnl_r:+.2f}R)</span></div>
+                </div>
+                <div class="right-align">
+                  <span class="f-lbl">交易所掛單追蹤止損</span>
+                  <div class="f-big cyan">${fmt_price(s.trailing_sl, d)}</div>
+                </div>
+              </div>
+              <div class="sl-bar-row">
+                <span class="muted">進場 ${fmt_price(ep, d)} ｜ {qty_f:.4f} {sym_id}</span>
+                <span class="sl-pill {sl_cls}" id="live-sl-dist-{dom_key}">{sl_str}</span>
+              </div>
+            </div>
+            """
+        else:
+            p_html = f"""
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">{html.escape(_friendly_wait_reason(s.reason))}</div>
+              <div class="wait-sub" style="margin-top:6px;">{sq_pill}</div>
+            </div>
+            """
+        live_assets_payload.append(sq_meta)
+        sq_cards_html.append(f"""
+        <div class="sig-card {c_tone}">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">{sym_id}</span>
+              <span class="sym-sub">VolSqueeze · {html.escape(s.resolved_inst_id)}</span>
+            </div>
+            <span class="badge {b_cls}" id="live-badge-{dom_key}">{b_txt}</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-{dom_key}">${fmt_price(s.close_price, d)}</span>
+              <span class="live-chg muted" id="live-chg-{dom_key}">4H 收盤</span>
+            </div>
+          </div>
+          {p_html}
+        </div>
+        """)
+
+    sq_ledger_rows_html: List[str] = []
+    for r in reversed(sq_rows_all):
+        st = r.get("status", "")
+        dir_s = r.get("direction", "")
+        st_badge = '<span class="badge badge-blue">OPEN</span>' if st == "OPEN" else '<span class="badge badge-slate">CLOSED</span>'
+        dir_badge = '<span class="badge badge-green">LONG</span>' if dir_s == "LONG" else '<span class="badge badge-red">SHORT</span>'
+        pnl_txt = '<span class="muted">持倉追蹤中</span>'
+        cum_txt = "—"
+        if st == "CLOSED" and r.get("realized_pnl_usd"):
+            pv = float(r["realized_pnl_usd"])
+            rv = float(r.get("realized_r") or 0.0)
+            pcls = "pos" if pv >= 0 else "neg"
+            pnl_txt = f'<span class="{pcls}"><strong>${pv:+.2f}</strong> ({rv:+.2f}R)</span>'
+        if r.get("cum_pnl_usd"):
+            cv = float(r["cum_pnl_usd"])
+            ccls = "pos" if cv >= 0 else "neg"
+            cum_txt = f'<span class="{ccls}"><strong>${cv:+.2f}</strong></span>'
+        sq_ledger_rows_html.append(f"""
+        <tr>
+          <td>{st_badge}</td>
+          <td><strong>{html.escape(r.get('symbol', ''))}</strong> {dir_badge}</td>
+          <td>{html.escape(r.get('entry_time_tw', ''))}</td>
+          <td>${html.escape(r.get('entry_price', ''))}</td>
+          <td class="cyan">${html.escape(r.get('trailing_sl', ''))}</td>
+          <td>{html.escape(r.get('exit_time_tw', '') or '—')}</td>
+          <td>{('$' + html.escape(r['exit_price'])) if r.get('exit_price') else '—'}</td>
+          <td>{('$' + html.escape(r['fee_usd'])) if r.get('fee_usd') else '—'}</td>
+          <td>{pnl_txt}</td>
+          <td>{cum_txt}</td>
+        </tr>
+        """)
+    sq_ledger_body = "\n".join(sq_ledger_rows_html) if sq_ledger_rows_html else (
+        '<tr><td colspan="10" class="muted center">'
+        "低波蓄力組（VolSqueeze）已上線平行追蹤，待下一次布林帶壓縮起爆訊號自動建倉並對帳。</td></tr>"
+    )
+
     # Top 3-Box Glance Strip values
     regime_short = "RISK-ON" if regime == "RISK_ON" else ("RISK-OFF" if regime == "RISK_OFF" else "NEUTRAL")
     regime_hint = "偏多風險開啟" if regime == "RISK_ON" else ("偏空避險防禦" if regime == "RISK_OFF" else "中性震盪")
@@ -2808,6 +3365,7 @@ def generate_html_report(
 
     <div class="tab-bar">
       <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 實盤帳本 (OPEN {len(open_rows)})</button>
+      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A/B/D/F｜蓄力 OPEN {len(sq_open_rows)})</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經明細 ({macro_snap.lag1_score:+.1f})</button>
       <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 經濟日曆 ({len(blackout.upcoming_week_events)})</button>
       <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年回測 (OOS {portfolio_oos.total_return_pct:+.1f}%)</button>
@@ -2846,6 +3404,66 @@ def generate_html_report(
             </tr>
           </thead>
           <tbody>{ledger_body}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="panel-arena">
+      <div class="sec-head">
+        <h2>🏆 多策略實盤平行賽場（A / B / D / F 同步追蹤對決）</h2>
+        <span class="muted">不覆蓋原趨勢帳本 ｜ 低波蓄力組獨立自動對帳並支援盤中即時止損</span>
+      </div>
+      <div class="table-wrap" style="margin-bottom:14px;">
+        <table>
+          <thead>
+            <tr>
+              <th>方案配置</th>
+              <th>單筆風險</th>
+              <th>2年 IS 樣本內</th>
+              <th>2年 OOS 樣本外</th>
+              <th>實盤已結算成績</th>
+              <th>目前實盤持倉</th>
+            </tr>
+          </thead>
+          <tbody>{arena_tbody}</tbody>
+        </table>
+      </div>
+
+      <div class="sec-head">
+        <h2>⚡ 低波蓄力組（VolSqueeze）即時訊號與壓縮狀態</h2>
+        <span class="muted">只在 60 根最低 25% 低波動盤整起爆時出手，絕不追高</span>
+      </div>
+      <div class="sig-grid" style="margin-bottom:14px;">{''.join(sq_cards_html)}</div>
+
+      <div class="sec-head">
+        <h2>📒 低波蓄力組獨立結算帳本（docs/squeeze_signals.csv）</h2>
+        <div class="filter-btns">
+          <a class="btn" href="squeeze_signals.csv" download>下載蓄力組 CSV</a>
+        </div>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi"><div class="k-lbl">蓄力組持倉 (OPEN)</div><div class="k-val cyan">{len(sq_open_rows)}</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組已結算 (CLOSED)</div><div class="k-val">{len(sq_closed_rows)}</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組實盤勝率</div><div class="k-val">{sq_wr:.1f}%</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組累計淨損益</div><div class="k-val {'pos' if sq_cum_pnl >= 0 else 'neg'}">${sq_cum_pnl:+.2f}</div></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>狀態</th>
+              <th>幣種 / 方向</th>
+              <th>進場時間 (UTC+8)</th>
+              <th>進場價</th>
+              <th>最新追蹤止損</th>
+              <th>出場時間 (UTC+8)</th>
+              <th>出場價</th>
+              <th>手續費</th>
+              <th>單筆淨損益 (R)</th>
+              <th>累計淨損益</th>
+            </tr>
+          </thead>
+          <tbody>{sq_ledger_body}</tbody>
         </table>
       </div>
     </div>
@@ -2991,7 +3609,7 @@ __LIVE_SCRIPT__
 """
     live_assets_json = json.dumps(live_assets_payload, ensure_ascii=False).replace("</", "<\\/")
     live_script = """    function switchTab(name) {
-      ['ledger', 'macro', 'calendar', 'backtest'].forEach(k => {
+      ['ledger', 'arena', 'macro', 'calendar', 'backtest'].forEach(k => {
         const btn = document.getElementById('tab-' + k);
         const panel = document.getElementById('panel-' + k);
         if (btn) btn.classList.toggle('active', k === name);
@@ -3013,11 +3631,16 @@ __LIVE_SCRIPT__
     (function initLiveWarRoom() {
       const ASSETS = __LIVE_ASSETS_JSON__;
       const byInst = {};
+      const uniqueInstIds = [];
       const lastPxMap = {};
       const upnlMap = {};
       ASSETS.forEach(a => {
-        byInst[a.instId] = a;
-        if (a.holding) {
+        if (!byInst[a.instId]) {
+          byInst[a.instId] = [];
+          uniqueInstIds.push(a.instId);
+        }
+        byInst[a.instId].push(a);
+        if (a.holding && a.isPrimary) {
           upnlMap[a.symbol] = a.direction === 'LONG'
             ? (a.close4h - a.entryPrice) * a.qty
             : (a.entryPrice - a.close4h) * a.qty;
@@ -3093,8 +3716,9 @@ __LIVE_SCRIPT__
       const slBreached = {};
 
       function markSlBreached(asset, distPct) {
-        slBreached[asset.symbol] = true;
-        const slDistEl = document.getElementById('live-sl-dist-' + asset.symbol);
+        const key = asset.domKey || asset.symbol;
+        slBreached[key] = true;
+        const slDistEl = document.getElementById('live-sl-dist-' + key);
         if (slDistEl) {
           const suffix = (typeof distPct === 'number' && Number.isFinite(distPct) && distPct <= 0)
             ? ' (' + distPct.toFixed(2) + '%)'
@@ -3102,7 +3726,7 @@ __LIVE_SCRIPT__
           slDistEl.textContent = '盤中已觸及止損' + suffix + '（待自動結算）';
           slDistEl.className = 'sl-pill neg';
         }
-        const badgeEl = document.getElementById('live-badge-' + asset.symbol);
+        const badgeEl = document.getElementById('live-badge-' + key);
         if (badgeEl) {
           badgeEl.textContent = '已觸及止損';
           badgeEl.className = 'badge badge-red';
@@ -3110,60 +3734,65 @@ __LIVE_SCRIPT__
       }
 
       function applyTick(instId, priceRaw) {
-        const asset = byInst[instId];
+        const list = byInst[instId];
         const px = Number(priceRaw);
-        if (!asset || !Number.isFinite(px) || px <= 0) return;
+        if (!list || !list.length || !Number.isFinite(px) || px <= 0) return;
 
         const prevPx = lastPxMap[instId];
         lastPxMap[instId] = px;
 
-        const pxEl = document.getElementById('live-px-' + asset.symbol);
-        if (pxEl) {
-          pxEl.textContent = '$' + fmtNum(px, asset.decimals);
-          if (prevPx !== undefined && px !== prevPx) {
-            const cls = px > prevPx ? 'flash-up' : 'flash-down';
-            pxEl.classList.remove('flash-up', 'flash-down');
-            void pxEl.offsetWidth;
-            pxEl.classList.add(cls);
-            setTimeout(() => pxEl.classList.remove(cls), 350);
+        for (const asset of list) {
+          const key = asset.domKey || asset.symbol;
+          const pxEl = document.getElementById('live-px-' + key);
+          if (pxEl) {
+            pxEl.textContent = '$' + fmtNum(px, asset.decimals);
+            if (prevPx !== undefined && px !== prevPx) {
+              const cls = px > prevPx ? 'flash-up' : 'flash-down';
+              pxEl.classList.remove('flash-up', 'flash-down');
+              void pxEl.offsetWidth;
+              pxEl.classList.add(cls);
+              setTimeout(() => pxEl.classList.remove(cls), 350);
+            }
           }
-        }
 
-        const chgEl = document.getElementById('live-chg-' + asset.symbol);
-        if (chgEl && asset.close4h > 0) {
-          const pct = ((px - asset.close4h) / asset.close4h) * 100;
-          chgEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
-          chgEl.className = 'live-chg ' + (pct > 0 ? 'pos' : (pct < 0 ? 'neg' : 'muted'));
-        }
-
-        if (asset.holding) {
-          const upnl = asset.direction === 'LONG'
-            ? (px - asset.entryPrice) * asset.qty
-            : (asset.entryPrice - px) * asset.qty;
-          upnlMap[asset.symbol] = upnl;
-          refreshTotalUpnl(true);
-
-          const upnlR = asset.riskUsd > 0 ? (upnl / asset.riskUsd) : 0;
-          const upnlEl = document.getElementById('live-upnl-' + asset.symbol);
-          if (upnlEl) {
-            const sign = upnl >= 0 ? '+$' : '-$';
-            const rSign = upnlR >= 0 ? '+' : '';
-            upnlEl.innerHTML = sign + Math.abs(upnl).toFixed(2) + ' <span class="f-sub">(' + rSign + upnlR.toFixed(2) + 'R)</span>';
-            upnlEl.className = 'f-big ' + (upnl >= 0 ? 'pos' : 'neg');
+          const chgEl = document.getElementById('live-chg-' + key);
+          if (chgEl && asset.close4h > 0) {
+            const pct = ((px - asset.close4h) / asset.close4h) * 100;
+            chgEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+            chgEl.className = 'live-chg ' + (pct > 0 ? 'pos' : (pct < 0 ? 'neg' : 'muted'));
           }
-          const tagEl = document.getElementById('upnl-tag-' + asset.symbol);
-          if (tagEl) tagEl.textContent = 'LIVE';
 
-          const slDistEl = document.getElementById('live-sl-dist-' + asset.symbol);
-          if (slDistEl && asset.trailingSl > 0) {
-            const distPct = asset.direction === 'LONG'
-              ? ((px - asset.trailingSl) / px) * 100
-              : ((asset.trailingSl - px) / px) * 100;
-            if (slBreached[asset.symbol] || distPct <= 0) {
-              markSlBreached(asset, distPct);
-            } else {
-              slDistEl.textContent = '緩衝 +' + distPct.toFixed(2) + '%';
-              slDistEl.className = 'sl-pill ' + (distPct < 1.5 ? 'neu' : 'pos');
+          if (asset.holding) {
+            const upnl = asset.direction === 'LONG'
+              ? (px - asset.entryPrice) * asset.qty
+              : (asset.entryPrice - px) * asset.qty;
+            if (asset.isPrimary) {
+              upnlMap[asset.symbol] = upnl;
+              refreshTotalUpnl(true);
+            }
+
+            const upnlR = asset.riskUsd > 0 ? (upnl / asset.riskUsd) : 0;
+            const upnlEl = document.getElementById('live-upnl-' + key);
+            if (upnlEl) {
+              const sign = upnl >= 0 ? '+$' : '-$';
+              const rSign = upnlR >= 0 ? '+' : '';
+              upnlEl.innerHTML = sign + Math.abs(upnl).toFixed(2) + ' <span class="f-sub">(' + rSign + upnlR.toFixed(2) + 'R)</span>';
+              upnlEl.className = 'f-big ' + (upnl >= 0 ? 'pos' : 'neg');
+            }
+            const tagEl = document.getElementById('upnl-tag-' + key);
+            if (tagEl) tagEl.textContent = 'LIVE';
+
+            const slDistEl = document.getElementById('live-sl-dist-' + key);
+            if (slDistEl && asset.trailingSl > 0) {
+              const distPct = asset.direction === 'LONG'
+                ? ((px - asset.trailingSl) / px) * 100
+                : ((asset.trailingSl - px) / px) * 100;
+              if (slBreached[key] || distPct <= 0) {
+                markSlBreached(asset, distPct);
+              } else {
+                slDistEl.textContent = '緩衝 +' + distPct.toFixed(2) + '%';
+                slDistEl.className = 'sl-pill ' + (distPct < 1.5 ? 'neu' : 'pos');
+              }
             }
           }
         }
@@ -3195,14 +3824,14 @@ __LIVE_SCRIPT__
       }
       async function fetchRestSnapshot(updateStatus) {
         let okCount = 0;
-        for (const asset of ASSETS) {
+        for (const instId of uniqueInstIds) {
           for (const host of REST_HOSTS) {
             try {
-              const res = await fetch(host + '/api/v5/market/ticker?instId=' + encodeURIComponent(asset.instId));
+              const res = await fetch(host + '/api/v5/market/ticker?instId=' + encodeURIComponent(instId));
               if (!res.ok) continue;
               const j = await res.json();
               if (j && j.code === '0' && j.data && j.data[0] && j.data[0].last) {
-                applyTick(asset.instId, j.data[0].last);
+                applyTick(instId, j.data[0].last);
                 okCount++;
                 break;
               }
@@ -3232,7 +3861,7 @@ __LIVE_SCRIPT__
           setFeedState('connected', 'OKX 即時 ' + fmtTwTime(Date.now()));
           ws.send(JSON.stringify({
             op: 'subscribe',
-            args: ASSETS.map(a => ({ channel: 'tickers', instId: a.instId }))
+            args: uniqueInstIds.map(id => ({ channel: 'tickers', instId: id }))
           }));
           if (pingTimer) clearInterval(pingTimer);
           pingTimer = setInterval(() => {
@@ -3477,6 +4106,85 @@ def main() -> int:
     # 7. Append New Confirmed Entries & Save Permanent Settlement Ledger (UTC+8)
     ledger_rows, newly_opened = append_new_ledger_signals(ledger_rows, signals, now_utc, CSV_PATH)
 
+    # 7B. Parallel Multi-Strategy Arena: VolSqueeze Shadow Sleeve (docs/squeeze_signals.csv) & 4-Portfolio Comparison
+    squeeze_signals_map: Dict[str, np.ndarray] = {}
+    squeeze_state_map: Dict[str, Dict[str, Any]] = {}
+    for sq_asset in SQUEEZE_ASSETS:
+        df_sq = asset_frames[sq_asset.symbol]
+        squeeze_signals_map[sq_asset.symbol] = compute_strategy_signals(df_sq, sq_asset.strategy)
+        lat = df_sq.iloc[-1]
+        bw_val = float(lat["bb_width"]) if not pd.isna(lat["bb_width"]) else None
+        q25_val = float(lat["bb_width_q25_prev"]) if not pd.isna(lat["bb_width_q25_prev"]) else None
+        squeeze_state_map[sq_asset.symbol] = {
+            "bb_width_pct": bw_val * 100.0 if bw_val is not None else None,
+            "bb_q25_pct": q25_val * 100.0 if q25_val is not None else None,
+            "is_squeezed": bool(bw_val is not None and q25_val is not None and bw_val <= q25_val),
+        }
+
+    sq_ledger_rows = load_ledger(SQUEEZE_CSV_PATH)
+    sq_ledger_rows, sq_newly_closed = reconcile_open_positions(
+        sq_ledger_rows, asset_frames, asset_decimals, now_utc, active_bars=active_bars
+    )
+    sq_realized = sum(
+        float(r["realized_pnl_usd"]) for r in sq_ledger_rows
+        if r.get("status") == "CLOSED" and r.get("realized_pnl_usd")
+    )
+    sq_live_equity = max(50.0, BASE_CAPITAL_USD + sq_realized)
+    sq_open_by_sym = {r["symbol"]: r for r in sq_ledger_rows if r.get("status") == "OPEN"}
+    sq_last_closed_by_sym: Dict[str, datetime] = {}
+    for r in sq_ledger_rows:
+        if r.get("status") == "CLOSED":
+            ex_dt = parse_tw_to_utc(r.get("exit_time_tw", ""))
+            sym = r.get("symbol", "")
+            if ex_dt is not None and sym:
+                prev_dt = sq_last_closed_by_sym.get(sym)
+                if prev_dt is None or ex_dt > prev_dt:
+                    sq_last_closed_by_sym[sym] = ex_dt
+
+    squeeze_live_signals: List[LiveSignal] = []
+    for sq_asset in SQUEEZE_ASSETS:
+        sq_sig = build_live_signal(
+            df=asset_frames[sq_asset.symbol],
+            signals_arr=squeeze_signals_map[sq_asset.symbol],
+            asset=sq_asset,
+            resolved_inst_id=resolved_ids[sq_asset.symbol],
+            live_funding=live_fundings[sq_asset.symbol],
+            oi_usd=live_ois[sq_asset.symbol],
+            macro_snap=macro_snap,
+            blackout=blackout,
+            open_ledger_row=sq_open_by_sym.get(sq_asset.symbol),
+            current_live_equity=sq_live_equity,
+            last_closed_exit_utc=sq_last_closed_by_sym.get(sq_asset.symbol),
+        )
+        squeeze_live_signals.append(sq_sig)
+
+    sq_ledger_rows, sq_newly_opened = append_new_ledger_signals(
+        sq_ledger_rows, squeeze_live_signals, now_utc, SQUEEZE_CSV_PATH, id_prefix="SQ"
+    )
+
+    trend_cfg_by_sym = {a.symbol: a for a in active_assets}
+    sq_cfg_by_sym = {a.symbol: a for a in SQUEEZE_ASSETS}
+    arena_results: List[Dict[str, Any]] = []
+    for pcfg in ARENA_PORTFOLIOS:
+        if pcfg["code"] == "A":
+            bt_is, bt_oos = portfolio_is, portfolio_oos
+        else:
+            slot_specs: List[Tuple[str, AssetConfig, np.ndarray]] = []
+            for sleeve_tag, sym in pcfg["slots"]:
+                if sleeve_tag == "TREND":
+                    slot_specs.append((f"{sym}_Trend", trend_cfg_by_sym[sym], asset_signals[sym]))
+                else:
+                    slot_specs.append((f"{sym}_Squeeze", sq_cfg_by_sym[sym], squeeze_signals_map[sym]))
+            bt_is, bt_oos = run_arena_portfolio_backtest(
+                asset_frames, slot_specs, risk_pct=float(pcfg["risk_pct"]), label_prefix=pcfg["code"]
+            )
+        arena_results.append({
+            "cfg": pcfg,
+            "bt_is": bt_is,
+            "bt_oos": bt_oos,
+            "live": compute_arena_live_stats(pcfg, ledger_rows, sq_ledger_rows),
+        })
+
     # 8. Generate Mobile-Friendly Dark Single-Page War Room Report
     generate_html_report(
         now_utc=now_utc,
@@ -3487,6 +4195,10 @@ def main() -> int:
         portfolio_is=portfolio_is,
         portfolio_oos=portfolio_oos,
         ledger_rows=ledger_rows,
+        squeeze_signals=squeeze_live_signals,
+        squeeze_ledger_rows=sq_ledger_rows,
+        arena_results=arena_results,
+        squeeze_state_map=squeeze_state_map,
     )
 
     # 9. Discord Rich Embed (mandatory test on workflow_dispatch) & Optional Telegram Push
@@ -3499,12 +4211,25 @@ def main() -> int:
         newly_opened=newly_opened,
         newly_closed=newly_closed,
         now_utc=now_utc,
+        squeeze_signals=squeeze_live_signals,
+        sq_newly_opened=sq_newly_opened,
+        sq_newly_closed=sq_newly_closed,
     )
 
     # 10. Print Terminal Acceptance Report
     print_terminal_summary(
         macro_snap, blackout, signals, asset_backtests, portfolio_is, portfolio_oos, ledger_rows
     )
+    print("\n[🏆 多策略平行賽場 (A / B / D / F) 2年OOS vs 實盤成績]")
+    for item in arena_results:
+        c = item["cfg"]
+        o = item["bt_oos"]
+        lv = item["live"]
+        print(
+            f"  {c['name']:<18} ({c['risk_pct']*100:.1f}%) | "
+            f"OOS PF={fmt_pf(o.profit_factor)} Ret={o.total_return_pct:>+6.1f}% MDD={o.max_drawdown_pct:>6.1f}% | "
+            f"實盤 CLOSED={lv['closed_trades']} PnL=${lv['realized_pnl_usd']:+.2f} OPEN={lv['open_count']}"
+        )
     return 0
 
 
