@@ -192,7 +192,7 @@
         <span class="pill" id="live-feed-pill"><span class="live-dot" id="live-dot"></span><strong id="live-feed-status">連線 OKX 中...</strong></span>
         <span class="pill">下次 4H 收盤 <strong id="next-4h-countdown" class="cyan">--:--:--</strong></span>
         <span class="pill">4H 基準 <strong>2026-12-05 08:00 UTC+8</strong></span>
-        <span class="pill">報表更新 <strong>2026-12-05 08:02:29 UTC+8</strong></span>
+        <span class="pill">報表更新 <strong>2026-12-05 11:38:32 UTC+8</strong></span>
       </div>
     </header>
 
@@ -209,12 +209,12 @@
       </div>
       <div class="glance-box" onclick="switchTab('ledger')">
         <div class="g-lbl"><span>持倉即時浮動盈虧 <span class="live-mini-tag" id="total-upnl-tag">4H</span></span><span>看帳本 ›</span></div>
-        <div class="g-val pos" id="total-live-upnl">$+10.68</div>
+        <div class="g-val pos" id="total-live-upnl">$+10.67</div>
         <div class="g-sub">持倉中 2 筆 ｜ 已結算 2 筆（累計 $-9.20）</div>
       </div>
     </div>
 
-    <div class="callout callout-entry">🎯 <strong>本根 4H 觸發新單：</strong>ETH 做空 @ $1,413.55（掛止損 $1,572.22）</div>
+    <div class="callout callout-hold">📌 <strong>目前無新進場訊號，維持持倉：</strong>SOL 做空（追蹤止損 $59.11） ｜ ETH 做空（追蹤止損 $1,572.22） — 交易所止損單對齊青色追蹤價即可。</div>
 
     <div class="sig-grid">
         <div class="sig-card tone-wait" data-symbol="GOLD" data-inst="XAU-USDT-SWAP">
@@ -247,7 +247,7 @@
               <span>EMA50 <b>3,673.62</b></span>
               <span>EMA100 <b>3,692.32</b></span>
               <span>費率 <b>+0.0000%</b></span>
-              <span>OI <b>$121.73M</b></span>
+              <span>OI <b>$124.27M</b></span>
               <span>合約 <b>XAU-USDT-SWAP</b></span>
             </div>
           </details>
@@ -295,20 +295,20 @@
               <span>EMA21 <b>67.33</b></span>
               <span>EMA50 <b>69.49</b></span>
               <span>EMA100 <b>71.83</b></span>
-              <span>費率 <b>-0.0042%</b></span>
-              <span>OI <b>$155.45M</b></span>
+              <span>費率 <b>-0.0087%</b></span>
+              <span>OI <b>$154.69M</b></span>
               <span>合約 <b>SOL-USDT-SWAP</b></span>
             </div>
           </details>
         </div>
         
-        <div class="sig-card tone-short" data-symbol="ETH" data-inst="ETH-USDT-SWAP">
+        <div class="sig-card tone-hold-short" data-symbol="ETH" data-inst="ETH-USDT-SWAP">
           <div class="sig-head">
             <div>
               <span class="sym-title">ETH</span>
               <span class="sym-sub">ETH-USDT-SWAP</span>
             </div>
-            <span class="badge badge-red" id="live-badge-ETH">新單 做空</span>
+            <span class="badge badge-red" id="live-badge-ETH">持倉中 · 做空</span>
           </div>
           <div class="price-row">
             <div class="price-main">
@@ -317,22 +317,22 @@
             </div>
           </div>
           
-            <div class="focus-panel focus-new">
+            <div class="focus-panel focus-hold">
               <div class="focus-main-row">
                 <div>
-                  <span class="f-lbl">市價進場參考</span>
-                  <div class="f-big">$1,413.55</div>
+                  <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-ETH">4H</span></span>
+                  <div class="f-big neg" id="live-upnl-ETH">$-0.01 <span class="f-sub">(-0.00R)</span></div>
                 </div>
                 <div class="right-align">
-                  <span class="f-lbl">必掛初始止損 (2.5x ATR)</span>
-                  <div class="f-big neg">$1,572.22</div>
+                  <span class="f-lbl">交易所掛單追蹤止損</span>
+                  <div class="f-big cyan">$1,572.22</div>
                 </div>
               </div>
-              <div class="focus-meta-row">
-                <span>建議倉位 <b>0.0367 ETH</b> (0.18x)</span>
-                <span>風險 <b>$5.82</b></span>
+              <div class="sl-bar-row">
+                <span class="muted">進場 $1,413.55 ｜ 0.0367 ETH</span>
+                <span class="sl-pill pos" id="live-sl-dist-ETH">緩衝 +11.20%</span>
               </div>
-              <div class="milestone-line">參考里程碑：1R <b>$1,254.87</b> ｜ 2R <b>$1,096.20</b>（追蹤止盈無上限）</div>
+              <div class="milestone-line">參考里程碑：1R <b>$1,254.88</b> ｜ 2R <b>$1,096.21</b>（追蹤止盈無上限）</div>
             </div>
             
           <details class="tech-details">
@@ -344,8 +344,8 @@
               <span>EMA21 <b>1,589.73</b></span>
               <span>EMA50 <b>1,635.22</b></span>
               <span>EMA100 <b>1,703.66</b></span>
-              <span>費率 <b>+0.0049%</b></span>
-              <span>OI <b>$955.75M</b></span>
+              <span>費率 <b>+0.0100%</b></span>
+              <span>OI <b>$963.37M</b></span>
               <span>合約 <b>ETH-USDT-SWAP</b></span>
             </div>
           </details>
@@ -362,8 +362,8 @@
               </div>
               <div class="btc-right">
                 <span>趨勢：<strong class="neg">偏空（低於 EMA100）</strong></span>
-                <span>費率 <b>-0.0014%</b></span>
-                <span>OI <b>$1.49B</b></span>
+                <span>費率 <b>+0.0060%</b></span>
+                <span>OI <b>$1.47B</b></span>
                 <span class="muted">（僅觀察不開單）</span>
               </div>
             </div>
@@ -939,7 +939,7 @@
     }
 
     (function initLiveWarRoom() {
-      const ASSETS = [{"symbol": "GOLD", "domKey": "GOLD", "isPrimary": true, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3787.8, "holding": false}, {"symbol": "SOL", "domKey": "SOL", "isPrimary": true, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 57.55, "holding": true, "direction": "SHORT", "entryPrice": 68.05, "entryTsMs": 1796342400000, "trailingSl": 59.11, "qty": 1.017218, "riskUsd": 5.89}, {"symbol": "ETH", "domKey": "ETH", "isPrimary": true, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1413.83, "holding": false}, {"symbol": "BTC", "domKey": "BTC", "isPrimary": true, "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 45463.2, "holding": false}, {"symbol": "GOLD", "domKey": "SQ-GOLD", "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3787.8, "holding": false}, {"symbol": "SOL", "domKey": "SQ-SOL", "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 57.55, "holding": false}, {"symbol": "ETH", "domKey": "SQ-ETH", "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1413.83, "holding": false}];
+      const ASSETS = [{"symbol": "GOLD", "domKey": "GOLD", "isPrimary": true, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3787.8, "holding": false}, {"symbol": "SOL", "domKey": "SOL", "isPrimary": true, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 57.55, "holding": true, "direction": "SHORT", "entryPrice": 68.05, "entryTsMs": 1796342400000, "trailingSl": 59.11, "qty": 1.017218, "riskUsd": 5.89}, {"symbol": "ETH", "domKey": "ETH", "isPrimary": true, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1413.83, "holding": true, "direction": "SHORT", "entryPrice": 1413.55, "entryTsMs": 1796414400000, "trailingSl": 1572.22, "qty": 0.036653, "riskUsd": 5.82}, {"symbol": "BTC", "domKey": "BTC", "isPrimary": true, "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 45463.2, "holding": false}, {"symbol": "GOLD", "domKey": "SQ-GOLD", "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3787.8, "holding": false}, {"symbol": "SOL", "domKey": "SQ-SOL", "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 57.55, "holding": false}, {"symbol": "ETH", "domKey": "SQ-ETH", "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1413.83, "holding": false}];
       const byInst = {};
       const uniqueInstIds = [];
       const lastPxMap = {};
