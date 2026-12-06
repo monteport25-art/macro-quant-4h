@@ -51,6 +51,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DOCS_DIR = BASE_DIR / "docs"
 CSV_PATH = DOCS_DIR / "live_signals.csv"
 SQUEEZE_CSV_PATH = DOCS_DIR / "squeeze_signals.csv"
+EXPANSION_CSV_PATH = DOCS_DIR / "expansion_signals.csv"
 HTML_PATH = DOCS_DIR / "index.html"
 NOTIFY_STATE_PATH = DOCS_DIR / "last_notify.json"
 
@@ -244,7 +245,51 @@ SQUEEZE_ASSETS: List[AssetConfig] = [
     ),
 ]
 
-# Parallel Multi-Strategy Arena Portfolios (A / B / D / F live & 2-year OOS comparison)
+# Shadow Expansion 3-Coin Sleeve (parallel live arena ledger: docs/expansion_signals.csv)
+# Selected via 2-year blind IS(70%)/OOS(30%) screening + portfolio synergy analysis
+EXPANSION_ASSETS: List[AssetConfig] = [
+    AssetConfig(
+        symbol="XRP",
+        name="XRP (擴充低波蓄力)",
+        requested_inst_id="XRP-USDT-SWAP",
+        candidate_inst_ids=("XRP-USDT-SWAP",),
+        strategy="C_VolSqueeze",
+        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜獨立訊號",
+        use_macro_filter=False,
+        use_funding_filter=False,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=4,
+    ),
+    AssetConfig(
+        symbol="ZEC",
+        name="Zcash (擴充右側回踩)",
+        requested_inst_id="ZEC-USDT-SWAP",
+        candidate_inst_ids=("ZEC-USDT-SWAP",),
+        strategy="B_RightPullback",
+        strategy_label="右側 EMA21 回踩確認｜2.5x ATR 追蹤｜低相關獨立行情",
+        use_macro_filter=False,
+        use_funding_filter=False,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=2,
+    ),
+    AssetConfig(
+        symbol="NEAR",
+        name="NEAR (擴充低波蓄力)",
+        requested_inst_id="NEAR-USDT-SWAP",
+        candidate_inst_ids=("NEAR-USDT-SWAP",),
+        strategy="C_VolSqueeze",
+        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜獨立訊號",
+        use_macro_filter=False,
+        use_funding_filter=False,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=3,
+    ),
+]
+
+# Parallel Multi-Strategy Arena Portfolios (A / B / D / F / G / H live & 2-year OOS comparison)
 ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     {
         "code": "A",
@@ -277,6 +322,28 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
         "risk_pct": 0.02,
         "slots": [("TREND", "GOLD"), ("TREND", "SOL"), ("SQUEEZE", "GOLD"), ("SQUEEZE", "ETH")],
         "tag": "高報酬混搭",
+    },
+    {
+        "code": "G",
+        "name": "方案 G｜6 幣穩健擴充",
+        "desc": "現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（降單筆風險至 1.5%）",
+        "risk_pct": 0.015,
+        "slots": [
+            ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
+            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+        ],
+        "tag": "6 幣控回撤",
+    },
+    {
+        "code": "H",
+        "name": "方案 H｜6 幣進階擴充",
+        "desc": "現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（維持單筆風險 2.0%）",
+        "risk_pct": 0.02,
+        "slots": [
+            ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
+            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+        ],
+        "tag": "6 幣高報酬",
     },
 ]
 
@@ -1649,6 +1716,7 @@ def compute_arena_live_stats(
     portfolio_cfg: Dict[str, Any],
     trend_rows: List[Dict[str, str]],
     squeeze_rows: List[Dict[str, str]],
+    expansion_rows: Optional[List[Dict[str, str]]] = None,
 ) -> Dict[str, Any]:
     """Aggregate real forward-test ledger metrics for an arena portfolio (scaling PnL by risk_pct / RISK_PCT)."""
     scale = (float(portfolio_cfg["risk_pct"]) / RISK_PCT) if RISK_PCT > 0 else 1.0
@@ -1658,7 +1726,7 @@ def compute_arena_live_stats(
     closed_rs: List[float] = []
     open_labels: List[str] = []
 
-    for sleeve_tag, rows in (("TREND", trend_rows), ("SQUEEZE", squeeze_rows)):
+    for sleeve_tag, rows in (("TREND", trend_rows), ("SQUEEZE", squeeze_rows), ("EXPANSION", expansion_rows or [])):
         for r in rows:
             sym = r.get("symbol", "")
             if (sleeve_tag, sym) not in member_slots:
@@ -1668,7 +1736,12 @@ def compute_arena_live_stats(
                 if r.get("realized_r"):
                     closed_rs.append(float(r["realized_r"]))
             elif r.get("status") == "OPEN":
-                short_tag = "蓄力" if sleeve_tag == "SQUEEZE" else "趨勢"
+                if sleeve_tag == "SQUEEZE":
+                    short_tag = "蓄力"
+                elif sleeve_tag == "EXPANSION":
+                    short_tag = "擴充蓄力" if r.get("strategy") == "C_VolSqueeze" else "擴充回踩"
+                else:
+                    short_tag = "趨勢"
                 open_labels.append(f"{sym}({short_tag} {r.get('direction', '')})")
 
     n_closed = len(closed_pnls)
@@ -2564,6 +2637,10 @@ def generate_html_report(
     squeeze_ledger_rows: Optional[List[Dict[str, str]]] = None,
     arena_results: Optional[List[Dict[str, Any]]] = None,
     squeeze_state_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    expansion_signals: Optional[List[LiveSignal]] = None,
+    expansion_ledger_rows: Optional[List[Dict[str, str]]] = None,
+    expansion_state_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    expansion_backtests: Optional[Dict[str, AssetBacktestPair]] = None,
 ) -> None:
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     updated_tw = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8")
@@ -2951,7 +3028,7 @@ def generate_html_report(
         lv = item["live"]
         open_txt = "、".join(lv["open_labels"]) if lv["open_labels"] else "空手"
         live_pnl_cls = "pos" if lv["realized_pnl_usd"] > 0 else ("neg" if lv["realized_pnl_usd"] < 0 else "muted")
-        row_cls = "macro-row" if cfg["code"] in ("D", "B") else ""
+        row_cls = "macro-row" if cfg["code"] in ("D", "B", "G") else ""
         arena_table_rows.append(f"""
         <tr class="{row_cls}">
           <td><strong>{html.escape(cfg['name'])}</strong> <span class="mode-tag tag-macro">{html.escape(cfg['tag'])}</span><br><span class="muted">{html.escape(cfg['desc'])}</span></td>
@@ -3120,6 +3197,202 @@ def generate_html_report(
     sq_ledger_body = "\n".join(sq_ledger_rows_html) if sq_ledger_rows_html else (
         '<tr><td colspan="10" class="muted center">'
         "低波蓄力組（VolSqueeze）已上線平行追蹤，待下一次布林帶壓縮起爆訊號自動建倉並對帳。</td></tr>"
+    )
+
+    # Expansion 3-Coin Sleeve (XRP / ZEC / NEAR) Shadow Cards & Ledger
+    exp_signals_list = expansion_signals or []
+    exp_rows_all = expansion_ledger_rows or []
+    exp_open_rows = [r for r in exp_rows_all if r.get("status") == "OPEN"]
+    exp_closed_rows = [r for r in exp_rows_all if r.get("status") == "CLOSED"]
+    exp_cum_pnl = sum(float(r["realized_pnl_usd"]) for r in exp_closed_rows if r.get("realized_pnl_usd"))
+    exp_wins = sum(1 for r in exp_closed_rows if r.get("realized_pnl_usd") and float(r["realized_pnl_usd"]) > 0)
+    exp_wr = (exp_wins / len(exp_closed_rows) * 100.0) if exp_closed_rows else 0.0
+
+    exp_cards_html: List[str] = []
+    for s in exp_signals_list:
+        d = s.price_decimals
+        sym_id = html.escape(s.symbol)
+        dom_key = f"EXP-{sym_id}"
+        is_sq_strat = (s.strategy == "C_VolSqueeze")
+        strat_short = "VolSqueeze" if is_sq_strat else "RightPullback"
+        exp_st = (expansion_state_map or {}).get(s.symbol, {})
+        exp_bt = (expansion_backtests or {}).get(s.symbol)
+
+        if is_sq_strat:
+            bb_w = exp_st.get("bb_width_pct")
+            bb_q = exp_st.get("bb_q25_pct")
+            is_sq = bool(exp_st.get("is_squeezed", False))
+            state_pill = (
+                f'<span class="sl-pill pos">低波蓄力中（帶寬 {bb_w:.2f}% ≤ 門檻 {bb_q:.2f}%）</span>'
+                if (is_sq and bb_w is not None and bb_q is not None)
+                else (
+                    f'<span class="sl-pill neu">高波過濾（帶寬 {bb_w:.2f}% &gt; 門檻 {bb_q:.2f}%）</span>'
+                    if (bb_w is not None and bb_q is not None)
+                    else '<span class="sl-pill neu">波動率計算中</span>'
+                )
+            )
+        else:
+            ema_bull = exp_st.get("ema_bull")
+            state_pill = (
+                '<span class="sl-pill pos">多頭排列（EMA21 &gt; EMA50｜待回踩確認）</span>'
+                if ema_bull is True
+                else (
+                    '<span class="sl-pill neg">空頭排列（EMA21 ≤ EMA50｜待反彈確認）</span>'
+                    if ema_bull is False
+                    else '<span class="sl-pill neu">均線結構計算中</span>'
+                )
+            )
+
+        oos_hint_html = ""
+        if exp_bt is not None:
+            o_m = exp_bt.oos_metrics
+            short_tag = f" ｜ OKX 起始 {exp_bt.start_str}" if exp_bt.short_listing else ""
+            oos_hint_html = (
+                f'<div class="muted" style="font-size:0.74rem;margin-top:6px;">'
+                f'OOS 基準：PF <strong>{fmt_pf(o_m.profit_factor)}</strong> · '
+                f'<span class="{"pos" if o_m.total_return_pct >= 0 else "neg"}">{o_m.total_return_pct:+.1f}%</span> · '
+                f'MDD {o_m.max_drawdown_pct:.1f}%{html.escape(short_tag)}</div>'
+            )
+
+        exp_meta: Dict[str, Any] = {
+            "symbol": s.symbol,
+            "domKey": dom_key,
+            "isPrimary": False,
+            "instId": s.resolved_inst_id,
+            "decimals": d,
+            "close4h": float(s.close_price),
+            "holding": False,
+        }
+        c_tone = "tone-wait"
+        b_cls = "badge-slate"
+        b_txt = "空手觀望"
+        if s.action in ("LONG", "SHORT"):
+            is_long = (s.action == "LONG")
+            dir_zh = "做多" if is_long else "做空"
+            c_tone = "tone-long" if is_long else "tone-short"
+            b_cls = "badge-green" if is_long else "badge-red"
+            b_txt = f"擴充新單 {dir_zh}"
+            p_html = f"""
+            <div class="focus-panel focus-new">
+              <div class="focus-main-row">
+                <div><span class="f-lbl">市價進場參考</span><div class="f-big">${fmt_price(s.entry_price, d)}</div></div>
+                <div class="right-align"><span class="f-lbl">必掛初始止損 (2.5x ATR)</span><div class="f-big neg">${fmt_price(s.initial_sl, d)}</div></div>
+              </div>
+              <div class="focus-meta-row">
+                <span>建議倉位 <b>{s.position_qty:.4f} {sym_id}</b> ({s.leverage:.2f}x)</span>
+                <span>風險 <b>${s.risk_usd:.2f}</b></span>
+              </div>
+            </div>
+            """
+        elif s.action == "HOLDING" and s.open_position_info:
+            ep = float(s.open_position_info["entry_price"])
+            qty_f = float(s.open_position_info["qty"])
+            risk_f = float(s.open_position_info.get("risk_usd") or (BASE_CAPITAL_USD * RISK_PCT))
+            dir_s = s.open_position_info["direction"]
+            is_long = (dir_s == "LONG")
+            dir_zh = "做多" if is_long else "做空"
+            c_tone = "tone-hold-long" if is_long else "tone-hold-short"
+            b_cls = "badge-green" if is_long else "badge-red"
+            b_txt = f"擴充持倉 · {dir_zh}"
+            upnl = (s.close_price - ep) * qty_f if is_long else (ep - s.close_price) * qty_f
+            upnl_r = (upnl / risk_f) if risk_f > 0 else 0.0
+            upnl_cls = "pos" if upnl >= 0 else "neg"
+            sl_dist_pct = (
+                (s.close_price - s.trailing_sl) / s.close_price * 100.0
+                if is_long else (s.trailing_sl - s.close_price) / s.close_price * 100.0
+            ) if (s.close_price > 0 and s.trailing_sl) else 0.0
+            sl_cls = "neg" if sl_dist_pct <= 0 else ("neu" if sl_dist_pct < 1.5 else "pos")
+            sl_str = f"觸及止損線 ({sl_dist_pct:+.2f}%)" if sl_dist_pct <= 0 else f"緩衝 +{sl_dist_pct:.2f}%"
+            exp_meta.update({
+                "holding": True,
+                "direction": dir_s,
+                "entryPrice": ep,
+                "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
+                "trailingSl": float(s.trailing_sl),
+                "qty": qty_f,
+                "riskUsd": risk_f,
+            })
+            p_html = f"""
+            <div class="focus-panel focus-hold">
+              <div class="focus-main-row">
+                <div>
+                  <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
+                  <div class="f-big {upnl_cls}" id="live-upnl-{dom_key}">${upnl:+.2f} <span class="f-sub">({upnl_r:+.2f}R)</span></div>
+                </div>
+                <div class="right-align">
+                  <span class="f-lbl">交易所掛單追蹤止損</span>
+                  <div class="f-big cyan">${fmt_price(s.trailing_sl, d)}</div>
+                </div>
+              </div>
+              <div class="sl-bar-row">
+                <span class="muted">進場 ${fmt_price(ep, d)} ｜ {qty_f:.4f} {sym_id}</span>
+                <span class="sl-pill {sl_cls}" id="live-sl-dist-{dom_key}">{sl_str}</span>
+              </div>
+            </div>
+            """
+        else:
+            p_html = f"""
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">{html.escape(_friendly_wait_reason(s.reason))}</div>
+              <div class="wait-sub" style="margin-top:6px;">{state_pill}</div>
+            </div>
+            """
+        live_assets_payload.append(exp_meta)
+        exp_cards_html.append(f"""
+        <div class="sig-card {c_tone}">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">{sym_id}</span>
+              <span class="sym-sub">{strat_short} · {html.escape(s.resolved_inst_id)}</span>
+            </div>
+            <span class="badge {b_cls}" id="live-badge-{dom_key}">{b_txt}</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-{dom_key}">${fmt_price(s.close_price, d)}</span>
+              <span class="live-chg muted" id="live-chg-{dom_key}">4H 收盤</span>
+            </div>
+          </div>
+          {p_html}
+          {oos_hint_html}
+        </div>
+        """)
+
+    exp_ledger_rows_html: List[str] = []
+    for r in reversed(exp_rows_all):
+        st = r.get("status", "")
+        dir_s = r.get("direction", "")
+        st_badge = '<span class="badge badge-blue">OPEN</span>' if st == "OPEN" else '<span class="badge badge-slate">CLOSED</span>'
+        dir_badge = '<span class="badge badge-green">LONG</span>' if dir_s == "LONG" else '<span class="badge badge-red">SHORT</span>'
+        strat_tag = "蓄力" if r.get("strategy") == "C_VolSqueeze" else "回踩"
+        pnl_txt = '<span class="muted">持倉追蹤中</span>'
+        cum_txt = "—"
+        if st == "CLOSED" and r.get("realized_pnl_usd"):
+            pv = float(r["realized_pnl_usd"])
+            rv = float(r.get("realized_r") or 0.0)
+            pcls = "pos" if pv >= 0 else "neg"
+            pnl_txt = f'<span class="{pcls}"><strong>${pv:+.2f}</strong> ({rv:+.2f}R)</span>'
+        if r.get("cum_pnl_usd"):
+            cv = float(r["cum_pnl_usd"])
+            ccls = "pos" if cv >= 0 else "neg"
+            cum_txt = f'<span class="{ccls}"><strong>${cv:+.2f}</strong></span>'
+        exp_ledger_rows_html.append(f"""
+        <tr>
+          <td>{st_badge}</td>
+          <td><strong>{html.escape(r.get('symbol', ''))}</strong> {dir_badge} <span class="muted">({strat_tag})</span></td>
+          <td>{html.escape(r.get('entry_time_tw', ''))}</td>
+          <td>${html.escape(r.get('entry_price', ''))}</td>
+          <td class="cyan">${html.escape(r.get('trailing_sl', ''))}</td>
+          <td>{html.escape(r.get('exit_time_tw', '') or '—')}</td>
+          <td>{('$' + html.escape(r['exit_price'])) if r.get('exit_price') else '—'}</td>
+          <td>{('$' + html.escape(r['fee_usd'])) if r.get('fee_usd') else '—'}</td>
+          <td>{pnl_txt}</td>
+          <td>{cum_txt}</td>
+        </tr>
+        """)
+    exp_ledger_body = "\n".join(exp_ledger_rows_html) if exp_ledger_rows_html else (
+        '<tr><td colspan="10" class="muted center">'
+        "擴充 3 幣組（XRP / ZEC / NEAR）已上線獨立平行追蹤，待下一次確認訊號自動建倉並對帳。</td></tr>"
     )
 
     # Top 3-Box Glance Strip values
@@ -3365,7 +3638,7 @@ def generate_html_report(
 
     <div class="tab-bar">
       <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 實盤帳本 (OPEN {len(open_rows)})</button>
-      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A/B/D/F｜蓄力 OPEN {len(sq_open_rows)})</button>
+      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A~H｜蓄力 {len(sq_open_rows)} · 擴充 {len(exp_open_rows)})</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經明細 ({macro_snap.lag1_score:+.1f})</button>
       <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 經濟日曆 ({len(blackout.upcoming_week_events)})</button>
       <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年回測 (OOS {portfolio_oos.total_return_pct:+.1f}%)</button>
@@ -3410,8 +3683,8 @@ def generate_html_report(
 
     <div class="tab-panel" id="panel-arena">
       <div class="sec-head">
-        <h2>🏆 多策略實盤平行賽場（A / B / D / F 同步追蹤對決）</h2>
-        <span class="muted">不覆蓋原趨勢帳本 ｜ 低波蓄力組獨立自動對帳並支援盤中即時止損</span>
+        <h2>🏆 多策略實盤平行賽場（A / B / D / F / G / H 同步追蹤對決）</h2>
+        <span class="muted">不覆蓋原趨勢帳本 ｜ 蓄力組與擴充 3 幣組各自獨立自動對帳並支援盤中即時止損</span>
       </div>
       <div class="table-wrap" style="margin-bottom:14px;">
         <table>
@@ -3464,6 +3737,44 @@ def generate_html_report(
             </tr>
           </thead>
           <tbody>{sq_ledger_body}</tbody>
+        </table>
+      </div>
+
+      <div class="sec-head" style="margin-top:20px;">
+        <h2>🚀 擴充 3 幣組（XRP / ZEC / NEAR）即時訊號與狀態</h2>
+        <span class="muted">經 2 年盲測篩選之最佳擴充組合 ｜ 獨立追蹤，不干擾主帳本與 Discord 推播</span>
+      </div>
+      <div class="sig-grid" style="margin-bottom:14px;">{''.join(exp_cards_html)}</div>
+
+      <div class="sec-head">
+        <h2>📒 擴充 3 幣組獨立結算帳本（docs/expansion_signals.csv）</h2>
+        <div class="filter-btns">
+          <a class="btn" href="expansion_signals.csv" download>下載擴充組 CSV</a>
+        </div>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi"><div class="k-lbl">擴充組持倉 (OPEN)</div><div class="k-val cyan">{len(exp_open_rows)}</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組已結算 (CLOSED)</div><div class="k-val">{len(exp_closed_rows)}</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組實盤勝率</div><div class="k-val">{exp_wr:.1f}%</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組累計淨損益</div><div class="k-val {'pos' if exp_cum_pnl >= 0 else 'neg'}">${exp_cum_pnl:+.2f}</div></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>狀態</th>
+              <th>幣種 / 方向</th>
+              <th>進場時間 (UTC+8)</th>
+              <th>進場價</th>
+              <th>最新追蹤止損</th>
+              <th>出場時間 (UTC+8)</th>
+              <th>出場價</th>
+              <th>手續費</th>
+              <th>單筆淨損益 (R)</th>
+              <th>累計淨損益</th>
+            </tr>
+          </thead>
+          <tbody>{exp_ledger_body}</tbody>
         </table>
       </div>
     </div>
@@ -4162,8 +4473,117 @@ def main() -> int:
         sq_ledger_rows, squeeze_live_signals, now_utc, SQUEEZE_CSV_PATH, id_prefix="SQ"
     )
 
+    # 7C. Parallel Expansion 3-Coin Sleeve (XRP / ZEC / NEAR -> docs/expansion_signals.csv)
+    exp_frames: Dict[str, pd.DataFrame] = {}
+    exp_signals_map: Dict[str, np.ndarray] = {}
+    exp_resolved_ids: Dict[str, str] = {}
+    exp_fundings: Dict[str, Optional[float]] = {}
+    exp_ois: Dict[str, Optional[float]] = {}
+    exp_active_bars: Dict[str, Optional[Dict[str, Any]]] = {}
+    exp_decimals: Dict[str, int] = {a.symbol: a.price_decimals for a in EXPANSION_ASSETS}
+    exp_state_map: Dict[str, Dict[str, Any]] = {}
+    exp_backtests: Dict[str, AssetBacktestPair] = {}
+
+    for exp_asset in EXPANSION_ASSETS:
+        logger.info("Fetching expansion %s (%s)...", exp_asset.symbol, exp_asset.requested_inst_id)
+        inst_id = okx.resolve_instrument(exp_asset)
+        df_exp = okx.fetch_confirmed_4h_candles(inst_id, target_bars=TARGET_4H_BARS_ACTIVE)
+        df_exp = compute_indicators_and_align_macro(df_exp, macro_snap)
+        sigs_exp = compute_strategy_signals(df_exp, exp_asset.strategy)
+        fr_exp = okx.fetch_funding_rate(inst_id)
+        oi_exp = okx.fetch_open_interest_usd(inst_id)
+        act_exp = okx.fetch_active_4h_candle(inst_id)
+
+        exp_resolved_ids[exp_asset.symbol] = inst_id
+        exp_frames[exp_asset.symbol] = df_exp
+        exp_signals_map[exp_asset.symbol] = sigs_exp
+        exp_fundings[exp_asset.symbol] = fr_exp
+        exp_ois[exp_asset.symbol] = oi_exp
+        exp_active_bars[exp_asset.symbol] = act_exp
+
+        lat_e = df_exp.iloc[-1]
+        bw_val = float(lat_e["bb_width"]) if not pd.isna(lat_e["bb_width"]) else None
+        q25_val = float(lat_e["bb_width_q25_prev"]) if not pd.isna(lat_e["bb_width_q25_prev"]) else None
+        ema21_v = float(lat_e["ema21"]) if not pd.isna(lat_e["ema21"]) else None
+        ema50_v = float(lat_e["ema50"]) if not pd.isna(lat_e["ema50"]) else None
+        exp_state_map[exp_asset.symbol] = {
+            "bb_width_pct": bw_val * 100.0 if bw_val is not None else None,
+            "bb_q25_pct": q25_val * 100.0 if q25_val is not None else None,
+            "is_squeezed": bool(bw_val is not None and q25_val is not None and bw_val <= q25_val),
+            "ema_bull": (ema21_v > ema50_v) if (ema21_v is not None and ema50_v is not None) else None,
+        }
+
+        tot_e = len(df_exp)
+        spl_e = WARMUP_BARS + int((tot_e - WARMUP_BARS) * IS_RATIO)
+        exp_is_m = run_single_asset_segment(df_exp, sigs_exp, exp_asset, WARMUP_BARS, spl_e, f"{exp_asset.symbol} IS")
+        exp_oos_m = run_single_asset_segment(df_exp, sigs_exp, exp_asset, spl_e, tot_e, f"{exp_asset.symbol} OOS")
+        exp_backtests[exp_asset.symbol] = AssetBacktestPair(
+            symbol=exp_asset.symbol,
+            inst_id=inst_id,
+            strategy_label=exp_asset.strategy_label,
+            total_bars=tot_e,
+            start_str=df_exp["open_time_utc"].iloc[0].strftime("%Y-%m-%d"),
+            short_listing=tot_e < TARGET_4H_BARS_ACTIVE,
+            is_metrics=exp_is_m,
+            oos_metrics=exp_oos_m,
+        )
+        logger.info(
+            "  [EXP] %s [%s]: %d bars (%s -> %s) | OOS PF=%s Ret=%+.1f%% MDD=%.1f%%",
+            exp_asset.symbol,
+            inst_id,
+            tot_e,
+            df_exp["open_time_utc"].iloc[0].strftime("%Y-%m-%d"),
+            df_exp["close_time_utc"].iloc[-1].strftime("%Y-%m-%d"),
+            fmt_pf(exp_oos_m.profit_factor),
+            exp_oos_m.total_return_pct,
+            exp_oos_m.max_drawdown_pct,
+        )
+
+    exp_ledger_rows = load_ledger(EXPANSION_CSV_PATH)
+    exp_ledger_rows, exp_newly_closed = reconcile_open_positions(
+        exp_ledger_rows, exp_frames, exp_decimals, now_utc, active_bars=exp_active_bars
+    )
+    exp_realized = sum(
+        float(r["realized_pnl_usd"]) for r in exp_ledger_rows
+        if r.get("status") == "CLOSED" and r.get("realized_pnl_usd")
+    )
+    exp_live_equity = max(50.0, BASE_CAPITAL_USD + exp_realized)
+    exp_open_by_sym = {r["symbol"]: r for r in exp_ledger_rows if r.get("status") == "OPEN"}
+    exp_last_closed_by_sym: Dict[str, datetime] = {}
+    for r in exp_ledger_rows:
+        if r.get("status") == "CLOSED":
+            ex_dt = parse_tw_to_utc(r.get("exit_time_tw", ""))
+            sym = r.get("symbol", "")
+            if ex_dt is not None and sym:
+                prev_dt = exp_last_closed_by_sym.get(sym)
+                if prev_dt is None or ex_dt > prev_dt:
+                    exp_last_closed_by_sym[sym] = ex_dt
+
+    expansion_live_signals: List[LiveSignal] = []
+    for exp_asset in EXPANSION_ASSETS:
+        exp_sig = build_live_signal(
+            df=exp_frames[exp_asset.symbol],
+            signals_arr=exp_signals_map[exp_asset.symbol],
+            asset=exp_asset,
+            resolved_inst_id=exp_resolved_ids[exp_asset.symbol],
+            live_funding=exp_fundings[exp_asset.symbol],
+            oi_usd=exp_ois[exp_asset.symbol],
+            macro_snap=macro_snap,
+            blackout=blackout,
+            open_ledger_row=exp_open_by_sym.get(exp_asset.symbol),
+            current_live_equity=exp_live_equity,
+            last_closed_exit_utc=exp_last_closed_by_sym.get(exp_asset.symbol),
+        )
+        expansion_live_signals.append(exp_sig)
+
+    exp_ledger_rows, exp_newly_opened = append_new_ledger_signals(
+        exp_ledger_rows, expansion_live_signals, now_utc, EXPANSION_CSV_PATH, id_prefix="EXP"
+    )
+
     trend_cfg_by_sym = {a.symbol: a for a in active_assets}
     sq_cfg_by_sym = {a.symbol: a for a in SQUEEZE_ASSETS}
+    exp_cfg_by_sym = {a.symbol: a for a in EXPANSION_ASSETS}
+    arena_frames: Dict[str, pd.DataFrame] = {**asset_frames, **exp_frames}
     arena_results: List[Dict[str, Any]] = []
     for pcfg in ARENA_PORTFOLIOS:
         if pcfg["code"] == "A":
@@ -4173,16 +4593,20 @@ def main() -> int:
             for sleeve_tag, sym in pcfg["slots"]:
                 if sleeve_tag == "TREND":
                     slot_specs.append((f"{sym}_Trend", trend_cfg_by_sym[sym], asset_signals[sym]))
-                else:
+                elif sleeve_tag == "SQUEEZE":
                     slot_specs.append((f"{sym}_Squeeze", sq_cfg_by_sym[sym], squeeze_signals_map[sym]))
+                elif sleeve_tag == "EXPANSION":
+                    slot_specs.append((f"{sym}_Exp", exp_cfg_by_sym[sym], exp_signals_map[sym]))
+                else:
+                    raise ValueError(f"Unknown arena sleeve_tag: {sleeve_tag}")
             bt_is, bt_oos = run_arena_portfolio_backtest(
-                asset_frames, slot_specs, risk_pct=float(pcfg["risk_pct"]), label_prefix=pcfg["code"]
+                arena_frames, slot_specs, risk_pct=float(pcfg["risk_pct"]), label_prefix=pcfg["code"]
             )
         arena_results.append({
             "cfg": pcfg,
             "bt_is": bt_is,
             "bt_oos": bt_oos,
-            "live": compute_arena_live_stats(pcfg, ledger_rows, sq_ledger_rows),
+            "live": compute_arena_live_stats(pcfg, ledger_rows, sq_ledger_rows, expansion_rows=exp_ledger_rows),
         })
 
     # 8. Generate Mobile-Friendly Dark Single-Page War Room Report
@@ -4199,6 +4623,10 @@ def main() -> int:
         squeeze_ledger_rows=sq_ledger_rows,
         arena_results=arena_results,
         squeeze_state_map=squeeze_state_map,
+        expansion_signals=expansion_live_signals,
+        expansion_ledger_rows=exp_ledger_rows,
+        expansion_state_map=exp_state_map,
+        expansion_backtests=exp_backtests,
     )
 
     # 9. Discord Rich Embed (mandatory test on workflow_dispatch) & Optional Telegram Push
@@ -4220,7 +4648,7 @@ def main() -> int:
     print_terminal_summary(
         macro_snap, blackout, signals, asset_backtests, portfolio_is, portfolio_oos, ledger_rows
     )
-    print("\n[🏆 多策略平行賽場 (A / B / D / F) 2年OOS vs 實盤成績]")
+    print("\n[🏆 多策略平行賽場 (A / B / D / F / G / H) 2年OOS vs 實盤成績]")
     for item in arena_results:
         c = item["cfg"]
         o = item["bt_oos"]

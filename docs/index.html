@@ -192,7 +192,7 @@
         <span class="pill" id="live-feed-pill"><span class="live-dot" id="live-dot"></span><strong id="live-feed-status">連線 OKX 中...</strong></span>
         <span class="pill">下次 4H 收盤 <strong id="next-4h-countdown" class="cyan">--:--:--</strong></span>
         <span class="pill">4H 基準 <strong>2026-12-06 12:00 UTC+8</strong></span>
-        <span class="pill">報表更新 <strong>2026-12-06 12:02:27 UTC+8</strong></span>
+        <span class="pill">報表更新 <strong>2026-12-06 14:52:20 UTC+8</strong></span>
       </div>
     </header>
 
@@ -205,7 +205,7 @@
       <div class="glance-box" onclick="switchTab('calendar')">
         <div class="g-lbl"><span>經濟數據熔斷</span><span>看日曆 ›</span></div>
         <div class="g-val"><span class="pos">🟢 可正常交易</span></div>
-        <div class="g-sub">本週無剩餘高危美元事件</div>
+        <div class="g-sub">下個事件：Federal Funds Rate（2026-12-10 03:00 UTC+8）</div>
       </div>
       <div class="glance-box" onclick="switchTab('ledger')">
         <div class="g-lbl"><span>持倉即時浮動盈虧 <span class="live-mini-tag" id="total-upnl-tag">4H</span></span><span>看帳本 ›</span></div>
@@ -247,7 +247,7 @@
               <span>EMA50 <b>3,702.45</b></span>
               <span>EMA100 <b>3,705.29</b></span>
               <span>費率 <b>+0.0000%</b></span>
-              <span>OI <b>$121.98M</b></span>
+              <span>OI <b>$121.95M</b></span>
               <span>合約 <b>XAU-USDT-SWAP</b></span>
             </div>
           </details>
@@ -282,8 +282,8 @@
               <span>EMA21 <b>62.17</b></span>
               <span>EMA50 <b>66.36</b></span>
               <span>EMA100 <b>69.85</b></span>
-              <span>費率 <b>-0.0221%</b></span>
-              <span>OI <b>$151.59M</b></span>
+              <span>費率 <b>-0.0123%</b></span>
+              <span>OI <b>$147.71M</b></span>
               <span>合約 <b>SOL-USDT-SWAP</b></span>
             </div>
           </details>
@@ -331,8 +331,8 @@
               <span>EMA21 <b>1,474.97</b></span>
               <span>EMA50 <b>1,566.86</b></span>
               <span>EMA100 <b>1,658.23</b></span>
-              <span>費率 <b>-0.0072%</b></span>
-              <span>OI <b>$934.17M</b></span>
+              <span>費率 <b>-0.0076%</b></span>
+              <span>OI <b>$946.80M</b></span>
               <span>合約 <b>ETH-USDT-SWAP</b></span>
             </div>
           </details>
@@ -349,8 +349,8 @@
               </div>
               <div class="btc-right">
                 <span>趨勢：<strong class="neg">偏空（低於 EMA100）</strong></span>
-                <span>費率 <b>+0.0040%</b></span>
-                <span>OI <b>$1.44B</b></span>
+                <span>費率 <b>+0.0014%</b></span>
+                <span>OI <b>$1.42B</b></span>
                 <span class="muted">（僅觀察不開單）</span>
               </div>
             </div>
@@ -358,9 +358,9 @@
 
     <div class="tab-bar">
       <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 實盤帳本 (OPEN 1)</button>
-      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A/B/D/F｜蓄力 OPEN 0)</button>
+      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A~H｜蓄力 0 · 擴充 0)</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經明細 (-4.0)</button>
-      <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 經濟日曆 (0)</button>
+      <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 經濟日曆 (9)</button>
       <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年回測 (OOS +31.4%)</button>
     </div>
 
@@ -458,8 +458,8 @@
 
     <div class="tab-panel" id="panel-arena">
       <div class="sec-head">
-        <h2>🏆 多策略實盤平行賽場（A / B / D / F 同步追蹤對決）</h2>
-        <span class="muted">不覆蓋原趨勢帳本 ｜ 低波蓄力組獨立自動對帳並支援盤中即時止損</span>
+        <h2>🏆 多策略實盤平行賽場（A / B / D / F / G / H 同步追蹤對決）</h2>
+        <span class="muted">不覆蓋原趨勢帳本 ｜ 蓄力組與擴充 3 幣組各自獨立自動對帳並支援盤中即時止損</span>
       </div>
       <div class="table-wrap" style="margin-bottom:14px;">
         <table>
@@ -511,6 +511,26 @@
           <td>PF <strong class="cyan">1.62</strong> <span class="muted">(44%勝)</span><br><span class="pos"><strong>+56.9%</strong></span> <span class="muted">/ MDD -15.6%</span></td>
           <td>已結算 <strong>2</strong> 筆 <span class="muted">(50%勝)</span><br><span class="pos"><strong>$+5.39</strong> (+0.93R)</span></td>
           <td><span class="badge badge-slate">OPEN 0</span><br><span class="muted">空手</span></td>
+        </tr>
+        
+
+        <tr class="macro-row">
+          <td><strong>方案 G｜6 幣穩健擴充</strong> <span class="mode-tag tag-macro">6 幣控回撤</span><br><span class="muted">現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（降單筆風險至 1.5%）</span></td>
+          <td><strong>1.5%</strong></td>
+          <td>PF <strong>1.35</strong><br><span class="pos">+95.0%</span> <span class="muted">/ -20.4%</span></td>
+          <td>PF <strong class="cyan">1.57</strong> <span class="muted">(42%勝)</span><br><span class="pos"><strong>+72.2%</strong></span> <span class="muted">/ MDD -13.4%</span></td>
+          <td>已結算 <strong>3</strong> 筆 <span class="muted">(33%勝)</span><br><span class="neg"><strong>$-0.02</strong> (+0.03R)</span></td>
+          <td><span class="badge badge-blue">OPEN 1</span><br><span class="muted">ETH(趨勢 SHORT)</span></td>
+        </tr>
+        
+
+        <tr class="">
+          <td><strong>方案 H｜6 幣進階擴充</strong> <span class="mode-tag tag-macro">6 幣高報酬</span><br><span class="muted">現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（維持單筆風險 2.0%）</span></td>
+          <td><strong>2.0%</strong></td>
+          <td>PF <strong>1.32</strong><br><span class="pos">+135.3%</span> <span class="muted">/ -26.3%</span></td>
+          <td>PF <strong class="cyan">1.54</strong> <span class="muted">(42%勝)</span><br><span class="pos"><strong>+98.4%</strong></span> <span class="muted">/ MDD -17.3%</span></td>
+          <td>已結算 <strong>3</strong> 筆 <span class="muted">(33%勝)</span><br><span class="neg"><strong>$-0.02</strong> (+0.03R)</span></td>
+          <td><span class="badge badge-blue">OPEN 1</span><br><span class="muted">ETH(趨勢 SHORT)</span></td>
         </tr>
         </tbody>
         </table>
@@ -619,6 +639,113 @@
           <tbody><tr><td colspan="10" class="muted center">低波蓄力組（VolSqueeze）已上線平行追蹤，待下一次布林帶壓縮起爆訊號自動建倉並對帳。</td></tr></tbody>
         </table>
       </div>
+
+      <div class="sec-head" style="margin-top:20px;">
+        <h2>🚀 擴充 3 幣組（XRP / ZEC / NEAR）即時訊號與狀態</h2>
+        <span class="muted">經 2 年盲測篩選之最佳擴充組合 ｜ 獨立追蹤，不干擾主帳本與 Discord 推播</span>
+      </div>
+      <div class="sig-grid" style="margin-bottom:14px;">
+        <div class="sig-card tone-wait">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">XRP</span>
+              <span class="sym-sub">VolSqueeze · XRP-USDT-SWAP</span>
+            </div>
+            <span class="badge badge-slate" id="live-badge-EXP-XRP">空手觀望</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-EXP-XRP">$0.7428</span>
+              <span class="live-chg muted" id="live-chg-EXP-XRP">4H 收盤</span>
+            </div>
+          </div>
+          
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">未達突破／回踩條件，續觀望</div>
+              <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 35.26% &gt; 門檻 4.41%）</span></div>
+            </div>
+            
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.58</strong> · <span class="pos">+10.0%</span> · MDD -12.3%</div>
+        </div>
+        
+        <div class="sig-card tone-wait">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">ZEC</span>
+              <span class="sym-sub">RightPullback · ZEC-USDT-SWAP</span>
+            </div>
+            <span class="badge badge-slate" id="live-badge-EXP-ZEC">空手觀望</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-EXP-ZEC">$825.34</span>
+              <span class="live-chg muted" id="live-chg-EXP-ZEC">4H 收盤</span>
+            </div>
+          </div>
+          
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">未達突破／回踩條件，續觀望</div>
+              <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill pos">多頭排列（EMA21 &gt; EMA50｜待回踩確認）</span></div>
+            </div>
+            
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.68</strong> · <span class="pos">+31.3%</span> · MDD -9.5% ｜ OKX 起始 2025-11-06</div>
+        </div>
+        
+        <div class="sig-card tone-wait">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">NEAR</span>
+              <span class="sym-sub">VolSqueeze · NEAR-USDT-SWAP</span>
+            </div>
+            <span class="badge badge-slate" id="live-badge-EXP-NEAR">空手觀望</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-EXP-NEAR">$2.818</span>
+              <span class="live-chg muted" id="live-chg-EXP-NEAR">4H 收盤</span>
+            </div>
+          </div>
+          
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">未達突破／回踩條件，續觀望</div>
+              <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 34.55% &gt; 門檻 12.20%）</span></div>
+            </div>
+            
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.96</strong> · <span class="pos">+16.3%</span> · MDD -8.5%</div>
+        </div>
+        </div>
+
+      <div class="sec-head">
+        <h2>📒 擴充 3 幣組獨立結算帳本（docs/expansion_signals.csv）</h2>
+        <div class="filter-btns">
+          <a class="btn" href="expansion_signals.csv" download>下載擴充組 CSV</a>
+        </div>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi"><div class="k-lbl">擴充組持倉 (OPEN)</div><div class="k-val cyan">0</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組已結算 (CLOSED)</div><div class="k-val">0</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組實盤勝率</div><div class="k-val">0.0%</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組累計淨損益</div><div class="k-val pos">$+0.00</div></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>狀態</th>
+              <th>幣種 / 方向</th>
+              <th>進場時間 (UTC+8)</th>
+              <th>進場價</th>
+              <th>最新追蹤止損</th>
+              <th>出場時間 (UTC+8)</th>
+              <th>出場價</th>
+              <th>手續費</th>
+              <th>單筆淨損益 (R)</th>
+              <th>累計淨損益</th>
+            </tr>
+          </thead>
+          <tbody><tr><td colspan="10" class="muted center">擴充 3 幣組（XRP / ZEC / NEAR）已上線獨立平行追蹤，待下一次確認訊號自動建倉並對帳。</td></tr></tbody>
+        </table>
+      </div>
     </div>
 
     <div class="tab-panel" id="panel-macro">
@@ -696,7 +823,69 @@
           <thead>
             <tr><th>台灣時間 (UTC+8)</th><th>經濟數據 / 事件</th><th>影響力</th><th>預測值</th><th>前值</th></tr>
           </thead>
-          <tbody><tr><td colspan="5" class="muted center">本週目前無剩餘高危美元經濟數據</td></tr></tbody>
+          <tbody><tr>
+              <td>2026-12-10 03:00 UTC+8</td>
+              <td><strong>Federal Funds Rate</strong></td>
+              <td><span class="badge badge-red">High</span></td>
+              <td>4.25%</td>
+              <td>4.00%</td>
+            </tr>
+<tr>
+              <td>2026-12-10 03:00 UTC+8</td>
+              <td><strong>FOMC Economic Projections</strong></td>
+              <td><span class="badge badge-red">High</span></td>
+              <td>—</td>
+              <td>—</td>
+            </tr>
+<tr>
+              <td>2026-12-10 03:00 UTC+8</td>
+              <td><strong>FOMC Statement</strong></td>
+              <td><span class="badge badge-red">High</span></td>
+              <td>—</td>
+              <td>—</td>
+            </tr>
+<tr>
+              <td>2026-12-10 03:30 UTC+8</td>
+              <td><strong>FOMC Press Conference</strong></td>
+              <td><span class="badge badge-red">High</span></td>
+              <td>—</td>
+              <td>—</td>
+            </tr>
+<tr>
+              <td>2026-12-10 21:30 UTC+8</td>
+              <td><strong>Core CPI m/m</strong></td>
+              <td><span class="badge badge-red">High</span></td>
+              <td>0.2%</td>
+              <td>0.3%</td>
+            </tr>
+<tr>
+              <td>2026-12-10 21:30 UTC+8</td>
+              <td><strong>Core CPI y/y</strong></td>
+              <td><span class="badge badge-red">High</span></td>
+              <td>2.9%</td>
+              <td>2.6%</td>
+            </tr>
+<tr>
+              <td>2026-12-10 21:30 UTC+8</td>
+              <td><strong>CPI m/m</strong></td>
+              <td><span class="badge badge-red">High</span></td>
+              <td>-0.1%</td>
+              <td>0.4%</td>
+            </tr>
+<tr>
+              <td>2026-12-10 21:30 UTC+8</td>
+              <td><strong>CPI y/y</strong></td>
+              <td><span class="badge badge-red">High</span></td>
+              <td>3.7%</td>
+              <td>3.7%</td>
+            </tr>
+<tr>
+              <td>2026-12-12 03:00 UTC+8</td>
+              <td><strong>FOMC Member Waller Speaks</strong></td>
+              <td><span class="badge badge-amber">Medium (Core Macro)</span></td>
+              <td>—</td>
+              <td>—</td>
+            </tr></tbody>
         </table>
       </div>
     </div>
@@ -926,7 +1115,7 @@
     }
 
     (function initLiveWarRoom() {
-      const ASSETS = [{"symbol": "GOLD", "domKey": "GOLD", "isPrimary": true, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3793.6, "holding": false}, {"symbol": "SOL", "domKey": "SOL", "isPrimary": true, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 59.15, "holding": false}, {"symbol": "ETH", "domKey": "ETH", "isPrimary": true, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1391.21, "holding": true, "direction": "SHORT", "entryPrice": 1413.55, "entryTsMs": 1796414400000, "trailingSl": 1410.21, "qty": 0.036653, "riskUsd": 5.82}, {"symbol": "BTC", "domKey": "BTC", "isPrimary": true, "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 44129.9, "holding": false}, {"symbol": "GOLD", "domKey": "SQ-GOLD", "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3793.6, "holding": false}, {"symbol": "SOL", "domKey": "SQ-SOL", "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 59.15, "holding": false}, {"symbol": "ETH", "domKey": "SQ-ETH", "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1391.21, "holding": false}];
+      const ASSETS = [{"symbol": "GOLD", "domKey": "GOLD", "isPrimary": true, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3793.6, "holding": false}, {"symbol": "SOL", "domKey": "SOL", "isPrimary": true, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 59.15, "holding": false}, {"symbol": "ETH", "domKey": "ETH", "isPrimary": true, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1391.21, "holding": true, "direction": "SHORT", "entryPrice": 1413.55, "entryTsMs": 1796414400000, "trailingSl": 1410.21, "qty": 0.036653, "riskUsd": 5.82}, {"symbol": "BTC", "domKey": "BTC", "isPrimary": true, "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 44129.9, "holding": false}, {"symbol": "GOLD", "domKey": "SQ-GOLD", "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3793.6, "holding": false}, {"symbol": "SOL", "domKey": "SQ-SOL", "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 59.15, "holding": false}, {"symbol": "ETH", "domKey": "SQ-ETH", "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1391.21, "holding": false}, {"symbol": "XRP", "domKey": "EXP-XRP", "isPrimary": false, "instId": "XRP-USDT-SWAP", "decimals": 4, "close4h": 0.7428, "holding": false}, {"symbol": "ZEC", "domKey": "EXP-ZEC", "isPrimary": false, "instId": "ZEC-USDT-SWAP", "decimals": 2, "close4h": 825.34, "holding": false}, {"symbol": "NEAR", "domKey": "EXP-NEAR", "isPrimary": false, "instId": "NEAR-USDT-SWAP", "decimals": 3, "close4h": 2.818, "holding": false}];
       const byInst = {};
       const uniqueInstIds = [];
       const lastPxMap = {};
