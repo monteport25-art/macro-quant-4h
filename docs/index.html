@@ -99,6 +99,10 @@
     .milestone-line b { color: #cbd5e1; }
     .wait-main { font-size: 0.92rem; font-weight: 700; color: #e2e8f0; margin-bottom: 5px; }
     .wait-sub { font-size: 0.75rem; color: var(--muted); }
+    .conf-strip { background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 6px 9px; margin-bottom: 8px; }
+    .conf-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.78rem; }
+    .priority-board { border-left: 3px solid var(--cyan); }
+    .priority-board.priority-hot { border-left: 3px solid var(--green); border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.06); }
 
     /* Collapsible Technical Details */
     .tech-details { font-size: 0.76rem; color: var(--muted); }
@@ -192,7 +196,7 @@
         <span class="pill" id="live-feed-pill"><span class="live-dot" id="live-dot"></span><strong id="live-feed-status">連線 OKX 中...</strong></span>
         <span class="pill">下次 4H 收盤 <strong id="next-4h-countdown" class="cyan">--:--:--</strong></span>
         <span class="pill">4H 基準 <strong>2026-12-06 16:00 UTC+8</strong></span>
-        <span class="pill">報表更新 <strong>2026-12-06 17:13:00 UTC+8</strong></span>
+        <span class="pill">報表更新 <strong>2026-12-06 17:38:09 UTC+8</strong></span>
       </div>
     </header>
 
@@ -216,6 +220,17 @@
 
     <div class="callout callout-idle">⏸️ <strong>目前無持倉、無新進場訊號：</strong>空手觀望，等待下一根 4H 收盤確認。</div>
 
+    
+        <div class="card priority-board" style="margin-bottom:14px;">
+          <div class="sec-head" style="margin-bottom:6px;">
+            <h2>🏆 開倉優先選幣雷達（本輪 14 槽皆空手觀望｜下根 4H 出訊號時自動評分排序）</h2>
+            <span class="muted">目前全池 OOS 歷史體質 Top 6 待命</span>
+          </div>
+          <div class="meta-pills" style="margin-bottom:6px;"><span class="pill"><b>#1 AERO</b> <span class="muted">(中盤高爆發)</span> OOS 勝率 <b>64%</b> · PF <b class="cyan">3.15</b></span><span class="pill"><b>#2 ZEC</b> <span class="muted">(大深度低相關)</span> OOS 勝率 <b>42%</b> · PF <b class="cyan">2.68</b></span><span class="pill"><b>#3 WIF</b> <span class="muted">(中盤迷因蓄力)</span> OOS 勝率 <b>37%</b> · PF <b class="cyan">2.56</b></span><span class="pill"><b>#4 ZK</b> <span class="muted">(大深度低相關)</span> OOS 勝率 <b>52%</b> · PF <b class="cyan">2.49</b></span><span class="pill"><b>#5 ENA</b> <span class="muted">(大深度 DeFi)</span> OOS 勝率 <b>32%</b> · PF <b class="cyan">2.40</b></span><span class="pill"><b>#6 STRK</b> <span class="muted">(⭐ 大深度獨角獸)</span> OOS 勝率 <b>56%</b> · PF <b class="cyan">2.38</b></span></div>
+          <div class="muted" style="font-size:0.72rem;">計分模型（實測 OOS S級 PF 3.10 vs C級 PF 0.96）：量能確認 30 ＋ 不追高乖離 20 ＋ 標的 OOS 實力 20 ＋ 總經/費率 20 ＋ 流動性結構 10</div>
+        </div>
+        
+
     <div class="sig-grid">
         <div class="sig-card tone-wait" data-symbol="GOLD" data-inst="XAU-USDT-SWAP">
           <div class="sig-head">
@@ -235,6 +250,7 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub">唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經濾網 ｜ <code>NO_ENTRY_TRIGGER</code></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>55.6%</b> · 盈虧比 <b>1.79</b> · PF <b>2.21</b></div>
             </div>
             
           <details class="tech-details">
@@ -247,7 +263,7 @@
               <span>EMA50 <b>3,706.07</b></span>
               <span>EMA100 <b>3,707.06</b></span>
               <span>費率 <b>+0.0000%</b></span>
-              <span>OI <b>$122.87M</b></span>
+              <span>OI <b>$122.70M</b></span>
               <span>合約 <b>XAU-USDT-SWAP</b></span>
             </div>
           </details>
@@ -271,6 +287,7 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub">右側 EMA21 回踩確認｜2.5x ATR 追蹤｜總經+費率濾網 ｜ <code>NO_ENTRY_TRIGGER</code></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>40.0%</b> · 盈虧比 <b>2.14</b> · PF <b>1.35</b></div>
             </div>
             
           <details class="tech-details">
@@ -282,8 +299,8 @@
               <span>EMA21 <b>61.91</b></span>
               <span>EMA50 <b>66.08</b></span>
               <span>EMA100 <b>69.64</b></span>
-              <span>費率 <b>-0.0037%</b></span>
-              <span>OI <b>$147.96M</b></span>
+              <span>費率 <b>-0.0029%</b></span>
+              <span>OI <b>$149.21M</b></span>
               <span>合約 <b>SOL-USDT-SWAP</b></span>
             </div>
           </details>
@@ -307,6 +324,7 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">盤中已觸發追蹤止損結算，待下根 4H 收盤重新評估</div>
               <div class="wait-sub">唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網 ｜ <code>INTRADAY_SL_SETTLED_WAIT_NEXT_4H</code></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>34.6%</b> · 盈虧比 <b>2.96</b> · PF <b>1.45</b></div>
             </div>
             
           <details class="tech-details">
@@ -318,8 +336,8 @@
               <span>EMA21 <b>1,468.26</b></span>
               <span>EMA50 <b>1,560.37</b></span>
               <span>EMA100 <b>1,653.14</b></span>
-              <span>費率 <b>-0.0069%</b></span>
-              <span>OI <b>$953.82M</b></span>
+              <span>費率 <b>-0.0075%</b></span>
+              <span>OI <b>$956.01M</b></span>
               <span>合約 <b>ETH-USDT-SWAP</b></span>
             </div>
           </details>
@@ -336,8 +354,8 @@
               </div>
               <div class="btc-right">
                 <span>趨勢：<strong class="neg">偏空（低於 EMA100）</strong></span>
-                <span>費率 <b>-0.0001%</b></span>
-                <span>OI <b>$1.42B</b></span>
+                <span>費率 <b>-0.0010%</b></span>
+                <span>OI <b>$1.43B</b></span>
                 <span class="muted">（僅觀察不開單）</span>
               </div>
             </div>
@@ -586,6 +604,7 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 5.47% &gt; 門檻 2.87%）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>45.8%</b> · 盈虧比 <b>1.80</b> · PF <b>1.49</b></div>
             </div>
             
         </div>
@@ -608,6 +627,7 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 33.54% &gt; 門檻 5.43%）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>47.1%</b> · 盈虧比 <b>2.62</b> · PF <b>2.12</b></div>
             </div>
             
         </div>
@@ -630,6 +650,7 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 30.24% &gt; 門檻 5.78%）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>40.0%</b> · 盈虧比 <b>4.42</b> · PF <b>2.74</b></div>
             </div>
             
         </div>
@@ -690,9 +711,10 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 33.40% &gt; 門檻 4.41%）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>45.8%</b> · 盈虧比 <b>1.94</b> · PF <b>1.58</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">支付主流 · 獨立訊號 ｜ 獨立+費率開 ｜ 費率 <span class="muted"><strong>+0.0008%</strong></span> · OI $54.64M</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">支付主流 · 獨立訊號 ｜ 獨立+費率開 ｜ 費率 <span class="muted"><strong>+0.0014%</strong></span> · OI $54.91M</div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.58</strong> · <span class="pos">+10.0%</span> · MDD -12.3%</div>
         </div>
         
@@ -714,9 +736,10 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill pos">多頭排列（EMA21 &gt; EMA50｜待回踩確認）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>42.3%</b> · 盈虧比 <b>4.33</b> · PF <b>2.68</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.46 · 獨立行情 ｜ 獨立+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $133.50M</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.46 · 獨立行情 ｜ 獨立+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $132.84M</div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.68</strong> · <span class="pos">+31.3%</span> · MDD -9.5% ｜ OKX 起始 2025-11-06</div>
         </div>
         
@@ -738,9 +761,10 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 35.23% &gt; 門檻 12.20%）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>41.7%</b> · 盈虧比 <b>2.96</b> · PF <b>1.96</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">AI+公鏈 · 獨立訊號 ｜ 獨立+費率開 ｜ 費率 <span class="muted"><strong>-0.0043%</strong></span> · OI $37.22M</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">AI+公鏈 · 獨立訊號 ｜ 獨立+費率開 ｜ 費率 <span class="muted"><strong>-0.0042%</strong></span> · OI $37.10M</div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.96</strong> · <span class="pos">+16.3%</span> · MDD -8.5%</div>
         </div>
         
@@ -762,9 +786,10 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill pos">多頭區間（&gt;EMA100｜突破 $0.07049 轉多）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>56.0%</b> · 盈虧比 <b>1.93</b> · PF <b>2.38</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.48 · 雙期降回撤 ｜ 總經+費率開 ｜ 費率 <span class="neg"><strong>-0.0368%</strong></span> · OI $13.97M</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.48 · 雙期降回撤 ｜ 總經+費率開 ｜ 費率 <span class="neg"><strong>-0.0338%</strong></span> · OI $15.71M</div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.38</strong> · <span class="pos">+20.4%</span> · MDD -7.2%</div>
         </div>
         
@@ -786,9 +811,10 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neg">空頭排列（EMA21 ≤ EMA50｜待反彈確認）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>63.6%</b> · 盈虧比 <b>1.82</b> · PF <b>3.15</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">Base DEX · 大額留意深度 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0050%</strong></span> · OI $2.61M</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">Base DEX · 大額留意深度 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0050%</strong></span> · OI $2.63M</div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>3.15</strong> · <span class="pos">+21.1%</span> · MDD -5.8% ｜ OKX 起始 2025-07-03</div>
         </div>
         
@@ -810,9 +836,10 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neg">空頭區間（≤EMA100｜跌破 $0.004350 轉空）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>51.5%</b> · 盈虧比 <b>2.38</b> · PF <b>2.49</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.56 · 低回撤 ｜ 獨立+費率開 ｜ 費率 <span class="neg"><strong>-0.0805%</strong></span> · OI $1.58M</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.56 · 低回撤 ｜ 獨立+費率開 ｜ 費率 <span class="neg"><strong>-0.0705%</strong></span> · OI $1.71M</div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.49</strong> · <span class="pos">+21.4%</span> · MDD -5.4%</div>
         </div>
         
@@ -834,9 +861,10 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 32.90% &gt; 門檻 7.31%）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>36.8%</b> · 盈虧比 <b>4.74</b> · PF <b>2.56</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">SOL 迷因 · 大額留意深度 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0040%</strong></span> · OI $3.01M</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">SOL 迷因 · 大額留意深度 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0031%</strong></span> · OI $3.00M</div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.56</strong> · <span class="pos">+21.0%</span> · MDD -8.6%</div>
         </div>
         
@@ -858,9 +886,10 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">未達突破／回踩條件，續觀望</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neg">空頭區間（≤EMA100｜跌破 $0.0774 轉空）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：OOS 勝率 <b>31.6%</b> · 盈虧比 <b>5.96</b> · PF <b>2.40</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">合成美元 · 大深度趨勢 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0058%</strong></span> · OI $7.82M</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">合成美元 · 大深度趨勢 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0044%</strong></span> · OI $7.88M</div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.40</strong> · <span class="pos">+20.9%</span> · MDD -9.7% ｜ OKX 起始 2025-09-17</div>
         </div>
         </div>

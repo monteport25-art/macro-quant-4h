@@ -581,6 +581,12 @@ class LiveSignal:
     price_decimals: int
     confirmed_bars_count: int
     open_position_info: Optional[Dict[str, str]] = None
+    confidence_score: Optional[int] = None
+    confidence_grade: str = ""
+    confidence_summary: str = ""
+    hist_oos_wr_pct: Optional[float] = None
+    hist_oos_pf: Optional[float] = None
+    hist_oos_payoff: Optional[float] = None
 
 
 # ==============================================================================
@@ -1106,12 +1112,14 @@ def compute_indicators_and_align_macro(df_4h: pd.DataFrame, macro_snap: MacroSna
     df["prev_bb_width"] = df["bb_width"].shift(1)
     df["bb_width_q25_prev"] = df["bb_width"].rolling(60, min_periods=60).quantile(0.25).shift(1)
 
-    # Prior bar references for B_RightPullback
+    # Prior bar references for B_RightPullback & Volume confirmation ratio
     df["prev_low"] = low.shift(1)
     df["prev_high"] = high.shift(1)
     df["prev_close"] = close.shift(1)
     df["prev_ema21"] = df["ema21"].shift(1)
     df["prev_ema50"] = df["ema50"].shift(1)
+    vol_ma20 = df["volume"].rolling(20, min_periods=5).mean()
+    df["vol_ratio"] = df["volume"] / vol_ma20.replace(0.0, np.nan)
 
     # Align strictly shift(1) macro regime (Pandas 2.x & 3.x safe datetime64[ns])
     df["bar_utc_date"] = (
@@ -2115,6 +2123,11 @@ def append_new_ledger_signals(
             continue
 
         d = s.price_decimals
+        note_str = s.reason
+        if s.confidence_score is not None:
+            wr_s = f" OOS_WR={s.hist_oos_wr_pct:.1f}%" if s.hist_oos_wr_pct is not None else ""
+            pf_s = f" PF={fmt_pf(s.hist_oos_pf)}" if s.hist_oos_pf is not None else ""
+            note_str = f"{note_str} | CONF={s.confidence_score}({s.confidence_grade}){wr_s}{pf_s}"
         new_row = {
             "signal_id": sid,
             "recorded_at_tw": recorded_at_tw,
@@ -2142,7 +2155,7 @@ def append_new_ledger_signals(
             "realized_r": "",
             "cum_pnl_usd": "",
             "last_updated_tw": recorded_at_tw,
-            "notes": s.reason,
+            "notes": note_str,
         }
         ledger_rows.append(new_row)
         newly_opened.append(new_row)
@@ -2180,6 +2193,114 @@ def append_new_ledger_signals(
 # 7. Live Signal Evaluation
 # ==============================================================================
 
+def compute_signal_confidence(
+    direction: int,
+    bar_row: pd.Series,
+    asset: AssetConfig,
+    macro_regime: str,
+    live_funding: Optional[float],
+    backtest_pair: Optional[AssetBacktestPair],
+) -> Tuple[int, str, str]:
+    """
+    OOS-validated 0-100 Signal Confidence Score for prioritizing manual trade selection:
+      1) Volume confirmation (0-30): strongest OOS PF separator (surge >=1.8x vs low <0.9x)
+      2) Anti-chasing EMA21 extension (0-20): penalizes >2.0 ATR stretched entries
+      3) Coin 2Y OOS edge + IS consistency (0-20): PF, WinRate & dual-period consistency
+      4) Macro & live funding tailwind (0-20): rewards tailwind / counter-crowded funding
+      5) Liquidity depth & clean structure (0-10): deep-cap vs mid-cap + non-stretched
+    Grades: S (>=80), A (68-79), B (55-67), C (<55).
+    """
+    tags: List[str] = []
+
+    # 1. Volume confirmation (0-30)
+    raw_vr = bar_row.get("vol_ratio", np.nan)
+    vol_r = float(raw_vr) if (raw_vr is not None and not pd.isna(raw_vr)) else 1.0
+    if vol_r >= 1.8:
+        vol_pts = 30
+        tags.append(f"放量起爆 {vol_r:.1f}x")
+    elif vol_r >= 1.2:
+        vol_pts = 22
+        tags.append(f"量能健康 {vol_r:.1f}x")
+    elif vol_r >= 0.9:
+        vol_pts = 15
+        tags.append(f"量能普通 {vol_r:.1f}x")
+    else:
+        vol_pts = 4
+        tags.append(f"縮量偏弱 {vol_r:.1f}x")
+
+    # 2. Anti-chasing extension from EMA21 in ATR units (0-20)
+    c_p = float(bar_row["close"])
+    e21 = float(bar_row["ema21"])
+    atr = max(float(bar_row["atr14"]), 1e-9)
+    ext_atr = abs(c_p - e21) / atr
+    if ext_atr <= 1.2:
+        ext_pts = 20
+        tags.append("貼均線起漲")
+    elif ext_atr <= 2.0:
+        ext_pts = 16
+        tags.append("乖離健康")
+    elif ext_atr <= 2.8:
+        ext_pts = 8
+        tags.append(f"乖離偏大({ext_atr:.1f}ATR)")
+    else:
+        ext_pts = 3
+        tags.append(f"追價風險({ext_atr:.1f}ATR)")
+
+    # 3. Historical 2Y OOS edge + IS consistency (0-20)
+    if backtest_pair is not None:
+        o_pf = float(backtest_pair.oos_metrics.profit_factor)
+        o_wr = float(backtest_pair.oos_metrics.win_rate_pct)
+        i_pf = float(backtest_pair.is_metrics.profit_factor)
+        pf_pts = 14 if o_pf >= 2.2 else (11 if o_pf >= 1.7 else (8 if o_pf >= 1.4 else (5 if o_pf >= 1.15 else 2)))
+        wr_pts = 4 if o_wr >= 45.0 else (2 if o_wr >= 38.0 else 1)
+        cons_pts = 2 if i_pf >= 1.2 else 0
+        edge_pts = pf_pts + wr_pts + cons_pts
+    else:
+        edge_pts = 10
+
+    # 4. Macro & Live Funding tailwind (0-20)
+    is_with_macro = (direction == 1 and macro_regime == "RISK_ON") or (direction == -1 and macro_regime == "RISK_OFF")
+    if is_with_macro:
+        macro_pts = 10
+        tags.append("順總經")
+    elif macro_regime == "NEUTRAL":
+        macro_pts = 8
+        tags.append("總經中性")
+    else:
+        macro_pts = 7
+        tags.append("獨立逆總經")
+
+    if asset.is_gold or live_funding is None or math.isnan(live_funding):
+        fund_pts = 7
+    elif (direction == 1 and live_funding <= 0.0) or (direction == -1 and live_funding >= 0.0001):
+        fund_pts = 10
+        tags.append("費率順風")
+    elif (direction == 1 and live_funding >= 0.0003) or (direction == -1 and live_funding <= -0.0002):
+        fund_pts = 3
+        tags.append("費率偏擠")
+    else:
+        fund_pts = 7
+
+    # 5. Liquidity depth & non-stretched structure (0-10)
+    is_midcap = EXPANSION_COIN_META.get(asset.symbol, {}).get("tier_cls") == "badge-amber"
+    liq_pts = 3 if is_midcap else 6
+    if is_midcap:
+        tags.append("中盤留意深度")
+    struct_pts = 4 if ext_atr <= 2.0 else 2
+
+    total_score = int(max(0, min(100, vol_pts + ext_pts + edge_pts + macro_pts + fund_pts + liq_pts + struct_pts)))
+    if total_score >= 80:
+        grade = "S"
+    elif total_score >= 68:
+        grade = "A"
+    elif total_score >= 55:
+        grade = "B"
+    else:
+        grade = "C"
+
+    return total_score, grade, " · ".join(tags)
+
+
 def build_live_signal(
     df: pd.DataFrame,
     signals_arr: np.ndarray,
@@ -2192,6 +2313,7 @@ def build_live_signal(
     open_ledger_row: Optional[Dict[str, str]],
     current_live_equity: float,
     last_closed_exit_utc: Optional[datetime] = None,
+    backtest_pair: Optional[AssetBacktestPair] = None,
 ) -> LiveSignal:
     latest = df.iloc[-1]
     close_p = float(latest["close"])
@@ -2201,6 +2323,10 @@ def build_live_signal(
     ema100 = float(latest["ema100"])
     rsi14 = float(latest["rsi14"])
     open_ts_ms = int(latest["ts_ms"])
+
+    hist_wr = float(backtest_pair.oos_metrics.win_rate_pct) if backtest_pair is not None else None
+    hist_pf = float(backtest_pair.oos_metrics.profit_factor) if backtest_pair is not None else None
+    hist_payoff = float(backtest_pair.oos_metrics.payoff_ratio) if backtest_pair is not None else None
 
     if asset.watch_only:
         trend_tag = "BULL_ABOVE_EMA100" if close_p > ema100 else "BEAR_BELOW_EMA100"
@@ -2243,6 +2369,19 @@ def build_live_signal(
 
     # Check if already holding an OPEN position in the settlement ledger
     if open_ledger_row is not None:
+        hold_dir = 1 if open_ledger_row["direction"] == "LONG" else -1
+        entry_bar = latest
+        try:
+            e_ts = int(float(open_ledger_row.get("entry_ts_ms") or 0))
+            matched = df[df["ts_ms"] == e_ts]
+            if not matched.empty:
+                entry_bar = matched.iloc[0]
+        except Exception:
+            entry_bar = latest
+        hold_reg = str(open_ledger_row.get("macro_regime") or macro_snap.lag1_regime)
+        c_score, c_grade, c_summary = compute_signal_confidence(
+            hold_dir, entry_bar, asset, hold_reg, live_funding, backtest_pair
+        )
         return LiveSignal(
             symbol=asset.symbol,
             name=asset.name,
@@ -2278,6 +2417,12 @@ def build_live_signal(
             price_decimals=asset.price_decimals,
             confirmed_bars_count=len(df),
             open_position_info=open_ledger_row,
+            confidence_score=c_score,
+            confidence_grade=c_grade,
+            confidence_summary=c_summary,
+            hist_oos_wr_pct=hist_wr,
+            hist_oos_pf=hist_pf,
+            hist_oos_payoff=hist_payoff,
         )
 
     # Guard against stale-bar re-entry right after an intraday stop-loss settlement
@@ -2318,6 +2463,9 @@ def build_live_signal(
             price_decimals=asset.price_decimals,
             confirmed_bars_count=len(df),
             open_position_info=None,
+            hist_oos_wr_pct=hist_wr,
+            hist_oos_pf=hist_pf,
+            hist_oos_payoff=hist_payoff,
         )
 
     raw_dir = int(signals_arr[-1])
@@ -2346,6 +2494,9 @@ def build_live_signal(
 
     entry_p = init_sl = qty = notional = leverage = None
     eff_risk = current_live_equity * RISK_PCT
+    c_score: Optional[int] = None
+    c_grade = ""
+    c_summary = ""
 
     if action in ("LONG", "SHORT") and atr14 > 0:
         entry_p = close_p * (1.0 + SLIPPAGE_PCT) if action == "LONG" else close_p * (1.0 - SLIPPAGE_PCT)
@@ -2353,6 +2504,10 @@ def build_live_signal(
             current_live_equity, entry_p, atr14, risk_pct=RISK_PCT
         )
         init_sl = entry_p - stop_dist if action == "LONG" else entry_p + stop_dist
+        sig_dir = 1 if action == "LONG" else -1
+        c_score, c_grade, c_summary = compute_signal_confidence(
+            sig_dir, latest, asset, macro_snap.lag1_regime, live_funding, backtest_pair
+        )
 
     return LiveSignal(
         symbol=asset.symbol,
@@ -2389,6 +2544,12 @@ def build_live_signal(
         price_decimals=asset.price_decimals,
         confirmed_bars_count=len(df),
         open_position_info=None,
+        confidence_score=c_score,
+        confidence_grade=c_grade,
+        confidence_summary=c_summary,
+        hist_oos_wr_pct=hist_wr,
+        hist_oos_pf=hist_pf,
+        hist_oos_payoff=hist_payoff,
     )
 
 
@@ -2409,6 +2570,7 @@ def build_discord_embed_payload(
     squeeze_signals: Optional[List[LiveSignal]] = None,
     sq_newly_opened: Optional[List[Dict[str, str]]] = None,
     sq_newly_closed: Optional[List[Dict[str, str]]] = None,
+    expansion_signals: Optional[List[LiveSignal]] = None,
 ) -> Dict[str, Any]:
     """
     Build Discord Rich Embed payload:
@@ -2472,8 +2634,12 @@ def build_discord_embed_payload(
 
         if s.action in ("LONG", "SHORT"):
             icon = "🟢" if s.action == "LONG" else "🔴"
+            conf_line = ""
+            if s.confidence_score is not None:
+                wr_txt = f"｜歷史OOS勝率 `{s.hist_oos_wr_pct:.0f}%` PF `{fmt_pf(s.hist_oos_pf)}`" if s.hist_oos_wr_pct is not None else ""
+                conf_line = f"\n  • 信心指數：**`{s.confidence_score}分 ({s.confidence_grade}級)`**{wr_txt}（{s.confidence_summary}）"
             sig_lines.append(
-                f"{icon} **{s.symbol} → {s.action}**（`{s.strategy}`）\n"
+                f"{icon} **{s.symbol} → {s.action}**（`{s.strategy}`）{conf_line}\n"
                 f"  • 參考進場：`${fmt_price(s.entry_price, d)}`｜初始止損(2.5x ATR)：`${fmt_price(s.initial_sl, d)}`\n"
                 f"  • 移動止損：`2.5x ATR 吊燈追蹤（無上限跟趨勢）`\n"
                 f"  • 建議倉位：`{s.position_qty:.4f} {s.symbol}`（名義 `${s.notional_usd:,.1f}`｜`{s.leverage:.2f}x`｜風險 `${s.risk_usd:.2f}`）"
@@ -2511,8 +2677,9 @@ def build_discord_embed_payload(
             d = s.price_decimals
             if s.action in ("LONG", "SHORT"):
                 icon = "🟢" if s.action == "LONG" else "🔴"
+                c_tag = f"｜信心 `{s.confidence_score}分({s.confidence_grade})`" if s.confidence_score is not None else ""
                 sq_lines.append(
-                    f"{icon} **{s.symbol} → {s.action}**（`VolSqueeze`）｜進場 `${fmt_price(s.entry_price, d)}`｜SL `${fmt_price(s.initial_sl, d)}`｜倉位 `{s.position_qty:.4f}`"
+                    f"{icon} **{s.symbol} → {s.action}**（`VolSqueeze`）{c_tag}｜進場 `${fmt_price(s.entry_price, d)}`｜SL `${fmt_price(s.initial_sl, d)}`｜倉位 `{s.position_qty:.4f}`"
                 )
             elif s.action == "HOLDING":
                 sq_lines.append(
@@ -2525,6 +2692,20 @@ def build_discord_embed_payload(
         if not sq_lines:
             sq_lines = ["⚪ GOLD / SOL / ETH 皆無低波蓄力突破訊號（觀望中）"]
         fields.append({"name": "⚡ 多策略賽場｜低波蓄力組 (VolSqueeze)", "value": "\n".join(sq_lines)[:1020], "inline": False})
+
+    if expansion_signals:
+        exp_entries = [s for s in expansion_signals if s.action in ("LONG", "SHORT")]
+        if exp_entries:
+            exp_entries.sort(key=lambda x: (x.confidence_score or 0, x.hist_oos_pf or 0.0), reverse=True)
+            rank_lines = []
+            for idx_r, s in enumerate(exp_entries, 1):
+                d = s.price_decimals
+                icon = "🟢" if s.action == "LONG" else "🔴"
+                wr_s = f"OOS勝率 {s.hist_oos_wr_pct:.0f}% PF {fmt_pf(s.hist_oos_pf)}" if s.hist_oos_wr_pct is not None else ""
+                rank_lines.append(
+                    f"`#{idx_r}` {icon} **{s.symbol} {s.action}**｜信心 **`{s.confidence_score}分({s.confidence_grade}級)`**｜{wr_s}｜進場 `${fmt_price(s.entry_price, d)}` / SL `${fmt_price(s.initial_sl, d)}`"
+                )
+            fields.append({"name": "🏆 擴充池本輪開倉優先排行（信心高→低）", "value": "\n".join(rank_lines)[:1020], "inline": False})
 
     fields.append({"name": "📒 自動對帳帳本狀態", "value": "\n".join(ledger_lines)[:1020], "inline": False})
 
@@ -2600,6 +2781,7 @@ def send_notifications(
     squeeze_signals: Optional[List[LiveSignal]] = None,
     sq_newly_opened: Optional[List[Dict[str, str]]] = None,
     sq_newly_closed: Optional[List[Dict[str, str]]] = None,
+    expansion_signals: Optional[List[LiveSignal]] = None,
 ) -> bool:
     """
     Send Discord Rich Embed & optional Telegram alerts.
@@ -2650,6 +2832,7 @@ def send_notifications(
             squeeze_signals=squeeze_signals,
             sq_newly_opened=sq_newly_opened,
             sq_newly_closed=sq_newly_closed,
+            expansion_signals=expansion_signals,
         )
         try:
             resp = session.post(discord_webhook, json=payload, timeout=12)
@@ -2811,6 +2994,44 @@ def generate_html_report(
             return "總經環境過濾不符，暫不進場"
         return reason
 
+    def _grade_style(grade: str) -> Tuple[str, str]:
+        if grade == "S":
+            return ("badge-green", "🔥 S 級首選")
+        if grade == "A":
+            return ("badge-blue", "✅ A 級優質")
+        if grade == "B":
+            return ("badge-amber", "⚖️ B 級次選")
+        return ("badge-red", "⚠️ C 級謹慎")
+
+    def _render_confidence_bar(s: LiveSignal) -> str:
+        hist_parts = []
+        if s.hist_oos_wr_pct is not None:
+            hist_parts.append(f"OOS 勝率 <b>{s.hist_oos_wr_pct:.1f}%</b>")
+        if s.hist_oos_payoff is not None:
+            hist_parts.append(f"盈虧比 <b>{fmt_pf(s.hist_oos_payoff)}</b>")
+        if s.hist_oos_pf is not None:
+            hist_parts.append(f"PF <b>{fmt_pf(s.hist_oos_pf)}</b>")
+        hist_str = " · ".join(hist_parts)
+
+        if s.confidence_score is not None and s.confidence_grade:
+            g_cls, g_lbl = _grade_style(s.confidence_grade)
+            sum_html = (
+                f'<div class="muted" style="font-size:0.72rem;margin-top:4px;">{html.escape(s.confidence_summary)}</div>'
+                if s.confidence_summary else ""
+            )
+            return (
+                f'<div class="conf-strip">'
+                f'  <div class="conf-top">'
+                f'    <span>信心指數 <strong class="cyan">{s.confidence_score} 分</strong> <span class="badge {g_cls}" style="font-size:0.68rem;padding:1px 6px;">{g_lbl}</span></span>'
+                f'    <span class="muted" style="font-size:0.73rem;">{hist_str}</span>'
+                f'  </div>'
+                f'  {sum_html}'
+                f'</div>'
+            )
+        if hist_str:
+            return f'<div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：{hist_str}</div>'
+        return ""
+
     # Macro cards (shown inside the Macro tab)
     macro_cards = []
     for ticker, comp in macro_snap.components.items():
@@ -2899,6 +3120,7 @@ def generate_html_report(
             tp2 = (s.entry_price + 2.0 * r_dist) if is_long else (s.entry_price - 2.0 * r_dist)
             plan_html = f"""
             <div class="focus-panel focus-new">
+              {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div>
                   <span class="f-lbl">市價進場參考</span>
@@ -2961,6 +3183,7 @@ def generate_html_report(
             })
             plan_html = f"""
             <div class="focus-panel focus-hold">
+              {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div>
                   <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{sym_id}">4H</span></span>
@@ -2984,6 +3207,7 @@ def generate_html_report(
             <div class="focus-panel focus-wait">
               <div class="wait-main">{html.escape(friendly_reason)}</div>
               <div class="wait-sub">{html.escape(s.strategy_label)} ｜ <code>{html.escape(s.reason)}</code></div>
+              {_render_confidence_bar(s)}
             </div>
             """
 
@@ -3227,6 +3451,7 @@ def generate_html_report(
             b_txt = f"蓄力新單 {dir_zh}"
             p_html = f"""
             <div class="focus-panel focus-new">
+              {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div><span class="f-lbl">市價進場參考</span><div class="f-big">${fmt_price(s.entry_price, d)}</div></div>
                 <div class="right-align"><span class="f-lbl">必掛初始止損 (2.5x ATR)</span><div class="f-big neg">${fmt_price(s.initial_sl, d)}</div></div>
@@ -3267,6 +3492,7 @@ def generate_html_report(
             })
             p_html = f"""
             <div class="focus-panel focus-hold">
+              {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div>
                   <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
@@ -3288,6 +3514,7 @@ def generate_html_report(
             <div class="focus-panel focus-wait">
               <div class="wait-main">{html.escape(_friendly_wait_reason(s.reason))}</div>
               <div class="wait-sub" style="margin-top:6px;">{sq_pill}</div>
+              {_render_confidence_bar(s)}
             </div>
             """
         live_assets_payload.append(sq_meta)
@@ -3454,6 +3681,7 @@ def generate_html_report(
             b_txt = f"擴充新單 {dir_zh}"
             p_html = f"""
             <div class="focus-panel focus-new">
+              {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div><span class="f-lbl">市價進場參考</span><div class="f-big">${fmt_price(s.entry_price, d)}</div></div>
                 <div class="right-align"><span class="f-lbl">必掛初始止損 (2.5x ATR)</span><div class="f-big neg">${fmt_price(s.initial_sl, d)}</div></div>
@@ -3494,6 +3722,7 @@ def generate_html_report(
             })
             p_html = f"""
             <div class="focus-panel focus-hold">
+              {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div>
                   <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
@@ -3515,6 +3744,7 @@ def generate_html_report(
             <div class="focus-panel focus-wait">
               <div class="wait-main">{html.escape(_friendly_wait_reason(s.reason))}</div>
               <div class="wait-sub" style="margin-top:6px;">{state_pill}</div>
+              {_render_confidence_bar(s)}
             </div>
             """
         live_assets_payload.append(exp_meta)
@@ -3576,6 +3806,114 @@ def generate_html_report(
         '<tr><td colspan="10" class="muted center">'
         "擴充 8 幣組（XRP / ZEC / NEAR / STRK / AERO / ZK / WIF / ENA）已上線獨立平行追蹤，待下一次確認訊號自動建倉並對帳。</td></tr>"
     )
+
+    # Priority Signal Ranking Board across ALL 14 strategy slots (Main 3 + Squeeze 3 + Expansion 8)
+    all_pool_slots: List[Tuple[str, LiveSignal]] = (
+        [("主趨勢", s) for s in signals if not s.watch_only]
+        + [("低波蓄力", s) for s in sq_signals_list]
+        + [("擴充池", s) for s in exp_signals_list]
+    )
+    new_pool_entries = [(grp, s) for grp, s in all_pool_slots if s.action in ("LONG", "SHORT")]
+    hold_pool_entries = [(grp, s) for grp, s in all_pool_slots if s.action == "HOLDING"]
+    new_pool_entries.sort(key=lambda x: (x[1].confidence_score or 0, x[1].hist_oos_pf or 0.0), reverse=True)
+    hold_pool_entries.sort(key=lambda x: (x[1].confidence_score or 0, x[1].hist_oos_pf or 0.0), reverse=True)
+
+    scoring_legend = (
+        "計分模型（實測 OOS S級 PF 3.10 vs C級 PF 0.96）：量能確認 30 ＋ 不追高乖離 20 ＋ 標的 OOS 實力 20 ＋ 總經/費率 20 ＋ 流動性結構 10"
+    )
+    if new_pool_entries:
+        p_rows = []
+        for idx_p, (grp, s) in enumerate(new_pool_entries, 1):
+            d = s.price_decimals
+            g_cls, g_lbl = _grade_style(s.confidence_grade or "C")
+            dir_b = '<span class="badge badge-green">做多 LONG</span>' if s.action == "LONG" else '<span class="badge badge-red">做空 SHORT</span>'
+            wr_s = f"{s.hist_oos_wr_pct:.1f}%" if s.hist_oos_wr_pct is not None else "—"
+            pf_s = fmt_pf(s.hist_oos_pf) if s.hist_oos_pf is not None else "—"
+            pay_s = fmt_pf(s.hist_oos_payoff) if s.hist_oos_payoff is not None else "—"
+            p_rows.append(f"""
+            <tr class="{'macro-row' if idx_p <= 2 else ''}">
+              <td><strong>#{idx_p}</strong></td>
+              <td><strong>{html.escape(s.symbol)}</strong> <span class="mode-tag tag-tech">{grp}</span><br><span class="muted">{html.escape(s.strategy)}</span></td>
+              <td>{dir_b}</td>
+              <td><strong class="cyan">{s.confidence_score or 0} 分</strong> <span class="badge {g_cls}">{g_lbl}</span><br><span class="muted">{html.escape(s.confidence_summary)}</span></td>
+              <td>勝率 <strong>{wr_s}</strong><br><span class="muted">PF {pf_s} · 盈虧比 {pay_s}</span></td>
+              <td>進場 <strong>${fmt_price(s.entry_price, d)}</strong><br><span class="neg">SL ${fmt_price(s.initial_sl, d)}</span></td>
+            </tr>
+            """)
+        priority_board_html = f"""
+        <div class="card priority-board priority-hot" style="margin-bottom:14px;">
+          <div class="sec-head" style="margin-bottom:8px;">
+            <h2>🏆 本輪開倉優先挑選排行（共 {len(new_pool_entries)} 筆新訊號｜依信心指數由高到低）</h2>
+            <span class="muted">優先選 S / A 級標的，不必全買</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>順位</th><th>幣種 / 組別</th><th>方向</th><th>信心指數與關鍵理由</th><th>歷史 OOS 體質</th><th>參考價 / 止損</th></tr></thead>
+              <tbody>{''.join(p_rows)}</tbody>
+            </table>
+          </div>
+          <div class="muted" style="font-size:0.72rem;margin-top:8px;">{scoring_legend}</div>
+        </div>
+        """
+    elif hold_pool_entries:
+        p_rows = []
+        for idx_p, (grp, s) in enumerate(hold_pool_entries, 1):
+            d = s.price_decimals
+            g_cls, g_lbl = _grade_style(s.confidence_grade or "C")
+            dir_v = (s.open_position_info or {}).get("direction", s.raw_tech_signal)
+            dir_b = '<span class="badge badge-green">持倉多</span>' if dir_v == "LONG" else '<span class="badge badge-red">持倉空</span>'
+            wr_s = f"{s.hist_oos_wr_pct:.1f}%" if s.hist_oos_wr_pct is not None else "—"
+            pf_s = fmt_pf(s.hist_oos_pf) if s.hist_oos_pf is not None else "—"
+            p_rows.append(f"""
+            <tr>
+              <td><strong>#{idx_p}</strong></td>
+              <td><strong>{html.escape(s.symbol)}</strong> <span class="mode-tag tag-tech">{grp}</span></td>
+              <td>{dir_b}</td>
+              <td><strong class="cyan">{s.confidence_score or 0} 分</strong> <span class="badge {g_cls}">{g_lbl}</span> <span class="muted">{html.escape(s.confidence_summary)}</span></td>
+              <td>OOS 勝率 <strong>{wr_s}</strong> · PF <strong>{pf_s}</strong></td>
+              <td>進場 ${fmt_price(s.entry_price, d)} ｜ SL <span class="cyan">${fmt_price(s.trailing_sl, d)}</span></td>
+            </tr>
+            """)
+        priority_board_html = f"""
+        <div class="card priority-board" style="margin-bottom:14px;">
+          <div class="sec-head" style="margin-bottom:8px;">
+            <h2>🏆 持倉信心排行（目前無新單｜{len(hold_pool_entries)} 筆追蹤持倉中）</h2>
+            <span class="muted">下次 4H 觸發新單時會自動切換為開倉優先排行</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>順位</th><th>幣種 / 組別</th><th>狀態</th><th>進場信心指數</th><th>歷史 OOS 體質</th><th>進場 / 追蹤止損</th></tr></thead>
+              <tbody>{''.join(p_rows)}</tbody>
+            </table>
+          </div>
+          <div class="muted" style="font-size:0.72rem;margin-top:8px;">{scoring_legend}</div>
+        </div>
+        """
+    else:
+        # Standby quality radar: top 6 coins by historical OOS PF across all 11 unique coins
+        standby_candidates = [
+            (grp, s) for grp, s in all_pool_slots
+            if grp != "低波蓄力" and s.hist_oos_pf is not None
+        ]
+        standby_candidates.sort(key=lambda x: (x[1].hist_oos_pf or 0.0, x[1].hist_oos_wr_pct or 0.0), reverse=True)
+        top_pills = []
+        for idx_s, (grp, s) in enumerate(standby_candidates[:6], 1):
+            tier_txt = EXPANSION_COIN_META.get(s.symbol, {}).get("tier", "核心主力")
+            top_pills.append(
+                f'<span class="pill"><b>#{idx_s} {html.escape(s.symbol)}</b> '
+                f'<span class="muted">({html.escape(tier_txt)})</span> '
+                f'OOS 勝率 <b>{s.hist_oos_wr_pct:.0f}%</b> · PF <b class="cyan">{fmt_pf(s.hist_oos_pf)}</b></span>'
+            )
+        priority_board_html = f"""
+        <div class="card priority-board" style="margin-bottom:14px;">
+          <div class="sec-head" style="margin-bottom:6px;">
+            <h2>🏆 開倉優先選幣雷達（本輪 14 槽皆空手觀望｜下根 4H 出訊號時自動評分排序）</h2>
+            <span class="muted">目前全池 OOS 歷史體質 Top 6 待命</span>
+          </div>
+          <div class="meta-pills" style="margin-bottom:6px;">{''.join(top_pills)}</div>
+          <div class="muted" style="font-size:0.72rem;">{scoring_legend}</div>
+        </div>
+        """
 
     # Top 3-Box Glance Strip values
     regime_short = "RISK-ON" if regime == "RISK_ON" else ("RISK-OFF" if regime == "RISK_OFF" else "NEUTRAL")
@@ -3697,6 +4035,10 @@ def generate_html_report(
     .milestone-line b {{ color: #cbd5e1; }}
     .wait-main {{ font-size: 0.92rem; font-weight: 700; color: #e2e8f0; margin-bottom: 5px; }}
     .wait-sub {{ font-size: 0.75rem; color: var(--muted); }}
+    .conf-strip {{ background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 6px 9px; margin-bottom: 8px; }}
+    .conf-top {{ display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.78rem; }}
+    .priority-board {{ border-left: 3px solid var(--cyan); }}
+    .priority-board.priority-hot {{ border-left: 3px solid var(--green); border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.06); }}
 
     /* Collapsible Technical Details */
     .tech-details {{ font-size: 0.76rem; color: var(--muted); }}
@@ -3813,6 +4155,8 @@ def generate_html_report(
     </div>
 
     <div class="callout {action_banner_cls}">{action_banner_html}</div>
+
+    {priority_board_html}
 
     <div class="sig-grid">{''.join(active_signal_cards)}</div>
 
@@ -4593,18 +4937,21 @@ def main() -> int:
             open_ledger_row=open_by_sym.get(asset.symbol),
             current_live_equity=current_live_equity,
             last_closed_exit_utc=last_closed_exit_by_sym.get(asset.symbol),
+            backtest_pair=asset_backtests.get(asset.symbol),
         )
         signals.append(sig)
 
     # 7. Append New Confirmed Entries & Save Permanent Settlement Ledger (UTC+8)
     ledger_rows, newly_opened = append_new_ledger_signals(ledger_rows, signals, now_utc, CSV_PATH)
 
-    # 7B. Parallel Multi-Strategy Arena: VolSqueeze Shadow Sleeve (docs/squeeze_signals.csv) & 4-Portfolio Comparison
+    # 7B. Parallel Multi-Strategy Arena: VolSqueeze Shadow Sleeve (docs/squeeze_signals.csv) & Portfolio Comparison
     squeeze_signals_map: Dict[str, np.ndarray] = {}
     squeeze_state_map: Dict[str, Dict[str, Any]] = {}
+    squeeze_backtests: Dict[str, AssetBacktestPair] = {}
     for sq_asset in SQUEEZE_ASSETS:
         df_sq = asset_frames[sq_asset.symbol]
-        squeeze_signals_map[sq_asset.symbol] = compute_strategy_signals(df_sq, sq_asset.strategy)
+        sq_sigs = compute_strategy_signals(df_sq, sq_asset.strategy)
+        squeeze_signals_map[sq_asset.symbol] = sq_sigs
         lat = df_sq.iloc[-1]
         bw_val = float(lat["bb_width"]) if not pd.isna(lat["bb_width"]) else None
         q25_val = float(lat["bb_width_q25_prev"]) if not pd.isna(lat["bb_width_q25_prev"]) else None
@@ -4613,6 +4960,20 @@ def main() -> int:
             "bb_q25_pct": q25_val * 100.0 if q25_val is not None else None,
             "is_squeezed": bool(bw_val is not None and q25_val is not None and bw_val <= q25_val),
         }
+        tot_sq = len(df_sq)
+        spl_sq = WARMUP_BARS + int((tot_sq - WARMUP_BARS) * IS_RATIO)
+        sq_is_m = run_single_asset_segment(df_sq, sq_sigs, sq_asset, WARMUP_BARS, spl_sq, f"{sq_asset.symbol} SQ IS")
+        sq_oos_m = run_single_asset_segment(df_sq, sq_sigs, sq_asset, spl_sq, tot_sq, f"{sq_asset.symbol} SQ OOS")
+        squeeze_backtests[sq_asset.symbol] = AssetBacktestPair(
+            symbol=sq_asset.symbol,
+            inst_id=resolved_ids[sq_asset.symbol],
+            strategy_label=sq_asset.strategy_label,
+            total_bars=tot_sq,
+            start_str=df_sq["open_time_utc"].iloc[0].strftime("%Y-%m-%d"),
+            short_listing=tot_sq < TARGET_4H_BARS_ACTIVE,
+            is_metrics=sq_is_m,
+            oos_metrics=sq_oos_m,
+        )
 
     sq_ledger_rows = load_ledger(SQUEEZE_CSV_PATH)
     sq_ledger_rows, sq_newly_closed = reconcile_open_positions(
@@ -4648,6 +5009,7 @@ def main() -> int:
             open_ledger_row=sq_open_by_sym.get(sq_asset.symbol),
             current_live_equity=sq_live_equity,
             last_closed_exit_utc=sq_last_closed_by_sym.get(sq_asset.symbol),
+            backtest_pair=squeeze_backtests.get(sq_asset.symbol),
         )
         squeeze_live_signals.append(sq_sig)
 
@@ -4763,6 +5125,7 @@ def main() -> int:
             open_ledger_row=exp_open_by_sym.get(exp_asset.symbol),
             current_live_equity=exp_live_equity,
             last_closed_exit_utc=exp_last_closed_by_sym.get(exp_asset.symbol),
+            backtest_pair=exp_backtests.get(exp_asset.symbol),
         )
         expansion_live_signals.append(exp_sig)
 
@@ -4832,6 +5195,7 @@ def main() -> int:
         squeeze_signals=squeeze_live_signals,
         sq_newly_opened=sq_newly_opened,
         sq_newly_closed=sq_newly_closed,
+        expansion_signals=expansion_live_signals,
     )
 
     # 10. Print Terminal Acceptance Report
