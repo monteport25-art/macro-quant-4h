@@ -254,9 +254,9 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="XRP-USDT-SWAP",
         candidate_inst_ids=("XRP-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜獨立訊號",
+        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜費率濾網",
         use_macro_filter=False,
-        use_funding_filter=False,
+        use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
@@ -267,9 +267,9 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="ZEC-USDT-SWAP",
         candidate_inst_ids=("ZEC-USDT-SWAP",),
         strategy="B_RightPullback",
-        strategy_label="右側 EMA21 回踩確認｜2.5x ATR 追蹤｜低相關獨立行情",
+        strategy_label="右側 EMA21 回踩確認｜2.5x ATR 追蹤｜獨立行情+費率濾網",
         use_macro_filter=False,
-        use_funding_filter=False,
+        use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
@@ -280,9 +280,9 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="NEAR-USDT-SWAP",
         candidate_inst_ids=("NEAR-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜獨立訊號",
+        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜費率濾網",
         use_macro_filter=False,
-        use_funding_filter=False,
+        use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=3,
@@ -293,9 +293,9 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="STRK-USDT-SWAP",
         candidate_inst_ids=("STRK-USDT-SWAP",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
         use_macro_filter=True,
-        use_funding_filter=False,
+        use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=5,
@@ -306,9 +306,9 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="AERO-USDT-SWAP",
         candidate_inst_ids=("AERO-USDT-SWAP",),
         strategy="B_RightPullback",
-        strategy_label="右側 EMA21 回踩確認｜2.5x ATR 追蹤｜總經濾網",
+        strategy_label="右側 EMA21 回踩確認｜2.5x ATR 追蹤｜總經+費率濾網",
         use_macro_filter=True,
-        use_funding_filter=False,
+        use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
@@ -319,9 +319,9 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="ZK-USDT-SWAP",
         candidate_inst_ids=("ZK-USDT-SWAP",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜低相關獨立訊號",
+        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜費率濾網",
         use_macro_filter=False,
-        use_funding_filter=False,
+        use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=6,
@@ -332,9 +332,9 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="WIF-USDT-SWAP",
         candidate_inst_ids=("WIF-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
         use_macro_filter=True,
-        use_funding_filter=False,
+        use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
@@ -345,9 +345,9 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="ENA-USDT-SWAP",
         candidate_inst_ids=("ENA-USDT-SWAP",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
         use_macro_filter=True,
-        use_funding_filter=False,
+        use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
@@ -1851,6 +1851,8 @@ def compute_arena_live_stats(
     closed_pnls: List[float] = []
     closed_rs: List[float] = []
     open_labels: List[str] = []
+    open_long = 0
+    open_short = 0
 
     for sleeve_tag, rows in (("TREND", trend_rows), ("SQUEEZE", squeeze_rows), ("EXPANSION", expansion_rows or [])):
         for r in rows:
@@ -1874,7 +1876,12 @@ def compute_arena_live_stats(
                         short_tag = "擴充回踩"
                 else:
                     short_tag = "趨勢"
-                open_labels.append(f"{sym}({short_tag} {r.get('direction', '')})")
+                dir_v = r.get("direction", "")
+                if dir_v == "LONG":
+                    open_long += 1
+                elif dir_v == "SHORT":
+                    open_short += 1
+                open_labels.append(f"{sym}({short_tag} {dir_v})")
 
     n_closed = len(closed_pnls)
     wins = sum(1 for p in closed_pnls if p > 0)
@@ -1886,6 +1893,9 @@ def compute_arena_live_stats(
         "realized_pnl_usd": sum(closed_pnls),
         "realized_r": sum(closed_rs),
         "open_count": len(open_labels),
+        "open_long": open_long,
+        "open_short": open_short,
+        "max_same_dir": max(open_long, open_short),
         "open_labels": open_labels,
     }
 
@@ -3161,6 +3171,11 @@ def generate_html_report(
         open_txt = "、".join(lv["open_labels"]) if lv["open_labels"] else "空手"
         live_pnl_cls = "pos" if lv["realized_pnl_usd"] > 0 else ("neg" if lv["realized_pnl_usd"] < 0 else "muted")
         row_cls = "macro-row" if cfg["code"] in ("D", "G", "I", "J", "K") else ""
+        max_sd = int(lv.get("max_same_dir", 0))
+        dir_warn_html = (
+            f' <span class="badge badge-amber" style="font-size:0.68rem;">⚠️ 同向 {max_sd} 倉</span>'
+            if max_sd >= 5 else ""
+        )
         arena_table_rows.append(f"""
         <tr class="{row_cls}">
           <td><strong>{html.escape(cfg['name'])}</strong> <span class="mode-tag tag-macro">{html.escape(cfg['tag'])}</span><br><span class="muted">{html.escape(cfg['desc'])}</span></td>
@@ -3168,7 +3183,7 @@ def generate_html_report(
           <td>PF <strong>{fmt_pf(bt_is.profit_factor)}</strong><br><span class="{'pos' if bt_is.total_return_pct >= 0 else 'neg'}">{bt_is.total_return_pct:+.1f}%</span> <span class="muted">/ {bt_is.max_drawdown_pct:.1f}%</span></td>
           <td>PF <strong class="cyan">{fmt_pf(bt_oos.profit_factor)}</strong> <span class="muted">({bt_oos.win_rate_pct:.0f}%勝)</span><br><span class="{'pos' if bt_oos.total_return_pct >= 0 else 'neg'}"><strong>{bt_oos.total_return_pct:+.1f}%</strong></span> <span class="muted">/ MDD {bt_oos.max_drawdown_pct:.1f}%</span></td>
           <td>已結算 <strong>{lv['closed_trades']}</strong> 筆 <span class="muted">({lv['win_rate_pct']:.0f}%勝)</span><br><span class="{live_pnl_cls}"><strong>${lv['realized_pnl_usd']:+.2f}</strong> ({lv['realized_r']:+.2f}R)</span></td>
-          <td><span class="badge {'badge-blue' if lv['open_count'] else 'badge-slate'}">OPEN {lv['open_count']}</span><br><span class="muted">{html.escape(open_txt)}</span></td>
+          <td><span class="badge {'badge-blue' if lv['open_count'] else 'badge-slate'}">OPEN {lv['open_count']}</span>{dir_warn_html}<br><span class="muted">{html.escape(open_txt)}</span></td>
         </tr>
         """)
     arena_tbody = "\n".join(arena_table_rows)
@@ -3354,14 +3369,22 @@ def generate_html_report(
         exp_st = (expansion_state_map or {}).get(s.symbol, {})
         exp_bt = (expansion_backtests or {}).get(s.symbol)
         coin_meta = EXPANSION_COIN_META.get(s.symbol, {"tier": "擴充標的", "tier_cls": "badge-slate", "note": ""})
-        macro_mode_txt = "總經開" if exp_st.get("use_macro_filter") else "獨立訊號"
+        macro_mode_txt = "總經+費率開" if exp_st.get("use_macro_filter") else "獨立+費率開"
+        fr_val = s.funding_rate
+        if fr_val is not None and not math.isnan(fr_val):
+            fr_crowded = (fr_val >= FUNDING_CROWDED_LONG) or (fr_val <= FUNDING_CROWDED_SHORT)
+            fr_cls = "neg" if fr_crowded else "muted"
+            fr_txt = f'費率 <span class="{fr_cls}"><strong>{fr_val*100:+.4f}%</strong></span>'
+        else:
+            fr_txt = '費率 N/A'
+        oi_txt = f'OI {fmt_oi_usd(s.oi_usd)}'
         tier_badge_html = (
             f'<span class="badge {coin_meta["tier_cls"]}" style="font-size:0.68rem;padding:2px 6px;margin-left:4px;">'
             f'{html.escape(coin_meta["tier"])}</span>'
         )
         role_note_html = (
             f'<div class="muted" style="font-size:0.74rem;margin-top:4px;">'
-            f'{html.escape(coin_meta["note"])} ｜ {macro_mode_txt}</div>'
+            f'{html.escape(coin_meta["note"])} ｜ {macro_mode_txt} ｜ {fr_txt} · {oi_txt}</div>'
             if coin_meta.get("note") else ""
         )
 
