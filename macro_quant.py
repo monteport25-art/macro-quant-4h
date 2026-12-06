@@ -245,8 +245,8 @@ SQUEEZE_ASSETS: List[AssetConfig] = [
     ),
 ]
 
-# Shadow Expansion 3-Coin Sleeve (parallel live arena ledger: docs/expansion_signals.csv)
-# Selected via 2-year blind IS(70%)/OOS(30%) screening + portfolio synergy analysis
+# Shadow Expansion 8-Coin Sleeve (parallel live arena ledger: docs/expansion_signals.csv)
+# Selected via Round 1 & Round 2 2-year blind IS(70%)/OOS(30%) + OKX cross-validation + portfolio synergy
 EXPANSION_ASSETS: List[AssetConfig] = [
     AssetConfig(
         symbol="XRP",
@@ -287,9 +287,86 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         watch_only=False,
         price_decimals=3,
     ),
+    AssetConfig(
+        symbol="STRK",
+        name="Starknet (擴充唐奇安突破)",
+        requested_inst_id="STRK-USDT-SWAP",
+        candidate_inst_ids=("STRK-USDT-SWAP",),
+        strategy="A_Donchian",
+        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        use_macro_filter=True,
+        use_funding_filter=False,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=5,
+    ),
+    AssetConfig(
+        symbol="AERO",
+        name="Aerodrome (擴充右側回踩)",
+        requested_inst_id="AERO-USDT-SWAP",
+        candidate_inst_ids=("AERO-USDT-SWAP",),
+        strategy="B_RightPullback",
+        strategy_label="右側 EMA21 回踩確認｜2.5x ATR 追蹤｜總經濾網",
+        use_macro_filter=True,
+        use_funding_filter=False,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=4,
+    ),
+    AssetConfig(
+        symbol="ZK",
+        name="ZKsync (擴充唐奇安突破)",
+        requested_inst_id="ZK-USDT-SWAP",
+        candidate_inst_ids=("ZK-USDT-SWAP",),
+        strategy="A_Donchian",
+        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜低相關獨立訊號",
+        use_macro_filter=False,
+        use_funding_filter=False,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=6,
+    ),
+    AssetConfig(
+        symbol="WIF",
+        name="dogwifhat (擴充低波蓄力)",
+        requested_inst_id="WIF-USDT-SWAP",
+        candidate_inst_ids=("WIF-USDT-SWAP",),
+        strategy="C_VolSqueeze",
+        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        use_macro_filter=True,
+        use_funding_filter=False,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=4,
+    ),
+    AssetConfig(
+        symbol="ENA",
+        name="Ethena (擴充唐奇安突破)",
+        requested_inst_id="ENA-USDT-SWAP",
+        candidate_inst_ids=("ENA-USDT-SWAP",),
+        strategy="A_Donchian",
+        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        use_macro_filter=True,
+        use_funding_filter=False,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=4,
+    ),
 ]
 
-# Parallel Multi-Strategy Arena Portfolios (A / B / D / F / G / H live & 2-year OOS comparison)
+# Clear liquidity tier & strategy role labels shown on each Expansion card
+EXPANSION_COIN_META: Dict[str, Dict[str, str]] = {
+    "XRP":  {"tier": "大深度藍籌",     "tier_cls": "badge-blue",  "note": "支付主流 · 獨立訊號"},
+    "ZEC":  {"tier": "大深度低相關",   "tier_cls": "badge-blue",  "note": "相關性 0.46 · 獨立行情"},
+    "NEAR": {"tier": "大深度主流",     "tier_cls": "badge-blue",  "note": "AI+公鏈 · 獨立訊號"},
+    "STRK": {"tier": "⭐ 大深度獨角獸", "tier_cls": "badge-blue",  "note": "相關性 0.48 · 雙期降回撤"},
+    "AERO": {"tier": "中盤高爆發",     "tier_cls": "badge-amber", "note": "Base DEX · 大額留意深度"},
+    "ZK":   {"tier": "大深度低相關",   "tier_cls": "badge-blue",  "note": "相關性 0.56 · 低回撤"},
+    "WIF":  {"tier": "中盤迷因蓄力",   "tier_cls": "badge-amber", "note": "SOL 迷因 · 大額留意深度"},
+    "ENA":  {"tier": "大深度 DeFi",    "tier_cls": "badge-blue",  "note": "合成美元 · 大深度趨勢"},
+}
+
+# Parallel Multi-Strategy Arena Portfolios (A ~ L live & 2-year OOS comparison)
 ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     {
         "code": "A",
@@ -313,7 +390,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
         "desc": "現行 3 幣趨勢 + GOLD 低波蓄力（降單筆風險至 1.5%）",
         "risk_pct": 0.015,
         "slots": [("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"), ("SQUEEZE", "GOLD")],
-        "tag": "IS/OOS 全面最穩",
+        "tag": "3 幣雙策最穩",
     },
     {
         "code": "F",
@@ -326,7 +403,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     {
         "code": "G",
         "name": "方案 G｜6 幣穩健擴充",
-        "desc": "現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（降單筆風險至 1.5%）",
+        "desc": "現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（單筆 1.5%）",
         "risk_pct": 0.015,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
@@ -337,13 +414,62 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     {
         "code": "H",
         "name": "方案 H｜6 幣進階擴充",
-        "desc": "現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（維持單筆風險 2.0%）",
+        "desc": "現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（單筆 2.0%）",
         "risk_pct": 0.02,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
             ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
         ],
         "tag": "6 幣高報酬",
+    },
+    {
+        "code": "I",
+        "name": "方案 I｜8 幣精華控回撤",
+        "desc": "現行 6 幣 + STRK(突破) + AERO(回踩·中盤)（降單筆至 1.2%）",
+        "risk_pct": 0.012,
+        "slots": [
+            ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
+            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "STRK"), ("EXPANSION", "AERO"),
+        ],
+        "tag": "⭐ 精簡最強",
+    },
+    {
+        "code": "J",
+        "name": "方案 J｜9 幣純大深度",
+        "desc": "現行 6 幣 + STRK(突破) + ZK(突破) + ENA(突破)（全大深度幣，不含中盤）",
+        "risk_pct": 0.012,
+        "slots": [
+            ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
+            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "STRK"), ("EXPANSION", "ZK"), ("EXPANSION", "ENA"),
+        ],
+        "tag": "大資金友善",
+    },
+    {
+        "code": "K",
+        "name": "方案 K｜10 幣終極分散",
+        "desc": "現行 6 幣 + STRK + AERO(中盤) + ZK + WIF(中盤)（降單筆至 1.0%）",
+        "risk_pct": 0.010,
+        "slots": [
+            ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
+            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "STRK"), ("EXPANSION", "AERO"), ("EXPANSION", "ZK"), ("EXPANSION", "WIF"),
+        ],
+        "tag": "最高 PF / 低回撤",
+    },
+    {
+        "code": "L",
+        "name": "方案 L｜11 幣全明星池",
+        "desc": "現行 3 幣趨勢 + 全部 8 檔擴充幣（大深度 6 檔 + 中盤 2 檔，單筆 1.0%）",
+        "risk_pct": 0.010,
+        "slots": [
+            ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
+            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "STRK"), ("EXPANSION", "AERO"), ("EXPANSION", "ZK"),
+            ("EXPANSION", "WIF"), ("EXPANSION", "ENA"),
+        ],
+        "tag": "全池實盤對照",
     },
 ]
 
@@ -1739,7 +1865,13 @@ def compute_arena_live_stats(
                 if sleeve_tag == "SQUEEZE":
                     short_tag = "蓄力"
                 elif sleeve_tag == "EXPANSION":
-                    short_tag = "擴充蓄力" if r.get("strategy") == "C_VolSqueeze" else "擴充回踩"
+                    st_name = r.get("strategy", "")
+                    if st_name == "C_VolSqueeze":
+                        short_tag = "擴充蓄力"
+                    elif st_name == "A_Donchian":
+                        short_tag = "擴充突破"
+                    else:
+                        short_tag = "擴充回踩"
                 else:
                     short_tag = "趨勢"
                 open_labels.append(f"{sym}({short_tag} {r.get('direction', '')})")
@@ -3028,7 +3160,7 @@ def generate_html_report(
         lv = item["live"]
         open_txt = "、".join(lv["open_labels"]) if lv["open_labels"] else "空手"
         live_pnl_cls = "pos" if lv["realized_pnl_usd"] > 0 else ("neg" if lv["realized_pnl_usd"] < 0 else "muted")
-        row_cls = "macro-row" if cfg["code"] in ("D", "B", "G") else ""
+        row_cls = "macro-row" if cfg["code"] in ("D", "G", "I", "J", "K") else ""
         arena_table_rows.append(f"""
         <tr class="{row_cls}">
           <td><strong>{html.escape(cfg['name'])}</strong> <span class="mode-tag tag-macro">{html.escape(cfg['tag'])}</span><br><span class="muted">{html.escape(cfg['desc'])}</span></td>
@@ -3199,7 +3331,7 @@ def generate_html_report(
         "低波蓄力組（VolSqueeze）已上線平行追蹤，待下一次布林帶壓縮起爆訊號自動建倉並對帳。</td></tr>"
     )
 
-    # Expansion 3-Coin Sleeve (XRP / ZEC / NEAR) Shadow Cards & Ledger
+    # Expansion 8-Coin Sleeve (XRP / ZEC / NEAR / STRK / AERO / ZK / WIF / ENA) Shadow Cards & Ledger
     exp_signals_list = expansion_signals or []
     exp_rows_all = expansion_ledger_rows or []
     exp_open_rows = [r for r in exp_rows_all if r.get("status") == "OPEN"]
@@ -3213,12 +3345,27 @@ def generate_html_report(
         d = s.price_decimals
         sym_id = html.escape(s.symbol)
         dom_key = f"EXP-{sym_id}"
-        is_sq_strat = (s.strategy == "C_VolSqueeze")
-        strat_short = "VolSqueeze" if is_sq_strat else "RightPullback"
+        if s.strategy == "C_VolSqueeze":
+            strat_short = "VolSqueeze"
+        elif s.strategy == "A_Donchian":
+            strat_short = "Donchian"
+        else:
+            strat_short = "RightPullback"
         exp_st = (expansion_state_map or {}).get(s.symbol, {})
         exp_bt = (expansion_backtests or {}).get(s.symbol)
+        coin_meta = EXPANSION_COIN_META.get(s.symbol, {"tier": "擴充標的", "tier_cls": "badge-slate", "note": ""})
+        macro_mode_txt = "總經開" if exp_st.get("use_macro_filter") else "獨立訊號"
+        tier_badge_html = (
+            f'<span class="badge {coin_meta["tier_cls"]}" style="font-size:0.68rem;padding:2px 6px;margin-left:4px;">'
+            f'{html.escape(coin_meta["tier"])}</span>'
+        )
+        role_note_html = (
+            f'<div class="muted" style="font-size:0.74rem;margin-top:4px;">'
+            f'{html.escape(coin_meta["note"])} ｜ {macro_mode_txt}</div>'
+            if coin_meta.get("note") else ""
+        )
 
-        if is_sq_strat:
+        if s.strategy == "C_VolSqueeze":
             bb_w = exp_st.get("bb_width_pct")
             bb_q = exp_st.get("bb_q25_pct")
             is_sq = bool(exp_st.get("is_squeezed", False))
@@ -3231,6 +3378,16 @@ def generate_html_report(
                     else '<span class="sl-pill neu">波動率計算中</span>'
                 )
             )
+        elif s.strategy == "A_Donchian":
+            above_e100 = exp_st.get("close_above_ema100")
+            dc_h = exp_st.get("dc_high20")
+            dc_l = exp_st.get("dc_low20")
+            if above_e100 is True and dc_h is not None:
+                state_pill = f'<span class="sl-pill pos">多頭區間（&gt;EMA100｜突破 ${fmt_price(dc_h, d)} 轉多）</span>'
+            elif above_e100 is False and dc_l is not None:
+                state_pill = f'<span class="sl-pill neg">空頭區間（≤EMA100｜跌破 ${fmt_price(dc_l, d)} 轉空）</span>'
+            else:
+                state_pill = '<span class="sl-pill neu">唐奇安通道計算中</span>'
         else:
             ema_bull = exp_st.get("ema_bull")
             state_pill = (
@@ -3342,7 +3499,7 @@ def generate_html_report(
         <div class="sig-card {c_tone}">
           <div class="sig-head">
             <div>
-              <span class="sym-title">{sym_id}</span>
+              <span class="sym-title">{sym_id}</span>{tier_badge_html}
               <span class="sym-sub">{strat_short} · {html.escape(s.resolved_inst_id)}</span>
             </div>
             <span class="badge {b_cls}" id="live-badge-{dom_key}">{b_txt}</span>
@@ -3354,6 +3511,7 @@ def generate_html_report(
             </div>
           </div>
           {p_html}
+          {role_note_html}
           {oos_hint_html}
         </div>
         """)
@@ -3364,7 +3522,8 @@ def generate_html_report(
         dir_s = r.get("direction", "")
         st_badge = '<span class="badge badge-blue">OPEN</span>' if st == "OPEN" else '<span class="badge badge-slate">CLOSED</span>'
         dir_badge = '<span class="badge badge-green">LONG</span>' if dir_s == "LONG" else '<span class="badge badge-red">SHORT</span>'
-        strat_tag = "蓄力" if r.get("strategy") == "C_VolSqueeze" else "回踩"
+        r_strat = r.get("strategy", "")
+        strat_tag = "蓄力" if r_strat == "C_VolSqueeze" else ("突破" if r_strat == "A_Donchian" else "回踩")
         pnl_txt = '<span class="muted">持倉追蹤中</span>'
         cum_txt = "—"
         if st == "CLOSED" and r.get("realized_pnl_usd"):
@@ -3392,7 +3551,7 @@ def generate_html_report(
         """)
     exp_ledger_body = "\n".join(exp_ledger_rows_html) if exp_ledger_rows_html else (
         '<tr><td colspan="10" class="muted center">'
-        "擴充 3 幣組（XRP / ZEC / NEAR）已上線獨立平行追蹤，待下一次確認訊號自動建倉並對帳。</td></tr>"
+        "擴充 8 幣組（XRP / ZEC / NEAR / STRK / AERO / ZK / WIF / ENA）已上線獨立平行追蹤，待下一次確認訊號自動建倉並對帳。</td></tr>"
     )
 
     # Top 3-Box Glance Strip values
@@ -3638,7 +3797,7 @@ def generate_html_report(
 
     <div class="tab-bar">
       <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 實盤帳本 (OPEN {len(open_rows)})</button>
-      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A~H｜蓄力 {len(sq_open_rows)} · 擴充 {len(exp_open_rows)})</button>
+      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A~L｜蓄力 {len(sq_open_rows)} · 擴充 {len(exp_open_rows)})</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經明細 ({macro_snap.lag1_score:+.1f})</button>
       <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 經濟日曆 ({len(blackout.upcoming_week_events)})</button>
       <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年回測 (OOS {portfolio_oos.total_return_pct:+.1f}%)</button>
@@ -3683,8 +3842,8 @@ def generate_html_report(
 
     <div class="tab-panel" id="panel-arena">
       <div class="sec-head">
-        <h2>🏆 多策略實盤平行賽場（A / B / D / F / G / H 同步追蹤對決）</h2>
-        <span class="muted">不覆蓋原趨勢帳本 ｜ 蓄力組與擴充 3 幣組各自獨立自動對帳並支援盤中即時止損</span>
+        <h2>🏆 多策略實盤平行賽場（A ~ L 共 10 套方案同步追蹤對決）</h2>
+        <span class="muted">不覆蓋原趨勢帳本 ｜ 含大深度與中盤分級標註，各組獨立自動對帳並支援盤中即時止損</span>
       </div>
       <div class="table-wrap" style="margin-bottom:14px;">
         <table>
@@ -3741,13 +3900,13 @@ def generate_html_report(
       </div>
 
       <div class="sec-head" style="margin-top:20px;">
-        <h2>🚀 擴充 3 幣組（XRP / ZEC / NEAR）即時訊號與狀態</h2>
-        <span class="muted">經 2 年盲測篩選之最佳擴充組合 ｜ 獨立追蹤，不干擾主帳本與 Discord 推播</span>
+        <h2>🚀 擴充 8 幣組（大深度 6 檔 ＋ 中盤 2 檔）即時訊號與分級標註</h2>
+        <span class="muted">藍標＝大深度主流（XRP/ZEC/NEAR/STRK/ZK/ENA）｜黃標＝中盤高爆發（AERO/WIF，大額留意深度）｜不干擾主帳本與 Discord 推播</span>
       </div>
       <div class="sig-grid" style="margin-bottom:14px;">{''.join(exp_cards_html)}</div>
 
       <div class="sec-head">
-        <h2>📒 擴充 3 幣組獨立結算帳本（docs/expansion_signals.csv）</h2>
+        <h2>📒 擴充 8 幣組獨立結算帳本（docs/expansion_signals.csv）</h2>
         <div class="filter-btns">
           <a class="btn" href="expansion_signals.csv" download>下載擴充組 CSV</a>
         </div>
@@ -4473,7 +4632,7 @@ def main() -> int:
         sq_ledger_rows, squeeze_live_signals, now_utc, SQUEEZE_CSV_PATH, id_prefix="SQ"
     )
 
-    # 7C. Parallel Expansion 3-Coin Sleeve (XRP / ZEC / NEAR -> docs/expansion_signals.csv)
+    # 7C. Parallel Expansion 8-Coin Sleeve (XRP/ZEC/NEAR/STRK/AERO/ZK/WIF/ENA -> docs/expansion_signals.csv)
     exp_frames: Dict[str, pd.DataFrame] = {}
     exp_signals_map: Dict[str, np.ndarray] = {}
     exp_resolved_ids: Dict[str, str] = {}
@@ -4506,11 +4665,19 @@ def main() -> int:
         q25_val = float(lat_e["bb_width_q25_prev"]) if not pd.isna(lat_e["bb_width_q25_prev"]) else None
         ema21_v = float(lat_e["ema21"]) if not pd.isna(lat_e["ema21"]) else None
         ema50_v = float(lat_e["ema50"]) if not pd.isna(lat_e["ema50"]) else None
+        ema100_v = float(lat_e["ema100"]) if not pd.isna(lat_e["ema100"]) else None
+        close_v = float(lat_e["close"]) if not pd.isna(lat_e["close"]) else None
+        dc_h_v = float(lat_e["dc_high20"]) if not pd.isna(lat_e["dc_high20"]) else None
+        dc_l_v = float(lat_e["dc_low20"]) if not pd.isna(lat_e["dc_low20"]) else None
         exp_state_map[exp_asset.symbol] = {
             "bb_width_pct": bw_val * 100.0 if bw_val is not None else None,
             "bb_q25_pct": q25_val * 100.0 if q25_val is not None else None,
             "is_squeezed": bool(bw_val is not None and q25_val is not None and bw_val <= q25_val),
             "ema_bull": (ema21_v > ema50_v) if (ema21_v is not None and ema50_v is not None) else None,
+            "close_above_ema100": (close_v > ema100_v) if (close_v is not None and ema100_v is not None) else None,
+            "dc_high20": dc_h_v,
+            "dc_low20": dc_l_v,
+            "use_macro_filter": exp_asset.use_macro_filter,
         }
 
         tot_e = len(df_exp)
@@ -4648,7 +4815,7 @@ def main() -> int:
     print_terminal_summary(
         macro_snap, blackout, signals, asset_backtests, portfolio_is, portfolio_oos, ledger_rows
     )
-    print("\n[🏆 多策略平行賽場 (A / B / D / F / G / H) 2年OOS vs 實盤成績]")
+    print("\n[🏆 多策略平行賽場 (A ~ L 共 10 套方案) 2年OOS vs 實盤成績]")
     for item in arena_results:
         c = item["cfg"]
         o = item["bt_oos"]
