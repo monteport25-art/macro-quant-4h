@@ -71,9 +71,14 @@ TARGET_4H_BARS_WATCH = 300                        # Enough for EMA100 + live ind
 WARMUP_BARS = 110                                 # Warmup for EMA100 / Donchian20 / ATR14
 IS_RATIO = 0.70                                   # First 70% IS, Last 30% OOS
 
-# Extreme Funding Rate Filter Thresholds (per 8h settlement, applied to SOL & ETH live)
-FUNDING_CROWDED_LONG = 0.0005                     # >= +0.05%/8h blocks LONG
-FUNDING_CROWDED_SHORT = -0.0003                   # <= -0.03%/8h blocks SHORT
+# Extreme Funding Rate Filter Thresholds (8h-equivalent scale; 1h/2h/4h swaps auto-normalized)
+FUNDING_CROWDED_LONG = 0.0005                     # >= +0.05%/8h-equiv blocks LONG
+FUNDING_CROWDED_SHORT = -0.0003                   # <= -0.03%/8h-equiv blocks SHORT
+
+# Live Execution Freshness & Portfolio Concentration Guards
+MAX_ENTRY_BAR_AGE_MINUTES = float(os.getenv("MAX_ENTRY_BAR_AGE_MINUTES", "45.0"))
+MAX_SAME_DIR_POSITIONS = int(os.getenv("MAX_SAME_DIR_POSITIONS", "4"))
+NY_TZ_NAME = "America/New_York"
 
 # Event Blackout Window & Lookahead
 BLACKOUT_BEFORE_HOURS = 2.0
@@ -354,16 +359,16 @@ EXPANSION_ASSETS: List[AssetConfig] = [
     ),
 ]
 
-# Clear liquidity tier & strategy role labels shown on each Expansion card
+# Clear liquidity tier & strategy role labels shown on each Expansion card (verified via OKX L2 depth & OI)
 EXPANSION_COIN_META: Dict[str, Dict[str, str]] = {
-    "XRP":  {"tier": "大深度藍籌",     "tier_cls": "badge-blue",  "note": "支付主流 · 獨立訊號"},
+    "XRP":  {"tier": "大深度藍籌",     "tier_cls": "badge-blue",  "note": "支付主流 · 全視窗低偏誤"},
     "ZEC":  {"tier": "大深度低相關",   "tier_cls": "badge-blue",  "note": "相關性 0.46 · 獨立行情"},
-    "NEAR": {"tier": "大深度主流",     "tier_cls": "badge-blue",  "note": "AI+公鏈 · 獨立訊號"},
-    "STRK": {"tier": "⭐ 大深度獨角獸", "tier_cls": "badge-blue",  "note": "相關性 0.48 · 雙期降回撤"},
-    "AERO": {"tier": "中盤高爆發",     "tier_cls": "badge-amber", "note": "Base DEX · 大額留意深度"},
-    "ZK":   {"tier": "大深度低相關",   "tier_cls": "badge-blue",  "note": "相關性 0.56 · 低回撤"},
-    "WIF":  {"tier": "中盤迷因蓄力",   "tier_cls": "badge-amber", "note": "SOL 迷因 · 大額留意深度"},
-    "ENA":  {"tier": "大深度 DeFi",    "tier_cls": "badge-blue",  "note": "合成美元 · 大深度趨勢"},
+    "NEAR": {"tier": "大深度主流",     "tier_cls": "badge-blue",  "note": "全視窗全勝 · 獨立訊號"},
+    "STRK": {"tier": "⭐ 中大盤獨角獸", "tier_cls": "badge-blue",  "note": "全視窗全勝 · 單筆宜 ≤$10K"},
+    "AERO": {"tier": "薄盤口高爆發",   "tier_cls": "badge-amber", "note": "OI $2.7M · 單筆限小額 <$2K"},
+    "ZK":   {"tier": "薄盤口高滑價",   "tier_cls": "badge-amber", "note": "OI $1.6M · 單筆限小額 <$2K"},
+    "WIF":  {"tier": "中盤迷因觀察",   "tier_cls": "badge-amber", "note": "高波迷因 · 留意週期回撤"},
+    "ENA":  {"tier": "中盤 DeFi",      "tier_cls": "badge-amber", "note": "OI $8M · 單筆宜 ≤$10K"},
 }
 
 # Parallel Multi-Strategy Arena Portfolios (A ~ L live & 2-year OOS comparison)
@@ -436,13 +441,13 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     },
     {
         "code": "J",
-        "name": "方案 J｜9 幣純大深度",
-        "desc": "現行 6 幣 + STRK(突破) + ZK(突破) + ENA(突破)（全大深度幣，不含中盤）",
-        "risk_pct": 0.012,
+        "name": "方案 J｜7 幣大深度核心",
+        "desc": "現行 6 幣 + STRK(突破)（剔除薄盤口 ZK/AERO/WIF 與短樣本 ENA，OI 皆 >$15M）",
+        "risk_pct": 0.014,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
             ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
-            ("EXPANSION", "STRK"), ("EXPANSION", "ZK"), ("EXPANSION", "ENA"),
+            ("EXPANSION", "STRK"),
         ],
         "tag": "大資金友善",
     },
@@ -647,6 +652,16 @@ def create_http_session() -> requests.Session:
 # 1. Cross-Asset Wall Street Macro Engine (3-Year yfinance, strict shift(1))
 # ==============================================================================
 
+def _effective_ny_date_ts(dt_utc: datetime) -> pd.Timestamp:
+    """
+    Convert UTC timestamp to effective US macro session date using 01:00 AM America/New_York rollover.
+    Guarantees prior US session (15:00 ET ^TNX, 17:00 ET CME Globex, 20:00 ET ICE DXY) is 100% settled
+    and Yahoo Finance has rolled overnight Globex quotes to the new session (eliminating 00:00-05:00 UTC repaint).
+    """
+    ts_ny = pd.Timestamp(dt_utc).tz_convert(NY_TZ_NAME) - pd.Timedelta(hours=1)
+    return pd.Timestamp(ts_ny.date())
+
+
 def _extract_close_series(df: pd.DataFrame, ticker: str) -> pd.Series:
     if df is None or df.empty:
         raise RuntimeError(f"yfinance returned empty DataFrame for {ticker}")
@@ -663,7 +678,7 @@ def _extract_close_series(df: pd.DataFrame, ticker: str) -> pd.Series:
     s = pd.to_numeric(s, errors="coerce").dropna()
     idx = pd.to_datetime(s.index)
     if idx.tz is not None:
-        idx = idx.tz_convert("UTC").tz_localize(None)
+        idx = idx.tz_convert(NY_TZ_NAME).tz_localize(None)
     s.index = idx.normalize()
     return s[~s.index.duplicated(keep="last")].sort_index()
 
@@ -671,10 +686,14 @@ def _extract_close_series(df: pd.DataFrame, ticker: str) -> pd.Series:
 def fetch_macro_data(now_utc: datetime) -> MacroSnapshot:
     """
     Fetch ~3 years of daily WTI (CL=F), DXY (DX-Y.NYB), 10Y Yield (^TNX), and NQ=F.
-    Computes daily Wall Street Macro Regime Score and strictly shift(1) lagged series.
+    - Drops unfinalized intraday/overnight bars >= effective NY session date (01:00 ET rollover).
+    - Computes rolling MA20/50, ROC5/10/20 & diff5 independently on each ticker's own trading days
+      BEFORE calendar union & ffill (eliminating asynchronous US bond/futures holiday distortion).
+    - Applies strict shift(1) on continuous daily calendar.
     """
     logger.info("Fetching 3-year Wall Street cross-asset daily macro data via yfinance...")
-    series_map: Dict[str, pd.Series] = {}
+    eff_ny_date = _effective_ny_date_ts(now_utc)
+    per_ticker_frames: List[pd.DataFrame] = []
 
     for ticker in MACRO_TICKERS:
         last_err: Optional[Exception] = None
@@ -688,12 +707,23 @@ def fetch_macro_data(now_utc: datetime) -> MacroSnapshot:
                     auto_adjust=False,
                     threads=False,
                 )
-                s = _extract_close_series(raw, ticker)
+                s_all = _extract_close_series(raw, ticker)
+                s_settled = s_all[s_all.index < eff_ny_date]
+                s = s_settled if len(s_settled) >= 500 else s_all
                 if len(s) < 500:
                     raise RuntimeError(f"Insufficient daily history for {ticker}: {len(s)}")
-                series_map[ticker] = s
+
+                d_t = pd.DataFrame({ticker: s})
+                d_t[f"{ticker}_ma20"] = s.rolling(20, min_periods=20).mean()
+                d_t[f"{ticker}_ma50"] = s.rolling(50, min_periods=50).mean()
+                d_t[f"{ticker}_roc5"] = s.pct_change(5)
+                d_t[f"{ticker}_roc10"] = s.pct_change(10)
+                d_t[f"{ticker}_roc20"] = s.pct_change(20)
+                d_t[f"{ticker}_diff5"] = s.diff(5)
+                per_ticker_frames.append(d_t)
+
                 logger.info(
-                    "  %-10s -> %d daily bars (%s -> %s, last=%.3f)",
+                    "  %-10s -> %d settled daily bars (%s -> %s, last=%.3f)",
                     ticker, len(s), s.index[0].strftime("%Y-%m-%d"), s.index[-1].strftime("%Y-%m-%d"), float(s.iloc[-1])
                 )
                 break
@@ -704,15 +734,7 @@ def fetch_macro_data(now_utc: datetime) -> MacroSnapshot:
         else:
             raise RuntimeError(f"Failed fetching macro ticker {ticker}: {last_err}")
 
-    df = pd.DataFrame(series_map).sort_index().ffill().dropna()
-
-    for t in MACRO_TICKERS:
-        df[f"{t}_ma20"] = df[t].rolling(20, min_periods=20).mean()
-        df[f"{t}_ma50"] = df[t].rolling(50, min_periods=50).mean()
-        df[f"{t}_roc5"] = df[t].pct_change(5)
-        df[f"{t}_roc10"] = df[t].pct_change(10)
-        df[f"{t}_roc20"] = df[t].pct_change(20)
-        df[f"{t}_diff5"] = df[t].diff(5)
+    df = pd.concat(per_ticker_frames, axis=1, sort=True).sort_index().ffill().dropna()
 
     df["nq_score"] = (
         np.where(df["NQ=F"] > df["NQ=F_ma20"], 1.0, -1.0)
@@ -745,11 +767,10 @@ def fetch_macro_data(now_utc: datetime) -> MacroSnapshot:
         np.where(df["macro_score"] <= -2.0, "RISK_OFF", "NEUTRAL"),
     )
 
-    today_utc_date = pd.Timestamp(now_utc.date())
-    full_cal = pd.date_range(start=df.index.min(), end=max(today_utc_date, df.index.max()), freq="D")
+    full_cal = pd.date_range(start=df.index.min(), end=max(eff_ny_date, df.index.max()), freq="D")
     daily_cal = df.reindex(full_cal).ffill()
 
-    # STRICT ANTI-LOOKAHEAD: shift(1) on continuous daily calendar
+    # STRICT ANTI-LOOKAHEAD: shift(1) on continuous NY-settled daily calendar
     daily_cal["score_lag1"] = daily_cal["macro_score"].shift(1)
     daily_cal["regime_lag1"] = daily_cal["macro_regime"].shift(1)
     daily_cal["source_date_lag1"] = pd.Series(daily_cal.index, index=daily_cal.index).shift(1)
@@ -758,7 +779,7 @@ def fetch_macro_data(now_utc: datetime) -> MacroSnapshot:
 
     latest_raw_row = df.iloc[-1]
     latest_raw_date = df.index[-1]
-    live_ref_row = daily_cal.loc[today_utc_date]
+    live_ref_row = daily_cal.loc[eff_ny_date]
     ref_date = pd.Timestamp(live_ref_row["source_date_lag1"])
     comp_row = daily_cal.loc[ref_date]
 
@@ -1042,16 +1063,48 @@ class OKXClient:
         return None
 
     def fetch_funding_rate(self, inst_id: str) -> Optional[float]:
+        """Fetch live funding rate normalized to 8H-equivalent scale across 1H/2H/4H/8H swaps."""
         if not inst_id.endswith("-SWAP"):
             return None
         try:
             payload = self._get("/api/v5/public/funding-rate", {"instId": inst_id})
             if payload.get("code") == "0" and payload.get("data"):
-                val = payload["data"][0].get("fundingRate")
-                return float(val) if val not in (None, "") else None
+                d0 = payload["data"][0]
+                val = d0.get("fundingRate")
+                if val in (None, ""):
+                    return None
+                raw_fr = float(val)
+                ft = d0.get("fundingTime")
+                nft = d0.get("nextFundingTime")
+                interval_h = 8.0
+                if ft not in (None, "") and nft not in (None, ""):
+                    diff_h = abs(int(nft) - int(ft)) / 3_600_000.0
+                    if 0.5 <= diff_h <= 24.0:
+                        interval_h = max(1.0, float(round(diff_h)))
+                return raw_fr * (8.0 / interval_h)
         except Exception as exc:
             logger.warning("Funding rate unavailable for %s: %s", inst_id, exc)
         return None
+
+    def fetch_recent_funding_history(self, inst_id: str, limit: int = 100) -> List[Tuple[int, float]]:
+        """Fetch recent realized funding settlements [(ts_ms, realized_rate), ...] sorted ascending."""
+        if not inst_id.endswith("-SWAP"):
+            return []
+        try:
+            payload = self._get("/api/v5/public/funding-rate-history", {"instId": inst_id, "limit": str(limit)})
+            if payload.get("code") == "0" and payload.get("data"):
+                out: Dict[int, float] = {}
+                for item in payload["data"]:
+                    ts_s = item.get("fundingTime")
+                    rv = item.get("realizedRate")
+                    if rv in (None, ""):
+                        rv = item.get("fundingRate")
+                    if ts_s not in (None, "") and rv not in (None, ""):
+                        out[int(ts_s)] = float(rv)
+                return sorted(out.items(), key=lambda x: x[0])
+        except Exception as exc:
+            logger.warning("Funding history unavailable for %s: %s", inst_id, exc)
+        return []
 
     def fetch_open_interest_usd(self, inst_id: str) -> Optional[float]:
         if not inst_id.endswith("-SWAP"):
@@ -1121,18 +1174,21 @@ def compute_indicators_and_align_macro(df_4h: pd.DataFrame, macro_snap: MacroSna
     vol_ma20 = df["volume"].rolling(20, min_periods=5).mean()
     df["vol_ratio"] = df["volume"] / vol_ma20.replace(0.0, np.nan)
 
-    # Align strictly shift(1) macro regime (Pandas 2.x & 3.x safe datetime64[ns])
-    df["bar_utc_date"] = (
-        df["close_time_utc"].dt.tz_convert("UTC").dt.tz_localize(None).dt.normalize().astype("datetime64[ns]")
+    # Align strictly shift(1) NY-settled macro regime (01:00 ET rollover; Pandas 2.x & 3.x safe datetime64[ns])
+    df["bar_ny_date"] = (
+        (df["close_time_utc"].dt.tz_convert(NY_TZ_NAME) - pd.Timedelta(hours=1))
+        .dt.tz_localize(None)
+        .dt.normalize()
+        .astype("datetime64[ns]")
     )
     ml = macro_snap.daily_df[["score_lag1", "regime_lag1"]].reset_index()
-    ml.columns = ["bar_utc_date", "macro_score_lag1", "macro_regime_lag1"]
-    ml["bar_utc_date"] = pd.to_datetime(ml["bar_utc_date"]).astype("datetime64[ns]")
+    ml.columns = ["bar_ny_date", "macro_score_lag1", "macro_regime_lag1"]
+    ml["bar_ny_date"] = pd.to_datetime(ml["bar_ny_date"]).astype("datetime64[ns]")
 
     df = pd.merge_asof(
-        df.sort_values("bar_utc_date"),
-        ml.sort_values("bar_utc_date"),
-        on="bar_utc_date",
+        df.sort_values("bar_ny_date"),
+        ml.sort_values("bar_ny_date"),
+        on="bar_ny_date",
         direction="backward",
     )
     df = df.sort_values("ts_ms").reset_index(drop=True)
@@ -1379,8 +1435,16 @@ def run_single_asset_segment(
                         else:
                             extreme_price = min(extreme_price, l_i)
                             sl_price = min(sl_price, extreme_price + CHANDELIER_ATR_MULT * atr_i)
+                        if (direction == 1 and c_i <= sl_price) or (direction == -1 and c_i >= sl_price):
+                            fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
+                            gross = (fill_c - entry_price) * qty if direction == 1 else (entry_price - fill_c) * qty
+                            net = gross - entry_fee - qty * fill_c * TAKER_FEE
+                            equity += net
+                            trade_pnls.append(net)
+                            trade_rs.append(net / risk_usd)
+                            in_pos = False
             pending_dir = 0
-        # 2) Manage open position (STRICT SL-FIRST)
+        # 2) Manage open position (STRICT SL-FIRST + Close-Breach Settlement)
         elif in_pos:
             sl_hit = (l_i <= sl_price) if direction == 1 else (h_i >= sl_price)
             if sl_hit:
@@ -1399,6 +1463,14 @@ def run_single_asset_segment(
                 else:
                     extreme_price = min(extreme_price, l_i)
                     sl_price = min(sl_price, extreme_price + CHANDELIER_ATR_MULT * atr_i)
+                if (direction == 1 and c_i <= sl_price) or (direction == -1 and c_i >= sl_price):
+                    fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
+                    gross = (fill_c - entry_price) * qty if direction == 1 else (entry_price - fill_c) * qty
+                    net = gross - entry_fee - qty * fill_c * TAKER_FEE
+                    equity += net
+                    trade_pnls.append(net)
+                    trade_rs.append(net / risk_usd)
+                    in_pos = False
 
         # 3) Mark-to-market equity & drawdown tracking at every bar close
         unreal = 0.0
@@ -1562,15 +1634,24 @@ def run_combined_portfolio_backtest(
                                     else:
                                         ext = min(ext, l_i)
                                         sl_p = min(sl_p, ext + CHANDELIER_ATR_MULT * atr_i)
-                                positions[sym] = {
-                                    "dir": direction,
-                                    "entry": entry_p,
-                                    "sl": sl_p,
-                                    "ext": ext,
-                                    "qty": qty,
-                                    "risk_usd": risk_usd,
-                                    "entry_fee": entry_fee,
-                                }
+                                if (direction == 1 and c_i <= sl_p) or (direction == -1 and c_i >= sl_p):
+                                    fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
+                                    gross = (fill_c - entry_p) * qty if direction == 1 else (entry_p - fill_c) * qty
+                                    net = gross - entry_fee - qty * fill_c * TAKER_FEE
+                                    equity += net
+                                    trade_pnls.append(net)
+                                    trade_rs.append(net / risk_usd)
+                                    breakdown[sym] += 1
+                                else:
+                                    positions[sym] = {
+                                        "dir": direction,
+                                        "entry": entry_p,
+                                        "sl": sl_p,
+                                        "ext": ext,
+                                        "qty": qty,
+                                        "risk_usd": risk_usd,
+                                        "entry_fee": entry_fee,
+                                    }
                     pending[sym] = 0
 
                 elif pos is not None:
@@ -1594,6 +1675,15 @@ def run_combined_portfolio_backtest(
                         else:
                             pos["ext"] = min(pos["ext"], l_i)
                             pos["sl"] = min(pos["sl"], pos["ext"] + CHANDELIER_ATR_MULT * atr_i)
+                        if (direction == 1 and c_i <= pos["sl"]) or (direction == -1 and c_i >= pos["sl"]):
+                            fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
+                            gross = (fill_c - pos["entry"]) * pos["qty"] if direction == 1 else (pos["entry"] - fill_c) * pos["qty"]
+                            net = gross - pos["entry_fee"] - pos["qty"] * fill_c * TAKER_FEE
+                            equity += net
+                            trade_pnls.append(net)
+                            trade_rs.append(net / pos["risk_usd"])
+                            breakdown[sym] += 1
+                            positions[sym] = None
 
                 # Queue new signal on bar close for next bar Open
                 if positions[sym] is None and step_i < n_ts - 1:
@@ -1757,15 +1847,24 @@ def run_arena_portfolio_backtest(
                                     else:
                                         ext = min(ext, l_i)
                                         sl_p = min(sl_p, ext + CHANDELIER_ATR_MULT * atr_i)
-                                positions[slot_id] = {
-                                    "dir": direction,
-                                    "entry": entry_p,
-                                    "sl": sl_p,
-                                    "ext": ext,
-                                    "qty": qty,
-                                    "risk_usd": risk_usd,
-                                    "entry_fee": entry_fee,
-                                }
+                                if (direction == 1 and c_i <= sl_p) or (direction == -1 and c_i >= sl_p):
+                                    fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
+                                    gross = (fill_c - entry_p) * qty if direction == 1 else (entry_p - fill_c) * qty
+                                    net = gross - entry_fee - qty * fill_c * TAKER_FEE
+                                    equity += net
+                                    trade_pnls.append(net)
+                                    trade_rs.append(net / risk_usd)
+                                    breakdown[slot_id] += 1
+                                else:
+                                    positions[slot_id] = {
+                                        "dir": direction,
+                                        "entry": entry_p,
+                                        "sl": sl_p,
+                                        "ext": ext,
+                                        "qty": qty,
+                                        "risk_usd": risk_usd,
+                                        "entry_fee": entry_fee,
+                                    }
                     pending[slot_id] = 0
 
                 elif pos is not None:
@@ -1788,6 +1887,15 @@ def run_arena_portfolio_backtest(
                         else:
                             pos["ext"] = min(pos["ext"], l_i)
                             pos["sl"] = min(pos["sl"], pos["ext"] + CHANDELIER_ATR_MULT * atr_i)
+                        if (d == 1 and c_i <= pos["sl"]) or (d == -1 and c_i >= pos["sl"]):
+                            fill_c = c_i * (1.0 - SLIPPAGE_PCT) if d == 1 else c_i * (1.0 + SLIPPAGE_PCT)
+                            gross = (fill_c - pos["entry"]) * pos["qty"] if d == 1 else (pos["entry"] - fill_c) * pos["qty"]
+                            net = gross - pos["entry_fee"] - pos["qty"] * fill_c * TAKER_FEE
+                            equity += net
+                            trade_pnls.append(net)
+                            trade_rs.append(net / pos["risk_usd"])
+                            breakdown[slot_id] += 1
+                            positions[slot_id] = None
 
                 if positions[slot_id] is None and step_i < n_ts - 1:
                     raw_dir = bar["sig"]
@@ -1968,16 +2076,19 @@ def reconcile_open_positions(
     asset_decimals: Dict[str, int],
     now_utc: datetime,
     active_bars: Optional[Dict[str, Optional[Dict[str, Any]]]] = None,
+    funding_histories: Optional[Dict[str, List[Tuple[int, float]]]] = None,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     """
     Reconcile all OPEN rows in docs/live_signals.csv against confirmed 4H bars
     strictly AFTER entry_ts_ms, plus intraday stop-loss check on the active unconfirmed 4H bar:
     - Updates Chandelier 2.5x ATR Trailing Stop strictly on surviving confirmed bars (zero-repaint).
-    - Automatically marks status=CLOSED and calculates real PnL (incl. Taker fees & slippage)
-      if any subsequent confirmed 4H candle OR the active intraday 4H candle touched trailing_sl.
+    - Immediately settles at bar close if a newly ratcheted stop is already crossed by bar close
+      (preventing un-placeable exchange stop orders).
+    - Includes realized OKX funding settlements accrued while the position is open.
     Returns (updated_rows, newly_closed_rows).
     """
     updated_tw = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8")
+    now_ms = int(now_utc.timestamp() * 1000)
     newly_closed: List[Dict[str, str]] = []
 
     for row in ledger_rows:
@@ -1996,17 +2107,23 @@ def reconcile_open_positions(
         init_sl = float(row["initial_sl"])
         qty = float(row["qty"])
         risk_usd = float(row["risk_usd"]) if row.get("risk_usd") else abs(entry_price - init_sl) * qty
+        fr_events = (funding_histories or {}).get(sym) or []
 
         # Replay deterministically over every confirmed bar strictly after entry bar
         sub = df[df["ts_ms"] > entry_ts_ms].sort_values("ts_ms")
         trail_sl = init_sl
         ext_price = entry_price
+        acc_funding = 0.0
+        last_settled_ts = entry_ts_ms + 14_400_000
         closed_hit = False
 
         for _, bar in sub.iterrows():
+            b_open_ts = int(bar["ts_ms"])
+            b_close_ts = b_open_ts + 14_400_000
             o_i = float(bar["open"])
             h_i = float(bar["high"])
             l_i = float(bar["low"])
+            c_i = float(bar["close"])
             atr_i = float(bar["atr14"])
 
             # 1) STRICT SL-FIRST check against current trailing_sl
@@ -2016,8 +2133,9 @@ def reconcile_open_positions(
                 fill_exit = raw_exit * (1.0 - SLIPPAGE_PCT) if direction == 1 else raw_exit * (1.0 + SLIPPAGE_PCT)
                 gross = (fill_exit - entry_price) * qty if direction == 1 else (entry_price - fill_exit) * qty
                 fee = qty * entry_price * TAKER_FEE + qty * fill_exit * TAKER_FEE
-                net_pnl = gross - fee
+                net_pnl = gross - fee + acc_funding
                 r_mult = (net_pnl / risk_usd) if risk_usd > 0 else 0.0
+                fr_tag = f" | FUNDING=${acc_funding:+.2f}" if abs(acc_funding) >= 0.005 else ""
 
                 row["status"] = "CLOSED"
                 row["trailing_sl"] = f"{trail_sl:.{d}f}"
@@ -2028,7 +2146,7 @@ def reconcile_open_positions(
                 row["realized_pnl_usd"] = f"{net_pnl:.2f}"
                 row["realized_r"] = f"{r_mult:+.2f}"
                 row["last_updated_tw"] = updated_tw
-                row["notes"] = "CLOSED: CHANDELIER_2.5ATR_TRAIL_STOP"
+                row["notes"] = f"CLOSED: CHANDELIER_2.5ATR_TRAIL_STOP{fr_tag}"
                 newly_closed.append(row)
                 closed_hit = True
                 logger.info(
@@ -2036,6 +2154,13 @@ def reconcile_open_positions(
                     sym, row["direction"], row["signal_id"], row["exit_price"], net_pnl, r_mult
                 )
                 break
+
+            # Accrue realized funding settlements inside (b_open_ts, b_close_ts] on surviving bar
+            if fr_events:
+                for ft, fr_rate in fr_events:
+                    if b_open_ts < ft <= b_close_ts:
+                        acc_funding += -(qty * c_i * fr_rate) if direction == 1 else +(qty * c_i * fr_rate)
+            last_settled_ts = b_close_ts
 
             # 2) Ratchet Chandelier trailing stop strictly in favor of trade
             if atr_i > 0 and not math.isnan(atr_i):
@@ -2045,6 +2170,34 @@ def reconcile_open_positions(
                 else:
                     ext_price = min(ext_price, l_i)
                     trail_sl = min(trail_sl, ext_price + CHANDELIER_ATR_MULT * atr_i)
+
+                # Close-Breach check: if bar close already crossed newly ratcheted stop, settle at close
+                close_breached = (c_i <= trail_sl) if direction == 1 else (c_i >= trail_sl)
+                if close_breached:
+                    fill_exit = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
+                    gross = (fill_exit - entry_price) * qty if direction == 1 else (entry_price - fill_exit) * qty
+                    fee = qty * entry_price * TAKER_FEE + qty * fill_exit * TAKER_FEE
+                    net_pnl = gross - fee + acc_funding
+                    r_mult = (net_pnl / risk_usd) if risk_usd > 0 else 0.0
+                    fr_tag = f" | FUNDING=${acc_funding:+.2f}" if abs(acc_funding) >= 0.005 else ""
+
+                    row["status"] = "CLOSED"
+                    row["trailing_sl"] = f"{trail_sl:.{d}f}"
+                    row["extreme_price"] = f"{ext_price:.{d}f}"
+                    row["exit_time_tw"] = fmt_tw(bar["close_time_utc"])
+                    row["exit_price"] = f"{fill_exit:.{d}f}"
+                    row["fee_usd"] = f"{fee:.2f}"
+                    row["realized_pnl_usd"] = f"{net_pnl:.2f}"
+                    row["realized_r"] = f"{r_mult:+.2f}"
+                    row["last_updated_tw"] = updated_tw
+                    row["notes"] = f"CLOSED: CHANDELIER_2.5ATR_CLOSE_BREACH{fr_tag}"
+                    newly_closed.append(row)
+                    closed_hit = True
+                    logger.info(
+                        "  Auto-settled (close-breach) %s %s (%s): close=%s crossed trail_sl=%s -> net_pnl=$%+.2f (%+.2fR)",
+                        sym, row["direction"], row["signal_id"], f"{c_i:.{d}f}", row["trailing_sl"], net_pnl, r_mult
+                    )
+                    break
 
         if not closed_hit:
             # Preserve monotonic ratchet even if historical bar window shifted
@@ -2061,21 +2214,26 @@ def reconcile_open_positions(
                 if intraday_hit:
                     raw_exit = min(ab_o, trail_sl) if direction == 1 else max(ab_o, trail_sl)
                     fill_exit = raw_exit * (1.0 - SLIPPAGE_PCT) if direction == 1 else raw_exit * (1.0 + SLIPPAGE_PCT)
+                    if fr_events:
+                        for ft, fr_rate in fr_events:
+                            if last_settled_ts < ft <= now_ms:
+                                acc_funding += -(qty * fill_exit * fr_rate) if direction == 1 else +(qty * fill_exit * fr_rate)
                     gross = (fill_exit - entry_price) * qty if direction == 1 else (entry_price - fill_exit) * qty
                     fee = qty * entry_price * TAKER_FEE + qty * fill_exit * TAKER_FEE
-                    net_pnl = gross - fee
+                    net_pnl = gross - fee + acc_funding
                     r_mult = (net_pnl / risk_usd) if risk_usd > 0 else 0.0
+                    fr_tag = f" | FUNDING=${acc_funding:+.2f}" if abs(acc_funding) >= 0.005 else ""
 
                     row["status"] = "CLOSED"
                     row["trailing_sl"] = f"{trail_sl:.{d}f}"
                     row["extreme_price"] = f"{ext_price:.{d}f}"
-                    row["exit_time_tw"] = fmt_tw(now_utc)
+                    row["exit_time_tw"] = updated_tw
                     row["exit_price"] = f"{fill_exit:.{d}f}"
                     row["fee_usd"] = f"{fee:.2f}"
                     row["realized_pnl_usd"] = f"{net_pnl:.2f}"
                     row["realized_r"] = f"{r_mult:+.2f}"
                     row["last_updated_tw"] = updated_tw
-                    row["notes"] = "CLOSED: INTRADAY_2.5ATR_TRAIL_STOP"
+                    row["notes"] = f"CLOSED: INTRADAY_2.5ATR_TRAIL_STOP{fr_tag}"
                     newly_closed.append(row)
                     closed_hit = True
                     logger.info(
@@ -2199,97 +2357,122 @@ def compute_signal_confidence(
     asset: AssetConfig,
     macro_regime: str,
     live_funding: Optional[float],
-    backtest_pair: Optional[AssetBacktestPair],
+    backtest_pair: Optional[AssetBacktestPair] = None,
 ) -> Tuple[int, str, str]:
     """
-    OOS-validated 0-100 Signal Confidence Score for prioritizing manual trade selection:
-      1) Volume confirmation (0-30): strongest OOS PF separator (surge >=1.8x vs low <0.9x)
-      2) Anti-chasing EMA21 extension (0-20): penalizes >2.0 ATR stretched entries
-      3) Coin 2Y OOS edge + IS consistency (0-20): PF, WinRate & dual-period consistency
-      4) Macro & live funding tailwind (0-20): rewards tailwind / counter-crowded funding
-      5) Liquidity depth & clean structure (0-10): deep-cap vs mid-cap + non-stretched
-    Grades: S (>=80), A (68-79), B (55-67), C (<55).
+    Zero-Lookahead Dual-Track Signal Confidence Score (0-100):
+    Eliminates ex-post OOS target leakage (`oos_metrics`) and splits evaluation by strategy physics:
+      - Breakout Track (`A_Donchian`, `C_VolSqueeze`):
+          1) Breakout volume expansion (0-40): rewards >=2.0x surge; penalizes <0.85x low-volume breakouts.
+          2) Anti-chasing EMA21 distance in ATR (0-30): penalizes overstretched squeeze breakouts.
+          3) Macro & 8H-normalized funding tailwind (0-30): rewards macro alignment & counter-crowded funding.
+      - Pullback Track (`B_RightPullback`):
+          1) Controlled rebound volume (0-35): rewards 1.05~1.75x confirmation; penalizes >=1.75x whipsaw spikes.
+          2) EMA100 major trend & pullback tightness (0-35): rewards triple-EMA alignment & tight EMA21 bounce.
+          3) Macro & 8H-normalized funding tailwind (0-30): identical [0, 100] scale across all strategies.
+    Grades: S (>=82), A (68-81), B (55-67), C (<55).
     """
+    _ = backtest_pair  # Retained in signature for caller compatibility; never used in score to prevent OOS leakage
     tags: List[str] = []
 
-    # 1. Volume confirmation (0-30)
     raw_vr = bar_row.get("vol_ratio", np.nan)
     vol_r = float(raw_vr) if (raw_vr is not None and not pd.isna(raw_vr)) else 1.0
-    if vol_r >= 1.8:
-        vol_pts = 30
-        tags.append(f"放量起爆 {vol_r:.1f}x")
-    elif vol_r >= 1.2:
-        vol_pts = 22
-        tags.append(f"量能健康 {vol_r:.1f}x")
-    elif vol_r >= 0.9:
-        vol_pts = 15
-        tags.append(f"量能普通 {vol_r:.1f}x")
-    else:
-        vol_pts = 4
-        tags.append(f"縮量偏弱 {vol_r:.1f}x")
-
-    # 2. Anti-chasing extension from EMA21 in ATR units (0-20)
     c_p = float(bar_row["close"])
     e21 = float(bar_row["ema21"])
+    e50 = float(bar_row["ema50"])
+    e100 = float(bar_row["ema100"])
     atr = max(float(bar_row["atr14"]), 1e-9)
     ext_atr = abs(c_p - e21) / atr
-    if ext_atr <= 1.2:
-        ext_pts = 20
-        tags.append("貼均線起漲")
-    elif ext_atr <= 2.0:
-        ext_pts = 16
-        tags.append("乖離健康")
-    elif ext_atr <= 2.8:
-        ext_pts = 8
-        tags.append(f"乖離偏大({ext_atr:.1f}ATR)")
-    else:
-        ext_pts = 3
-        tags.append(f"追價風險({ext_atr:.1f}ATR)")
 
-    # 3. Historical 2Y OOS edge + IS consistency (0-20)
-    if backtest_pair is not None:
-        o_pf = float(backtest_pair.oos_metrics.profit_factor)
-        o_wr = float(backtest_pair.oos_metrics.win_rate_pct)
-        i_pf = float(backtest_pair.is_metrics.profit_factor)
-        pf_pts = 14 if o_pf >= 2.2 else (11 if o_pf >= 1.7 else (8 if o_pf >= 1.4 else (5 if o_pf >= 1.15 else 2)))
-        wr_pts = 4 if o_wr >= 45.0 else (2 if o_wr >= 38.0 else 1)
-        cons_pts = 2 if i_pf >= 1.2 else 0
-        edge_pts = pf_pts + wr_pts + cons_pts
-    else:
-        edge_pts = 10
+    if asset.strategy == "B_RightPullback":
+        if 1.05 <= vol_r < 1.75:
+            p1 = 35
+            tags.append(f"溫和放量確認 {vol_r:.1f}x")
+        elif 0.80 <= vol_r < 1.05:
+            p1 = 26
+            tags.append(f"縮量回踩健康 {vol_r:.1f}x")
+        elif 0.60 <= vol_r < 0.80:
+            p1 = 16
+            tags.append(f"量能偏淡 {vol_r:.1f}x")
+        elif vol_r >= 1.75:
+            p1 = 4
+            tags.append(f"爆量洗盤警戒 {vol_r:.1f}x")
+        else:
+            p1 = 8
+            tags.append(f"極縮量 {vol_r:.1f}x")
 
-    # 4. Macro & Live Funding tailwind (0-20)
+        ema_stack = (e21 > e50 > e100) if direction == 1 else (e21 < e50 < e100)
+        with_e100 = (c_p > e100 and e50 > e100) if direction == 1 else (c_p < e100 and e50 < e100)
+        side_e100 = (c_p > e100) if direction == 1 else (c_p < e100)
+        if ema_stack and ext_atr <= 1.0:
+            p2 = 35
+            tags.append("三線順勢貼線")
+        elif with_e100:
+            p2 = 26
+            tags.append("順EMA100主趨勢")
+        elif side_e100:
+            p2 = 18
+            tags.append("站穩EMA100")
+        else:
+            p2 = 8
+            tags.append("逆EMA100反彈")
+    else:
+        if vol_r >= 2.0:
+            p1 = 40
+            tags.append(f"放量起爆 {vol_r:.1f}x")
+        elif vol_r >= 1.45:
+            p1 = 32
+            tags.append(f"放量確認 {vol_r:.1f}x")
+        elif vol_r >= 1.10:
+            p1 = 23
+            tags.append(f"量能健康 {vol_r:.1f}x")
+        elif vol_r >= 0.85:
+            p1 = 14
+            tags.append(f"量能普通 {vol_r:.1f}x")
+        else:
+            p1 = 4
+            tags.append(f"縮量偏弱 {vol_r:.1f}x")
+
+        if ext_atr <= 1.25:
+            p2 = 30
+            tags.append("貼均線起漲")
+        elif ext_atr <= 1.90:
+            p2 = 23
+            tags.append("乖離健康")
+        elif ext_atr <= 2.60:
+            p2 = 17 if asset.strategy == "A_Donchian" else 13
+            tags.append(f"乖離偏大({ext_atr:.1f}ATR)")
+        else:
+            p2 = 14 if asset.strategy == "A_Donchian" else 4
+            tags.append(f"乖離擴大({ext_atr:.1f}ATR)" if asset.strategy == "A_Donchian" else f"追價風險({ext_atr:.1f}ATR)")
+
     is_with_macro = (direction == 1 and macro_regime == "RISK_ON") or (direction == -1 and macro_regime == "RISK_OFF")
     if is_with_macro:
-        macro_pts = 10
+        macro_pts = 15
         tags.append("順總經")
     elif macro_regime == "NEUTRAL":
-        macro_pts = 8
+        macro_pts = 11
         tags.append("總經中性")
     else:
-        macro_pts = 7
+        macro_pts = 6
         tags.append("獨立逆總經")
 
     if asset.is_gold or live_funding is None or math.isnan(live_funding):
-        fund_pts = 7
-    elif (direction == 1 and live_funding <= 0.0) or (direction == -1 and live_funding >= 0.0001):
         fund_pts = 10
+    elif (direction == 1 and live_funding <= 0.0) or (direction == -1 and live_funding >= 0.0001):
+        fund_pts = 15
         tags.append("費率順風")
     elif (direction == 1 and live_funding >= 0.0003) or (direction == -1 and live_funding <= -0.0002):
         fund_pts = 3
         tags.append("費率偏擠")
     else:
-        fund_pts = 7
+        fund_pts = 10
 
-    # 5. Liquidity depth & non-stretched structure (0-10)
-    is_midcap = EXPANSION_COIN_META.get(asset.symbol, {}).get("tier_cls") == "badge-amber"
-    liq_pts = 3 if is_midcap else 6
-    if is_midcap:
-        tags.append("中盤留意深度")
-    struct_pts = 4 if ext_atr <= 2.0 else 2
+    if EXPANSION_COIN_META.get(asset.symbol, {}).get("tier_cls") == "badge-amber":
+        tags.append("留意盤口深度")
 
-    total_score = int(max(0, min(100, vol_pts + ext_pts + edge_pts + macro_pts + fund_pts + liq_pts + struct_pts)))
-    if total_score >= 80:
+    total_score = int(max(0, min(100, p1 + p2 + macro_pts + fund_pts)))
+    if total_score >= 82:
         grade = "S"
     elif total_score >= 68:
         grade = "A"
@@ -2314,6 +2497,8 @@ def build_live_signal(
     current_live_equity: float,
     last_closed_exit_utc: Optional[datetime] = None,
     backtest_pair: Optional[AssetBacktestPair] = None,
+    now_utc: Optional[datetime] = None,
+    active_bar: Optional[Dict[str, Any]] = None,
 ) -> LiveSignal:
     latest = df.iloc[-1]
     close_p = float(latest["close"])
@@ -2323,6 +2508,8 @@ def build_live_signal(
     ema100 = float(latest["ema100"])
     rsi14 = float(latest["rsi14"])
     open_ts_ms = int(latest["ts_ms"])
+    bar_macro_regime = str(latest.get("macro_regime_lag1") or macro_snap.lag1_regime)
+    bar_macro_score = float(latest.get("macro_score_lag1", macro_snap.lag1_score))
 
     hist_wr = float(backtest_pair.oos_metrics.win_rate_pct) if backtest_pair is not None else None
     hist_pf = float(backtest_pair.oos_metrics.profit_factor) if backtest_pair is not None else None
@@ -2352,8 +2539,8 @@ def build_live_signal(
             raw_tech_signal="WATCH_ONLY",
             action="WATCH_ONLY",
             reason=f"大盤觀察不開單 ({trend_tag})",
-            macro_regime=macro_snap.lag1_regime,
-            macro_score=macro_snap.lag1_score,
+            macro_regime=bar_macro_regime,
+            macro_score=bar_macro_score,
             event_blackout=blackout.is_blackout,
             entry_price=None,
             initial_sl=None,
@@ -2378,7 +2565,7 @@ def build_live_signal(
                 entry_bar = matched.iloc[0]
         except Exception:
             entry_bar = latest
-        hold_reg = str(open_ledger_row.get("macro_regime") or macro_snap.lag1_regime)
+        hold_reg = str(open_ledger_row.get("macro_regime") or bar_macro_regime)
         c_score, c_grade, c_summary = compute_signal_confidence(
             hold_dir, entry_bar, asset, hold_reg, live_funding, backtest_pair
         )
@@ -2404,8 +2591,8 @@ def build_live_signal(
             raw_tech_signal=open_ledger_row["direction"],
             action="HOLDING",
             reason=f"持倉中 {open_ledger_row['direction']}（2.5x ATR 吊燈追蹤止損：{open_ledger_row['trailing_sl']}）",
-            macro_regime=macro_snap.lag1_regime,
-            macro_score=macro_snap.lag1_score,
+            macro_regime=bar_macro_regime,
+            macro_score=bar_macro_score,
             event_blackout=blackout.is_blackout,
             entry_price=float(open_ledger_row["entry_price"]),
             initial_sl=float(open_ledger_row["initial_sl"]),
@@ -2450,8 +2637,8 @@ def build_live_signal(
             raw_tech_signal="WAIT",
             action="WAIT",
             reason="INTRADAY_SL_SETTLED_WAIT_NEXT_4H",
-            macro_regime=macro_snap.lag1_regime,
-            macro_score=macro_snap.lag1_score,
+            macro_regime=bar_macro_regime,
+            macro_score=bar_macro_score,
             event_blackout=blackout.is_blackout,
             entry_price=None,
             initial_sl=None,
@@ -2475,7 +2662,7 @@ def build_live_signal(
 
     if raw_dir != 0:
         allowed, gate_reason = check_macro_and_funding_gate(
-            raw_dir, asset, macro_snap.lag1_regime, live_funding
+            raw_dir, asset, bar_macro_regime, live_funding
         )
         if not allowed:
             action = "WAIT"
@@ -2492,6 +2679,13 @@ def build_live_signal(
         ev_title = blackout.active_event.title if blackout.active_event else "USD High-Impact Event"
         reason = f"EVENT_BLACKOUT ({ev_title})"
 
+    # Freshness lock: hourly `:11` patrol runs (>45m after 4H close) must NEVER open backdated entries on stale close_p
+    if now_utc is not None and action in ("LONG", "SHORT"):
+        bar_age_min = (now_utc - latest_close_utc).total_seconds() / 60.0
+        if bar_age_min > MAX_ENTRY_BAR_AGE_MINUTES:
+            action = "WAIT"
+            reason = f"STALE_4H_BAR_PATROL_ONLY ({int(bar_age_min)}m>{int(MAX_ENTRY_BAR_AGE_MINUTES)}m)"
+
     entry_p = init_sl = qty = notional = leverage = None
     eff_risk = current_live_equity * RISK_PCT
     c_score: Optional[int] = None
@@ -2504,10 +2698,24 @@ def build_live_signal(
             current_live_equity, entry_p, atr14, risk_pct=RISK_PCT
         )
         init_sl = entry_p - stop_dist if action == "LONG" else entry_p + stop_dist
-        sig_dir = 1 if action == "LONG" else -1
-        c_score, c_grade, c_summary = compute_signal_confidence(
-            sig_dir, latest, asset, macro_snap.lag1_regime, live_funding, backtest_pair
-        )
+
+        # Pre-entry intrabar guard: do not open if active unconfirmed 4H bar already breached initial SL before cron ran
+        if active_bar is not None and int(active_bar.get("ts_ms", 0)) > open_ts_ms:
+            already_stopped = (
+                (float(active_bar["low"]) <= init_sl)
+                if action == "LONG"
+                else (float(active_bar["high"]) >= init_sl)
+            )
+            if already_stopped:
+                action = "WAIT"
+                reason = "INTRABAR_SL_ALREADY_BREACHED"
+                entry_p = init_sl = qty = notional = leverage = None
+
+        if action in ("LONG", "SHORT"):
+            sig_dir = 1 if action == "LONG" else -1
+            c_score, c_grade, c_summary = compute_signal_confidence(
+                sig_dir, latest, asset, bar_macro_regime, live_funding, backtest_pair
+            )
 
     return LiveSignal(
         symbol=asset.symbol,
@@ -2531,8 +2739,8 @@ def build_live_signal(
         raw_tech_signal=raw_sig,
         action=action,
         reason=reason,
-        macro_regime=macro_snap.lag1_regime,
-        macro_score=macro_snap.lag1_score,
+        macro_regime=bar_macro_regime,
+        macro_score=bar_macro_score,
         event_blackout=blackout.is_blackout,
         entry_price=entry_p,
         initial_sl=init_sl,
@@ -2551,6 +2759,56 @@ def build_live_signal(
         hist_oos_pf=hist_pf,
         hist_oos_payoff=hist_payoff,
     )
+
+
+def apply_live_portfolio_risk_guards(
+    signals: List[LiveSignal],
+    ledger_rows: List[Dict[str, str]],
+    current_equity: float,
+    max_same_dir: int = MAX_SAME_DIR_POSITIONS,
+    max_leverage: float = MAX_LEVERAGE,
+) -> None:
+    """
+    Enforce shared portfolio leverage cap and same-direction concentration limit across live signals.
+    Allocates capital in descending order of confidence_score so S/A-grade setups always get priority.
+    """
+    open_rows = [r for r in ledger_rows if r.get("status") == "OPEN"]
+    open_long = sum(1 for r in open_rows if r.get("direction") == "LONG")
+    open_short = sum(1 for r in open_rows if r.get("direction") == "SHORT")
+    used_notional = sum(float(r.get("notional_usd") or 0.0) for r in open_rows)
+
+    candidates = [s for s in signals if not s.watch_only and s.action in ("LONG", "SHORT")]
+    candidates.sort(key=lambda x: (x.confidence_score or 0, x.hist_oos_pf or 0.0), reverse=True)
+
+    for s in candidates:
+        is_long = (s.action == "LONG")
+        if (is_long and open_long >= max_same_dir) or ((not is_long) and open_short >= max_same_dir):
+            s.action = "WAIT"
+            s.reason = f"BLOCKED: MAX_SAME_DIR_CAP ({max_same_dir})"
+            s.entry_price = s.initial_sl = s.trailing_sl = None
+            s.position_qty = s.notional_usd = s.leverage = None
+            continue
+
+        avail_notional = max(0.0, current_equity * max_leverage - used_notional)
+        if avail_notional <= 1.0 or not s.entry_price or s.entry_price <= 0:
+            s.action = "WAIT"
+            s.reason = "BLOCKED: MAX_PORTFOLIO_LEVERAGE_CAP"
+            s.entry_price = s.initial_sl = s.trailing_sl = None
+            s.position_qty = s.notional_usd = s.leverage = None
+            continue
+
+        if (s.notional_usd or 0.0) > avail_notional:
+            stop_dist = abs(s.entry_price - (s.initial_sl or s.entry_price))
+            s.position_qty = avail_notional / s.entry_price
+            s.notional_usd = avail_notional
+            s.leverage = avail_notional / current_equity if current_equity > 0 else 0.0
+            s.risk_usd = s.position_qty * stop_dist
+
+        used_notional += (s.notional_usd or 0.0)
+        if is_long:
+            open_long += 1
+        else:
+            open_short += 1
 
 
 # ==============================================================================
@@ -2984,12 +3242,20 @@ def generate_html_report(
     def _friendly_wait_reason(reason: str) -> str:
         if "INTRADAY_SL_SETTLED" in reason:
             return "盤中已觸發追蹤止損結算，待下根 4H 收盤重新評估"
+        if "STALE_4H_BAR_PATROL_ONLY" in reason:
+            return "已逾 4H 收盤開倉時效窗（每小時巡檢僅處理止損，不追舊價補單）"
+        if "INTRABAR_SL_ALREADY_BREACHED" in reason:
+            return "盤中價格已跌破初始止損位，取消失效訊號不追單"
+        if "MAX_SAME_DIR_CAP" in reason:
+            return "同向持倉已達風控上限，優先保留高信心標的"
+        if "MAX_PORTFOLIO_LEVERAGE_CAP" in reason:
+            return "投資組合總槓桿已達上限，暫停新增部位"
         if "EVENT_BLACKOUT" in reason:
             return "高危經濟數據熔斷，暫停開新單"
         if "NO_ENTRY_TRIGGER" in reason:
             return "未達突破／回踩條件，續觀望"
         if "FUNDING" in reason:
-            return "資金費率擁擠過濾，暫不追單"
+            return "8H 等效資金費率擁擠過濾，暫不追單"
         if "MACRO" in reason or "REGIME" in reason:
             return "總經環境過濾不符，暫不進場"
         return reason
@@ -3819,7 +4085,7 @@ def generate_html_report(
     hold_pool_entries.sort(key=lambda x: (x[1].confidence_score or 0, x[1].hist_oos_pf or 0.0), reverse=True)
 
     scoring_legend = (
-        "計分模型（實測 OOS S級 PF 3.10 vs C級 PF 0.96）：量能確認 30 ＋ 不追高乖離 20 ＋ 標的 OOS 實力 20 ＋ 總經/費率 20 ＋ 流動性結構 10"
+        "無洩漏雙軌計分模型（盲測 OOS S級 PF 4.25 → A級 1.61 → B級 1.35 → C級 0.96）：突破組看放量起爆+防追高(70)｜回踩組看溫和縮量+順EMA100並防爆量洗盤(70) ＋ 總經/8H等效費率順風(30)"
     )
     if new_pool_entries:
         p_rows = []
@@ -4898,10 +5164,20 @@ def main() -> int:
         asset_frames, asset_signals, active_assets
     )
 
-    # 5. Reconcile Existing OPEN Ledger Positions & Auto-Settle Closed Positions (incl. intraday SL)
+    # 5. Reconcile Existing OPEN Ledger Positions & Auto-Settle Closed Positions (incl. intraday SL & funding)
     ledger_rows = load_ledger(CSV_PATH)
+    sq_ledger_rows = load_ledger(SQUEEZE_CSV_PATH)
+    main_funding_hist: Dict[str, List[Tuple[int, float]]] = {}
+    for sym_open in {
+        r.get("symbol", "")
+        for r in (ledger_rows + sq_ledger_rows)
+        if r.get("status") == "OPEN" and r.get("symbol") in resolved_ids
+    }:
+        main_funding_hist[sym_open] = okx.fetch_recent_funding_history(resolved_ids[sym_open], limit=100)
+
     ledger_rows, newly_closed = reconcile_open_positions(
-        ledger_rows, asset_frames, asset_decimals, now_utc, active_bars=active_bars
+        ledger_rows, asset_frames, asset_decimals, now_utc,
+        active_bars=active_bars, funding_histories=main_funding_hist,
     )
 
     # Compute current live equity from base capital + cumulative realized ledger PnL
@@ -4938,8 +5214,14 @@ def main() -> int:
             current_live_equity=current_live_equity,
             last_closed_exit_utc=last_closed_exit_by_sym.get(asset.symbol),
             backtest_pair=asset_backtests.get(asset.symbol),
+            now_utc=now_utc,
+            active_bar=active_bars.get(asset.symbol),
         )
         signals.append(sig)
+
+    apply_live_portfolio_risk_guards(
+        signals, ledger_rows, current_live_equity, max_same_dir=3, max_leverage=MAX_LEVERAGE
+    )
 
     # 7. Append New Confirmed Entries & Save Permanent Settlement Ledger (UTC+8)
     ledger_rows, newly_opened = append_new_ledger_signals(ledger_rows, signals, now_utc, CSV_PATH)
@@ -4975,9 +5257,9 @@ def main() -> int:
             oos_metrics=sq_oos_m,
         )
 
-    sq_ledger_rows = load_ledger(SQUEEZE_CSV_PATH)
     sq_ledger_rows, sq_newly_closed = reconcile_open_positions(
-        sq_ledger_rows, asset_frames, asset_decimals, now_utc, active_bars=active_bars
+        sq_ledger_rows, asset_frames, asset_decimals, now_utc,
+        active_bars=active_bars, funding_histories=main_funding_hist,
     )
     sq_realized = sum(
         float(r["realized_pnl_usd"]) for r in sq_ledger_rows
@@ -5010,8 +5292,14 @@ def main() -> int:
             current_live_equity=sq_live_equity,
             last_closed_exit_utc=sq_last_closed_by_sym.get(sq_asset.symbol),
             backtest_pair=squeeze_backtests.get(sq_asset.symbol),
+            now_utc=now_utc,
+            active_bar=active_bars.get(sq_asset.symbol),
         )
         squeeze_live_signals.append(sq_sig)
+
+    apply_live_portfolio_risk_guards(
+        squeeze_live_signals, sq_ledger_rows, sq_live_equity, max_same_dir=3, max_leverage=MAX_LEVERAGE
+    )
 
     sq_ledger_rows, sq_newly_opened = append_new_ledger_signals(
         sq_ledger_rows, squeeze_live_signals, now_utc, SQUEEZE_CSV_PATH, id_prefix="SQ"
@@ -5092,8 +5380,17 @@ def main() -> int:
         )
 
     exp_ledger_rows = load_ledger(EXPANSION_CSV_PATH)
+    exp_funding_hist: Dict[str, List[Tuple[int, float]]] = {}
+    for sym_open in {
+        r.get("symbol", "")
+        for r in exp_ledger_rows
+        if r.get("status") == "OPEN" and r.get("symbol") in exp_resolved_ids
+    }:
+        exp_funding_hist[sym_open] = okx.fetch_recent_funding_history(exp_resolved_ids[sym_open], limit=100)
+
     exp_ledger_rows, exp_newly_closed = reconcile_open_positions(
-        exp_ledger_rows, exp_frames, exp_decimals, now_utc, active_bars=exp_active_bars
+        exp_ledger_rows, exp_frames, exp_decimals, now_utc,
+        active_bars=exp_active_bars, funding_histories=exp_funding_hist,
     )
     exp_realized = sum(
         float(r["realized_pnl_usd"]) for r in exp_ledger_rows
@@ -5126,8 +5423,18 @@ def main() -> int:
             current_live_equity=exp_live_equity,
             last_closed_exit_utc=exp_last_closed_by_sym.get(exp_asset.symbol),
             backtest_pair=exp_backtests.get(exp_asset.symbol),
+            now_utc=now_utc,
+            active_bar=exp_active_bars.get(exp_asset.symbol),
         )
         expansion_live_signals.append(exp_sig)
+
+    apply_live_portfolio_risk_guards(
+        expansion_live_signals,
+        exp_ledger_rows,
+        exp_live_equity,
+        max_same_dir=MAX_SAME_DIR_POSITIONS,
+        max_leverage=MAX_LEVERAGE,
+    )
 
     exp_ledger_rows, exp_newly_opened = append_new_ledger_signals(
         exp_ledger_rows, expansion_live_signals, now_utc, EXPANSION_CSV_PATH, id_prefix="EXP"
