@@ -3381,9 +3381,33 @@ def generate_html_report(
             new_entry_summaries.append(
                 f"{s.symbol} {dir_zh} @ ${fmt_price(s.entry_price, d)}（掛止損 ${fmt_price(s.initial_sl, d)}）"
             )
-            r_dist = abs((s.entry_price or 0.0) - (s.initial_sl or 0.0))
-            tp1 = (s.entry_price + r_dist) if is_long else (s.entry_price - r_dist)
-            tp2 = (s.entry_price + 2.0 * r_dist) if is_long else (s.entry_price - 2.0 * r_dist)
+            ep_new = float(s.entry_price or s.close_price)
+            sl_new = float(s.initial_sl or 0.0)
+            qty_new = float(s.position_qty or 0.0)
+            risk_new = float(s.risk_usd or (BASE_CAPITAL_USD * RISK_PCT))
+            upnl_new = (s.close_price - ep_new) * qty_new if is_long else (ep_new - s.close_price) * qty_new
+            upnl_r_new = (upnl_new / risk_new) if risk_new > 0 else 0.0
+            upnl_cls_new = "pos" if upnl_new >= 0 else "neg"
+            total_init_upnl += upnl_new
+            holding_count += 1
+            sl_dist_new = (
+                ((s.close_price - sl_new) / s.close_price * 100.0 if is_long else (sl_new - s.close_price) / s.close_price * 100.0)
+                if (s.close_price > 0 and sl_new > 0) else 0.0
+            )
+            sl_cls_new = "neg" if sl_dist_new <= 0 else ("neu" if sl_dist_new < 1.5 else "pos")
+            sl_str_new = f"觸及止損線 ({sl_dist_new:+.2f}%)" if sl_dist_new <= 0 else f"緩衝 +{sl_dist_new:.2f}%"
+            asset_live_meta.update({
+                "holding": True,
+                "direction": s.action,
+                "entryPrice": ep_new,
+                "entryTsMs": int(s.candle_open_ts_ms),
+                "trailingSl": sl_new,
+                "qty": qty_new,
+                "riskUsd": risk_new,
+            })
+            r_dist = abs(ep_new - sl_new)
+            tp1 = (ep_new + r_dist) if is_long else (ep_new - r_dist)
+            tp2 = (ep_new + 2.0 * r_dist) if is_long else (ep_new - 2.0 * r_dist)
             plan_html = f"""
             <div class="focus-panel focus-new">
               {_render_confidence_bar(s)}
@@ -3400,6 +3424,10 @@ def generate_html_report(
               <div class="focus-meta-row">
                 <span>建議倉位 <b>{s.position_qty:.4f} {sym_id}</b> ({s.leverage:.2f}x)</span>
                 <span>風險 <b>${s.risk_usd:.2f}</b></span>
+              </div>
+              <div class="sl-bar-row" style="margin-top:6px;">
+                <span>即時浮動 <span class="live-mini-tag" id="upnl-tag-{sym_id}">4H</span> <b class="{upnl_cls_new}" id="live-upnl-{sym_id}">${upnl_new:+.2f} <span class="f-sub">({upnl_r_new:+.2f}R)</span></b></span>
+                <span class="sl-pill {sl_cls_new}" id="live-sl-dist-{sym_id}">{sl_str_new}</span>
               </div>
               <div class="milestone-line">參考里程碑：1R <b>${fmt_price(tp1, d)}</b> ｜ 2R <b>${fmt_price(tp2, d)}</b>（追蹤止盈無上限）</div>
             </div>
@@ -3480,7 +3508,7 @@ def generate_html_report(
         live_assets_payload.append(asset_live_meta)
 
         active_signal_cards.append(f"""
-        <div class="sig-card {card_tone}" data-symbol="{sym_id}" data-inst="{html.escape(s.resolved_inst_id)}">
+        <div class="sig-card {card_tone}" id="card-{sym_id}" data-symbol="{sym_id}" data-inst="{html.escape(s.resolved_inst_id)}">
           <div class="sig-head">
             <div>
               <span class="sym-title">{sym_id}</span>
@@ -3679,7 +3707,11 @@ def generate_html_report(
     arena_tbody = "\n".join(arena_table_rows)
 
     sq_cards_html: List[str] = []
-    for s in sq_signals_list:
+    sq_signals_sorted = sorted(
+        sq_signals_list,
+        key=lambda x: 0 if x.action in ("LONG", "SHORT") else (1 if x.action == "HOLDING" else 2),
+    )
+    for s in sq_signals_sorted:
         d = s.price_decimals
         sym_id = html.escape(s.symbol)
         dom_key = f"SQ-{sym_id}"
@@ -3715,6 +3747,28 @@ def generate_html_report(
             c_tone = "tone-long" if is_long else "tone-short"
             b_cls = "badge-green" if is_long else "badge-red"
             b_txt = f"蓄力新單 {dir_zh}"
+            ep_sq = float(s.entry_price or s.close_price)
+            sl_sq = float(s.initial_sl or 0.0)
+            qty_sq = float(s.position_qty or 0.0)
+            risk_sq = float(s.risk_usd or (BASE_CAPITAL_USD * RISK_PCT))
+            upnl_sq = (s.close_price - ep_sq) * qty_sq if is_long else (ep_sq - s.close_price) * qty_sq
+            upnl_r_sq = (upnl_sq / risk_sq) if risk_sq > 0 else 0.0
+            upnl_cls_sq = "pos" if upnl_sq >= 0 else "neg"
+            sl_dist_sq = (
+                ((s.close_price - sl_sq) / s.close_price * 100.0 if is_long else (sl_sq - s.close_price) / s.close_price * 100.0)
+                if (s.close_price > 0 and sl_sq > 0) else 0.0
+            )
+            sl_cls_sq = "neg" if sl_dist_sq <= 0 else ("neu" if sl_dist_sq < 1.5 else "pos")
+            sl_str_sq = f"觸及止損線 ({sl_dist_sq:+.2f}%)" if sl_dist_sq <= 0 else f"緩衝 +{sl_dist_sq:.2f}%"
+            sq_meta.update({
+                "holding": True,
+                "direction": s.action,
+                "entryPrice": ep_sq,
+                "entryTsMs": int(s.candle_open_ts_ms),
+                "trailingSl": sl_sq,
+                "qty": qty_sq,
+                "riskUsd": risk_sq,
+            })
             p_html = f"""
             <div class="focus-panel focus-new">
               {_render_confidence_bar(s)}
@@ -3725,6 +3779,10 @@ def generate_html_report(
               <div class="focus-meta-row">
                 <span>建議倉位 <b>{s.position_qty:.4f} {sym_id}</b> ({s.leverage:.2f}x)</span>
                 <span>風險 <b>${s.risk_usd:.2f}</b></span>
+              </div>
+              <div class="sl-bar-row" style="margin-top:6px;">
+                <span>即時浮動 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span> <b class="{upnl_cls_sq}" id="live-upnl-{dom_key}">${upnl_sq:+.2f} <span class="f-sub">({upnl_r_sq:+.2f}R)</span></b></span>
+                <span class="sl-pill {sl_cls_sq}" id="live-sl-dist-{dom_key}">{sl_str_sq}</span>
               </div>
             </div>
             """
@@ -3785,7 +3843,7 @@ def generate_html_report(
             """
         live_assets_payload.append(sq_meta)
         sq_cards_html.append(f"""
-        <div class="sig-card {c_tone}">
+        <div class="sig-card {c_tone}" id="card-{dom_key}">
           <div class="sig-head">
             <div>
               <span class="sym-title">{sym_id}</span>
@@ -3849,7 +3907,11 @@ def generate_html_report(
     exp_wr = (exp_wins / len(exp_closed_rows) * 100.0) if exp_closed_rows else 0.0
 
     exp_cards_html: List[str] = []
-    for s in exp_signals_list:
+    exp_signals_sorted = sorted(
+        exp_signals_list,
+        key=lambda x: 0 if x.action in ("LONG", "SHORT") else (1 if x.action == "HOLDING" else 2),
+    )
+    for s in exp_signals_sorted:
         d = s.price_decimals
         sym_id = html.escape(s.symbol)
         dom_key = f"EXP-{sym_id}"
@@ -3945,6 +4007,28 @@ def generate_html_report(
             c_tone = "tone-long" if is_long else "tone-short"
             b_cls = "badge-green" if is_long else "badge-red"
             b_txt = f"擴充新單 {dir_zh}"
+            ep_ex = float(s.entry_price or s.close_price)
+            sl_ex = float(s.initial_sl or 0.0)
+            qty_ex = float(s.position_qty or 0.0)
+            risk_ex = float(s.risk_usd or (BASE_CAPITAL_USD * RISK_PCT))
+            upnl_ex = (s.close_price - ep_ex) * qty_ex if is_long else (ep_ex - s.close_price) * qty_ex
+            upnl_r_ex = (upnl_ex / risk_ex) if risk_ex > 0 else 0.0
+            upnl_cls_ex = "pos" if upnl_ex >= 0 else "neg"
+            sl_dist_ex = (
+                ((s.close_price - sl_ex) / s.close_price * 100.0 if is_long else (sl_ex - s.close_price) / s.close_price * 100.0)
+                if (s.close_price > 0 and sl_ex > 0) else 0.0
+            )
+            sl_cls_ex = "neg" if sl_dist_ex <= 0 else ("neu" if sl_dist_ex < 1.5 else "pos")
+            sl_str_ex = f"觸及止損線 ({sl_dist_ex:+.2f}%)" if sl_dist_ex <= 0 else f"緩衝 +{sl_dist_ex:.2f}%"
+            exp_meta.update({
+                "holding": True,
+                "direction": s.action,
+                "entryPrice": ep_ex,
+                "entryTsMs": int(s.candle_open_ts_ms),
+                "trailingSl": sl_ex,
+                "qty": qty_ex,
+                "riskUsd": risk_ex,
+            })
             p_html = f"""
             <div class="focus-panel focus-new">
               {_render_confidence_bar(s)}
@@ -3955,6 +4039,10 @@ def generate_html_report(
               <div class="focus-meta-row">
                 <span>建議倉位 <b>{s.position_qty:.4f} {sym_id}</b> ({s.leverage:.2f}x)</span>
                 <span>風險 <b>${s.risk_usd:.2f}</b></span>
+              </div>
+              <div class="sl-bar-row" style="margin-top:6px;">
+                <span>即時浮動 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span> <b class="{upnl_cls_ex}" id="live-upnl-{dom_key}">${upnl_ex:+.2f} <span class="f-sub">({upnl_r_ex:+.2f}R)</span></b></span>
+                <span class="sl-pill {sl_cls_ex}" id="live-sl-dist-{dom_key}">{sl_str_ex}</span>
               </div>
             </div>
             """
@@ -4015,7 +4103,7 @@ def generate_html_report(
             """
         live_assets_payload.append(exp_meta)
         exp_cards_html.append(f"""
-        <div class="sig-card {c_tone}">
+        <div class="sig-card {c_tone}" id="card-{dom_key}">
           <div class="sig-head">
             <div>
               <span class="sym-title">{sym_id}</span>{tier_badge_html}
@@ -4073,7 +4161,7 @@ def generate_html_report(
         "擴充 8 幣組（XRP / ZEC / NEAR / STRK / AERO / ZK / WIF / ENA）已上線獨立平行追蹤，待下一次確認訊號自動建倉並對帳。</td></tr>"
     )
 
-    # Priority Signal Ranking Board across ALL 14 strategy slots (Main 3 + Squeeze 3 + Expansion 8)
+    # Priority Signal Ranking Board + Always-Visible All-Strategy Open Positions Overview (Main 3 + Squeeze 3 + Expansion 8)
     all_pool_slots: List[Tuple[str, LiveSignal]] = (
         [("主趨勢", s) for s in signals if not s.watch_only]
         + [("低波蓄力", s) for s in sq_signals_list]
@@ -4083,6 +4171,217 @@ def generate_html_report(
     hold_pool_entries = [(grp, s) for grp, s in all_pool_slots if s.action == "HOLDING"]
     new_pool_entries.sort(key=lambda x: (x[1].confidence_score or 0, x[1].hist_oos_pf or 0.0), reverse=True)
     hold_pool_entries.sort(key=lambda x: (x[1].confidence_score or 0, x[1].hist_oos_pf or 0.0), reverse=True)
+
+    # Refresh top callout banner across ALL 14 strategy slots so multi-strategy entries/holdings are never omitted
+    all_new_banner_items: List[str] = []
+    all_hold_banner_items: List[str] = []
+    for grp_b, s_b in all_pool_slots:
+        d_b = s_b.price_decimals
+        prefix_b = "" if grp_b == "主趨勢" else f"[{grp_b}] "
+        if s_b.action in ("LONG", "SHORT"):
+            dir_zh_b = "做多" if s_b.action == "LONG" else "做空"
+            all_new_banner_items.append(
+                f"{prefix_b}{s_b.symbol} {dir_zh_b} @ ${fmt_price(s_b.entry_price, d_b)}（掛止損 ${fmt_price(s_b.initial_sl, d_b)}）"
+            )
+        elif s_b.action == "HOLDING" and s_b.open_position_info:
+            dir_zh_b = "做多" if s_b.open_position_info.get("direction") == "LONG" else "做空"
+            all_hold_banner_items.append(
+                f"{prefix_b}{s_b.symbol} {dir_zh_b}（追蹤止損 ${fmt_price(s_b.trailing_sl, d_b)}）"
+            )
+
+    if all_new_banner_items:
+        action_banner_cls = "callout-entry"
+        hold_tail = (
+            f" ｜ 既有持倉續抱：{'、'.join(html.escape(x) for x in all_hold_banner_items)}"
+            if all_hold_banner_items else ""
+        )
+        action_banner_html = (
+            f"🎯 <strong>本根 4H 觸發新單：</strong>{' ｜ '.join(html.escape(x) for x in all_new_banner_items)}{hold_tail}"
+        )
+    elif blackout.is_blackout and blackout.active_event:
+        ev = blackout.active_event
+        unlock_ts_ms = int((ev.event_utc + timedelta(hours=BLACKOUT_AFTER_HOURS)).timestamp() * 1000)
+        hold_hint = f"；既有持倉續抱（{'、'.join(html.escape(x) for x in all_hold_banner_items)}）" if all_hold_banner_items else ""
+        action_banner_cls = "callout-danger"
+        action_banner_html = (
+            f"🚨 <strong>數據熔斷暫停開新單：</strong>{html.escape(ev.title)}（{html.escape(ev.event_tw_str)}），"
+            f"預計 <strong id=\"blackout-countdown\" data-unlock-ms=\"{unlock_ts_ms}\">{blackout.minutes_to_unlock} 分鐘</strong>後解除{hold_hint}。"
+        )
+    elif all_hold_banner_items:
+        action_banner_cls = "callout-hold"
+        action_banner_html = (
+            f"📌 <strong>目前無新進場訊號，全池維持持倉：</strong>{' ｜ '.join(html.escape(x) for x in all_hold_banner_items)} — 交易所止損單對齊青色追蹤價即可。"
+        )
+    else:
+        action_banner_cls = "callout-idle"
+        action_banner_html = "⏸️ <strong>目前全策略池無持倉、無新進場訊號：</strong>空手觀望，等待下一根 4H 收盤確認。"
+
+    # Build dedicated First-Screen All-Strategy Open Positions Overview across Main + Squeeze + Expansion
+    sleeve_open_specs = [
+        ("主趨勢", "MAIN", open_rows, {s.symbol: s for s in signals if not s.watch_only}, "ledger", ""),
+        ("低波蓄力", "SQ", sq_open_rows, {s.symbol: s for s in sq_signals_list}, "arena", "SQ-"),
+        ("擴充池", "EXP", exp_open_rows, {s.symbol: s for s in exp_signals_list}, "arena", "EXP-"),
+    ]
+    open_board_rows: List[str] = []
+    seen_open_keys = set()
+    for grp_lbl, slot_pfx, l_open_rows, sig_by_sym, target_tab, card_pfx in sleeve_open_specs:
+        # Merge ledger OPEN rows with any in-memory new/holding signals so unit tests & live runs stay 100% synced
+        merged_items: List[Tuple[Optional[Dict[str, str]], Optional[LiveSignal]]] = []
+        for r_op in l_open_rows:
+            sym_op = r_op.get("symbol", "")
+            if sym_op:
+                seen_open_keys.add((slot_pfx, sym_op))
+                merged_items.append((r_op, sig_by_sym.get(sym_op)))
+        for sym_s, sig_s in sig_by_sym.items():
+            if (slot_pfx, sym_s) not in seen_open_keys and sig_s.action in ("LONG", "SHORT", "HOLDING"):
+                seen_open_keys.add((slot_pfx, sym_s))
+                merged_items.append((sig_s.open_position_info, sig_s))
+
+        for r_op, sig_op in merged_items:
+            sym_op = (r_op.get("symbol") if r_op else None) or (sig_op.symbol if sig_op else "")
+            if not sym_op:
+                continue
+            d_op = sig_op.price_decimals if sig_op is not None else 4
+            inst_op = (
+                sig_op.resolved_inst_id if sig_op is not None
+                else ((r_op.get("inst_id") if r_op else "") or f"{sym_op}-USDT-SWAP")
+            )
+            dir_op = (
+                (r_op.get("direction") if r_op else None)
+                or (sig_op.action if (sig_op and sig_op.action in ("LONG", "SHORT")) else None)
+                or (sig_op.raw_tech_signal if sig_op else "LONG")
+            )
+            is_long_op = (dir_op == "LONG")
+            is_new_op = bool(sig_op is not None and sig_op.action in ("LONG", "SHORT"))
+            ep_op = float(
+                (r_op.get("entry_price") if (r_op and r_op.get("entry_price")) else None)
+                or (sig_op.entry_price if (sig_op and sig_op.entry_price) else None)
+                or (sig_op.close_price if sig_op else 0.0)
+            )
+            tsl_op = float(
+                (r_op.get("trailing_sl") if (r_op and r_op.get("trailing_sl")) else None)
+                or (sig_op.trailing_sl if (sig_op and sig_op.trailing_sl) else None)
+                or (sig_op.initial_sl if (sig_op and sig_op.initial_sl) else 0.0)
+            )
+            qty_op = float(
+                (r_op.get("qty") if (r_op and r_op.get("qty")) else None)
+                or (sig_op.position_qty if (sig_op and sig_op.position_qty) else 0.0)
+            )
+            risk_op = float(
+                (r_op.get("risk_usd") if (r_op and r_op.get("risk_usd")) else None)
+                or (sig_op.risk_usd if (sig_op and sig_op.risk_usd) else (BASE_CAPITAL_USD * RISK_PCT))
+            )
+            entry_ts_op = int(float(
+                (r_op.get("entry_ts_ms") if (r_op and r_op.get("entry_ts_ms")) else None)
+                or (sig_op.candle_open_ts_ms if sig_op else 0)
+            ))
+            entry_tw_op = (
+                (r_op.get("entry_time_tw") if (r_op and r_op.get("entry_time_tw")) else None)
+                or (sig_op.candle_close_tw if sig_op else "—")
+            )
+            close_op = float(sig_op.close_price) if sig_op is not None else ep_op
+            strat_op = (sig_op.strategy if sig_op else None) or (r_op.get("strategy", "") if r_op else "")
+
+            upnl_op = (close_op - ep_op) * qty_op if is_long_op else (ep_op - close_op) * qty_op
+            upnl_r_op = (upnl_op / risk_op) if risk_op > 0 else 0.0
+            upnl_cls_op = "pos" if upnl_op >= 0 else "neg"
+            sl_dist_op = (
+                ((close_op - tsl_op) / close_op * 100.0 if is_long_op else (tsl_op - close_op) / close_op * 100.0)
+                if (close_op > 0 and tsl_op > 0) else 0.0
+            )
+            sl_cls_op = "neg" if sl_dist_op <= 0 else ("neu" if sl_dist_op < 1.5 else "pos")
+            sl_str_op = f"觸及止損線 ({sl_dist_op:+.2f}%)" if sl_dist_op <= 0 else f"緩衝 +{sl_dist_op:.2f}%"
+
+            open_dom_key = f"OPEN-{slot_pfx}-{sym_op}"
+            live_assets_payload.append({
+                "symbol": sym_op,
+                "domKey": open_dom_key,
+                "isPrimary": False,
+                "instId": inst_op,
+                "decimals": d_op,
+                "close4h": close_op,
+                "holding": True,
+                "direction": dir_op,
+                "entryPrice": ep_op,
+                "entryTsMs": entry_ts_op,
+                "trailingSl": tsl_op,
+                "qty": qty_op,
+                "riskUsd": risk_op,
+            })
+
+            grp_tag_cls = "tag-macro" if grp_lbl == "主趨勢" else "tag-tech"
+            tier_extra = ""
+            if grp_lbl == "擴充池" and sym_op in EXPANSION_COIN_META:
+                cm_op = EXPANSION_COIN_META[sym_op]
+                tier_extra = (
+                    f' <span class="badge {cm_op["tier_cls"]}" style="font-size:0.66rem;padding:1px 6px;">'
+                    f'{html.escape(cm_op["tier"])}</span>'
+                )
+            dir_badge_op = (
+                '<span class="badge badge-green">做多 LONG</span>'
+                if is_long_op else '<span class="badge badge-red">做空 SHORT</span>'
+            )
+            state_badge_op = (
+                f'<span class="badge badge-cyan" id="live-badge-{open_dom_key}">🆕 本輪新開倉</span>'
+                if is_new_op else f'<span class="badge badge-slate" id="live-badge-{open_dom_key}">持倉追蹤中</span>'
+            )
+            conf_html_op = "—"
+            if sig_op is not None and sig_op.confidence_score is not None:
+                g_cls_op, g_lbl_op = _grade_style(sig_op.confidence_grade or "C")
+                wr_op = f"{sig_op.hist_oos_wr_pct:.1f}%" if sig_op.hist_oos_wr_pct is not None else "—"
+                pf_op = fmt_pf(sig_op.hist_oos_pf) if sig_op.hist_oos_pf is not None else "—"
+                conf_html_op = (
+                    f'<strong class="cyan">{sig_op.confidence_score} 分</strong> '
+                    f'<span class="badge {g_cls_op}" style="font-size:0.66rem;padding:1px 6px;">{g_lbl_op}</span>'
+                    f'<br><span class="muted">OOS {wr_op} · PF {pf_op}</span>'
+                )
+
+            target_card_id = f"card-{card_pfx}{sym_op}" if card_pfx else f"card-{sym_op}"
+            jump_lbl = "看主帳本 ›" if grp_lbl == "主趨勢" else "看賽場卡片 ›"
+            jump_tab = "ledger" if grp_lbl == "主趨勢" else "arena"
+            jump_target = "panel-ledger" if grp_lbl == "主趨勢" else target_card_id
+
+            open_board_rows.append(f"""
+            <tr class="{'macro-row' if is_new_op else ''}">
+              <td><strong>{html.escape(sym_op)}</strong> <span class="mode-tag {grp_tag_cls}">{grp_lbl}</span>{tier_extra}<br><span class="muted">{html.escape(strat_op)}</span></td>
+              <td>{dir_badge_op}<br><div style="margin-top:4px;">{state_badge_op}</div></td>
+              <td><strong>${fmt_price(ep_op, d_op)}</strong><br><span class="muted">{html.escape(entry_tw_op)}</span></td>
+              <td><strong id="live-px-{open_dom_key}">${fmt_price(close_op, d_op)}</strong><br><span class="live-chg muted" id="live-chg-{open_dom_key}">4H 收盤</span></td>
+              <td><strong class="{upnl_cls_op}" style="font-size:0.96rem;" id="live-upnl-{open_dom_key}">${upnl_op:+.2f} <span class="f-sub">({upnl_r_op:+.2f}R)</span></strong> <span class="live-mini-tag" id="upnl-tag-{open_dom_key}">4H</span><br><span class="muted">倉位 {qty_op:.4f} {html.escape(sym_op)}</span></td>
+              <td><strong class="cyan">${fmt_price(tsl_op, d_op)}</strong><br><span class="sl-pill {sl_cls_op}" id="live-sl-dist-{open_dom_key}">{sl_str_op}</span></td>
+              <td>{conf_html_op}</td>
+              <td><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('{jump_tab}', '{html.escape(jump_target)}')">{jump_lbl}</button></td>
+            </tr>
+            """)
+
+    total_all_open = len(open_board_rows)
+    if open_board_rows:
+        open_positions_board_html = f"""
+        <div class="card priority-board" style="margin-bottom:14px;">
+          <div class="sec-head" style="margin-bottom:8px;">
+            <h2>📌 全策略池實盤開倉總覽（共 {total_all_open} 筆 OPEN｜主趨勢 {len(open_rows)} · 低波蓄力 {len(sq_open_rows)} · 擴充池 {len(exp_open_rows)}）</h2>
+            <div class="filter-btns">
+              <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 蓄力組 ({len(sq_open_rows)})</button>
+              <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 ({len(exp_open_rows)})</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>標的 / 策略組別</th><th>方向 / 狀態</th><th>進場價 / 時間</th><th>OKX 即時價</th><th>即時浮動盈虧</th><th>追蹤止損 / 緩衝</th><th>信心與 OOS 體質</th><th>明細跳轉</th></tr></thead>
+              <tbody>{''.join(open_board_rows)}</tbody>
+            </table>
+          </div>
+        </div>
+        """
+    else:
+        open_positions_board_html = f"""
+        <div class="card" style="margin-bottom:14px;padding:10px 14px;">
+          <div class="sec-head" style="margin-bottom:0;">
+            <span style="font-size:0.86rem;">📌 <strong>全策略池實盤開倉總覽：</strong>目前主趨勢 (0) · 低波蓄力組 (0) · 擴充 8 幣組 (0) 皆空手待命</span>
+            <button class="btn" onclick="switchTab('arena')">看多策略賽場 ›</button>
+          </div>
+        </div>
+        """
 
     scoring_legend = (
         "無洩漏雙軌計分模型（盲測 OOS S級 PF 4.25 → A級 1.61 → B級 1.35 → C級 0.96）：突破組看放量起爆+防追高(70)｜回踩組看溫和縮量+順EMA100並防爆量洗盤(70) ＋ 總經/8H等效費率順風(30)"
@@ -4096,6 +4395,11 @@ def generate_html_report(
             wr_s = f"{s.hist_oos_wr_pct:.1f}%" if s.hist_oos_wr_pct is not None else "—"
             pf_s = fmt_pf(s.hist_oos_pf) if s.hist_oos_pf is not None else "—"
             pay_s = fmt_pf(s.hist_oos_payoff) if s.hist_oos_payoff is not None else "—"
+            p_tab = "" if grp == "主趨勢" else "arena"
+            p_card = (
+                f"card-{s.symbol}" if grp == "主趨勢"
+                else (f"card-SQ-{s.symbol}" if grp == "低波蓄力" else f"card-EXP-{s.symbol}")
+            )
             p_rows.append(f"""
             <tr class="{'macro-row' if idx_p <= 2 else ''}">
               <td><strong>#{idx_p}</strong></td>
@@ -4104,6 +4408,7 @@ def generate_html_report(
               <td><strong class="cyan">{s.confidence_score or 0} 分</strong> <span class="badge {g_cls}">{g_lbl}</span><br><span class="muted">{html.escape(s.confidence_summary)}</span></td>
               <td>勝率 <strong>{wr_s}</strong><br><span class="muted">PF {pf_s} · 盈虧比 {pay_s}</span></td>
               <td>進場 <strong>${fmt_price(s.entry_price, d)}</strong><br><span class="neg">SL ${fmt_price(s.initial_sl, d)}</span></td>
+              <td><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('{p_tab}', '{html.escape(p_card)}')">看卡片 ›</button></td>
             </tr>
             """)
         priority_board_html = f"""
@@ -4114,41 +4419,7 @@ def generate_html_report(
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>順位</th><th>幣種 / 組別</th><th>方向</th><th>信心指數與關鍵理由</th><th>歷史 OOS 體質</th><th>參考價 / 止損</th></tr></thead>
-              <tbody>{''.join(p_rows)}</tbody>
-            </table>
-          </div>
-          <div class="muted" style="font-size:0.72rem;margin-top:8px;">{scoring_legend}</div>
-        </div>
-        """
-    elif hold_pool_entries:
-        p_rows = []
-        for idx_p, (grp, s) in enumerate(hold_pool_entries, 1):
-            d = s.price_decimals
-            g_cls, g_lbl = _grade_style(s.confidence_grade or "C")
-            dir_v = (s.open_position_info or {}).get("direction", s.raw_tech_signal)
-            dir_b = '<span class="badge badge-green">持倉多</span>' if dir_v == "LONG" else '<span class="badge badge-red">持倉空</span>'
-            wr_s = f"{s.hist_oos_wr_pct:.1f}%" if s.hist_oos_wr_pct is not None else "—"
-            pf_s = fmt_pf(s.hist_oos_pf) if s.hist_oos_pf is not None else "—"
-            p_rows.append(f"""
-            <tr>
-              <td><strong>#{idx_p}</strong></td>
-              <td><strong>{html.escape(s.symbol)}</strong> <span class="mode-tag tag-tech">{grp}</span></td>
-              <td>{dir_b}</td>
-              <td><strong class="cyan">{s.confidence_score or 0} 分</strong> <span class="badge {g_cls}">{g_lbl}</span> <span class="muted">{html.escape(s.confidence_summary)}</span></td>
-              <td>OOS 勝率 <strong>{wr_s}</strong> · PF <strong>{pf_s}</strong></td>
-              <td>進場 ${fmt_price(s.entry_price, d)} ｜ SL <span class="cyan">${fmt_price(s.trailing_sl, d)}</span></td>
-            </tr>
-            """)
-        priority_board_html = f"""
-        <div class="card priority-board" style="margin-bottom:14px;">
-          <div class="sec-head" style="margin-bottom:8px;">
-            <h2>🏆 持倉信心排行（目前無新單｜{len(hold_pool_entries)} 筆追蹤持倉中）</h2>
-            <span class="muted">下次 4H 觸發新單時會自動切換為開倉優先排行</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>順位</th><th>幣種 / 組別</th><th>狀態</th><th>進場信心指數</th><th>歷史 OOS 體質</th><th>進場 / 追蹤止損</th></tr></thead>
+              <thead><tr><th>順位</th><th>幣種 / 組別</th><th>方向</th><th>信心指數與關鍵理由</th><th>歷史 OOS 體質</th><th>參考價 / 止損</th><th>明細</th></tr></thead>
               <tbody>{''.join(p_rows)}</tbody>
             </table>
           </div>
@@ -4173,7 +4444,7 @@ def generate_html_report(
         priority_board_html = f"""
         <div class="card priority-board" style="margin-bottom:14px;">
           <div class="sec-head" style="margin-bottom:6px;">
-            <h2>🏆 開倉優先選幣雷達（本輪 14 槽皆空手觀望｜下根 4H 出訊號時自動評分排序）</h2>
+            <h2>🏆 開倉優先選幣雷達（本輪無新進場訊號｜下根 4H 出訊號時自動評分排序）</h2>
             <span class="muted">目前全池 OOS 歷史體質 Top 6 待命</span>
           </div>
           <div class="meta-pills" style="margin-bottom:6px;">{''.join(top_pills)}</div>
@@ -4414,13 +4685,15 @@ def generate_html_report(
         <div class="g-sub">{window_sub_html}</div>
       </div>
       <div class="glance-box" onclick="switchTab('ledger')">
-        <div class="g-lbl"><span>持倉即時浮動盈虧 <span class="live-mini-tag" id="total-upnl-tag">4H</span></span><span>看帳本 ›</span></div>
+        <div class="g-lbl"><span>主帳本即時浮動盈虧 <span class="live-mini-tag" id="total-upnl-tag">4H</span></span><span>看帳本 ›</span></div>
         <div class="g-val {total_upnl_cls}" id="total-live-upnl">{total_upnl_str}</div>
-        <div class="g-sub">持倉中 {len(open_rows)} 筆 ｜ 已結算 {len(closed_rows)} 筆（累計 ${cum_realized:+.2f}）</div>
+        <div class="g-sub">主帳本 OPEN {len(open_rows)}（累計 ${cum_realized:+.2f}）｜ 蓄力 OPEN {len(sq_open_rows)} · 擴充 OPEN {len(exp_open_rows)}</div>
       </div>
     </div>
 
     <div class="callout {action_banner_cls}">{action_banner_html}</div>
+
+    {open_positions_board_html}
 
     {priority_board_html}
 
@@ -4476,8 +4749,12 @@ def generate_html_report(
     <div class="tab-panel" id="panel-arena">
       <div class="sec-head">
         <h2>🏆 多策略實盤平行賽場（A ~ L 共 10 套方案同步追蹤對決）</h2>
-        <span class="muted">不覆蓋原趨勢帳本 ｜ 含大深度與中盤分級標註，各組獨立自動對帳並支援盤中即時止損</span>
+        <div class="filter-btns">
+          <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 低波蓄力組 (OPEN {len(sq_open_rows)})</button>
+          <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 (OPEN {len(exp_open_rows)})</button>
+        </div>
       </div>
+      <div class="muted" style="margin-bottom:10px;">不覆蓋原趨勢帳本 ｜ 含大深度與中盤分級標註，各組獨立自動對帳並支援盤中即時止損（開倉標的自動置頂）</div>
       <div class="table-wrap" style="margin-bottom:14px;">
         <table>
           <thead>
@@ -4494,7 +4771,7 @@ def generate_html_report(
         </table>
       </div>
 
-      <div class="sec-head">
+      <div class="sec-head" id="sec-squeeze">
         <h2>⚡ 低波蓄力組（VolSqueeze）即時訊號與壓縮狀態</h2>
         <span class="muted">只在 60 根最低 25% 低波動盤整起爆時出手，絕不追高</span>
       </div>
@@ -4532,7 +4809,7 @@ def generate_html_report(
         </table>
       </div>
 
-      <div class="sec-head" style="margin-top:20px;">
+      <div class="sec-head" id="sec-expansion" style="margin-top:20px;">
         <h2>🚀 擴充 8 幣組（大深度 6 檔 ＋ 中盤 2 檔）即時訊號與分級標註</h2>
         <span class="muted">藍標＝大深度主流（XRP/ZEC/NEAR/STRK/ZK/ENA）｜黃標＝中盤高爆發（AERO/WIF，大額留意深度）｜不干擾主帳本與 Discord 推播</span>
       </div>
@@ -4720,6 +4997,19 @@ __LIVE_SCRIPT__
       });
     }
 
+    function jumpToPosition(tabName, elId) {
+      if (tabName) switchTab(tabName);
+      setTimeout(() => {
+        const el = elId ? document.getElementById(elId) : null;
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.style.transition = 'box-shadow 0.3s ease';
+          el.style.boxShadow = '0 0 0 2px #38bdf8';
+          setTimeout(() => { el.style.boxShadow = ''; }, 1600);
+        }
+      }, 40);
+    }
+
     function filterLedger(mode) {
       document.querySelectorAll('#ledger-table tbody tr[data-status]').forEach(tr => {
         const st = tr.getAttribute('data-status');
@@ -4903,25 +5193,33 @@ __LIVE_SCRIPT__
 
       const REST_HOSTS = ['https://www.okx.com', 'https://aws.okx.com'];
       async function checkActiveBarSlBreach() {
+        const barCache = {};
         for (const asset of ASSETS) {
           if (!asset.holding || !(asset.trailingSl > 0)) continue;
-          for (const host of REST_HOSTS) {
-            try {
-              const res = await fetch(host + '/api/v5/market/candles?instId=' + encodeURIComponent(asset.instId) + '&bar=4H&limit=1');
-              if (!res.ok) continue;
-              const j = await res.json();
-              if (j && j.code === '0' && j.data && j.data[0]) {
-                const c = j.data[0];
-                const ts = Number(c[0]);
-                const high = Number(c[2]);
-                const low = Number(c[3]);
-                if (ts > (asset.entryTsMs || 0)) {
-                  const hit = asset.direction === 'LONG' ? (low <= asset.trailingSl) : (high >= asset.trailingSl);
-                  if (hit) markSlBreached(asset);
+          let c = barCache[asset.instId];
+          if (c === undefined) {
+            c = null;
+            for (const host of REST_HOSTS) {
+              try {
+                const res = await fetch(host + '/api/v5/market/candles?instId=' + encodeURIComponent(asset.instId) + '&bar=4H&limit=1');
+                if (!res.ok) continue;
+                const j = await res.json();
+                if (j && j.code === '0' && j.data && j.data[0]) {
+                  c = j.data[0];
+                  break;
                 }
-                break;
-              }
-            } catch (_) {}
+              } catch (_) {}
+            }
+            barCache[asset.instId] = c;
+          }
+          if (c) {
+            const ts = Number(c[0]);
+            const high = Number(c[2]);
+            const low = Number(c[3]);
+            if (ts > (asset.entryTsMs || 0)) {
+              const hit = asset.direction === 'LONG' ? (low <= asset.trailingSl) : (high >= asset.trailingSl);
+              if (hit) markSlBreached(asset);
+            }
           }
         }
       }
