@@ -1181,12 +1181,14 @@ def translate_reason_zh(reason: str) -> str:
         return "🛡️ 華爾街總經處於「避險防禦期」，自動攔截做多訊號保護本金"
     if "MACRO_RISK_ON_NO_SHORT" in reason:
         return "🚀 華爾街總經處於「風險開啟期」，自動攔截逆勢做空訊號"
-    if "CHANDELIER_2.5ATR_TRAIL_STOP" in reason:
-        return "觸發 2.5 倍 ATR 吊燈移動止損自動結算"
-    if "CHANDELIER_2.5ATR_CLOSE_BREACH" in reason:
-        return "4H 收盤跌破／突破最新吊燈移動止損線自動結算"
-    if "INTRADAY_2.5ATR_TRAIL_STOP" in reason:
-        return "盤中每小時巡檢觸及 2.5 倍 ATR 移動止損即時結算"
+    if "DYNAMIC_CLIMAX_TP2" in reason or "INTRADAY_DYNAMIC_CLIMAX_TP2" in reason:
+        return "🎯 觸發動態極值高潮止盈（100% 限價全平落袋）"
+    if "CHANDELIER_2.5ATR_TRAIL_STOP" in reason or "DYNAMIC_TRAIL_STOP" in reason:
+        return "觸發動態追蹤止損自動結算"
+    if "CHANDELIER_2.5ATR_CLOSE_BREACH" in reason or "DYNAMIC_CLOSE_BREACH" in reason:
+        return "4H 收盤跌破／突破最新動態追蹤止損線自動結算"
+    if "INTRADAY_2.5ATR_TRAIL_STOP" in reason or "INTRADAY_DYNAMIC_TRAIL_STOP" in reason:
+        return "盤中每小時巡檢觸及動態移動止損即時結算"
     if "A_Donchian_LONG" in reason:
         return "突破前 20 根高點且站上 EMA100 長期均線（順勢做多）"
     if "A_Donchian_SHORT" in reason:
@@ -1374,7 +1376,7 @@ def render_system_guide_html() -> str:
         <div class="guide-list">
           <div><b>步驟 1（看頂部三格燈號）：</b>確認是否為「🟢 可正常交易」且非數據熔斷期；看總經是偏多（風險開啟）還是偏空（避險防禦）。</div>
           <div><b>步驟 2（只挑高信心訊號）：</b>每 4 小時收盤（00/04/08/12/16/20 點）若有新單，看「🏆 本輪開倉優先挑選排行」，<b>優先挑 S 級（≥82分）或 A 級（68～81分）</b>下單，不必每筆都買。</div>
-          <div><b>步驟 3（進場必掛移動止損）：</b>照卡片上的「建議倉位」買入後，立刻在 OKX 或幣安掛上卡片顯示的「必掛初始止損價」。之後每 4 小時若卡片上青色的「追蹤止損價」往有利方向移動，把交易所止損單跟著改過去即可，讓獲利無上限奔跑！</div>
+          <div><b>步驟 3（動態掛單：移動止損 ＋ 雙階動態止盈）：</b>照卡片上的「建議倉位」買入後，立刻掛上「必掛初始止損」與「動態分批止盈 TP1／極值全平 TP2」。之後每 4 小時收盤，系統會依最新均線與波幅自動推升止損與止盈目標（橫盤滿 18 根自動收緊止損砍死單、急噴過熱先減倉鎖利、健康趨勢則一路上推不封頂），跟著卡片更新交易所掛單即可！</div>
         </div>
       </div>
 
@@ -1441,10 +1443,10 @@ def render_system_guide_html() -> str:
               <td>決定你抱不抱得住單！多幣種＋黃金＋美股低相關分散，就是為了把組合回撤壓低。</td>
             </tr>
             <tr>
-              <td><strong>2.5x ATR 吊燈止損</strong></td>
-              <td>ATR 是近 14 根 K 線平均波動幅度；止損設在「進場後最高價往下扣 2.5 倍 ATR」</td>
-              <td>只會往賺錢方向上移，絕不往回調寬</td>
-              <td>給正常洗盤足夠呼吸空間不被掃出場，一旦趨勢真正反轉超過 2.5 倍波幅就果斷獲利了結或停損。</td>
+              <td><strong>動態止損 ＋ 雙階動態止盈</strong></td>
+              <td>結合 2.5x ATR 吊燈追蹤、18 根停滯收緊 (1.65x)、過熱轉折鎖利，以及隨 EMA21 動態推升的 TP1 分批減倉／TP2 極值全平</td>
+              <td>止損單向收緊不倒退；止盈隨趨勢每 4H 自動推遠不封頂</td>
+              <td>解決「開倉固定死價位」與「暴漲暴跌後浮盈全數回吐」兩大痛點：插針高潮先分批落袋，主升段保留底倉吃滿大肥尾。</td>
             </tr>
             <tr>
               <td><strong>8H 等效資金費率</strong></td>

@@ -65,9 +65,14 @@ RISK_PCT = float(os.getenv("RISK_PCT", "0.02"))   # 2% risk per trade ($6 at $30
 MAX_LEVERAGE = 10.0                               # Max single-position & total portfolio leverage cap
 CHANDELIER_ATR_MULT = 2.5                         # 2.5x ATR initial SL & Chandelier Trailing Stop
 
-# Realistic Execution Friction (matches 2-year tournament)
+# Realistic Execution Friction & Dynamic Exit Parameters (Pure-Technical v2.1)
+MAKER_FEE = 0.0002                                # 0.02% limit TP exit on perpetual swaps
 TAKER_FEE = 0.0005                                # 0.05% market entry & stop exit
 SLIPPAGE_PCT = 0.0002                             # 0.02% adverse market slippage
+TP_PENETRATION_PCT = 0.0005                       # 0.05% conservative limit penetration required for TP fill
+STAGNATION_DECAY_BARS = 18                        # 18 confirmed 4H bars (72h) dead-money stagnation threshold
+STAGNATION_MIN_PEAK_R = 0.45                      # Tighten SL if peak MFE < +0.45R after 18 bars
+STAGNATION_ATR_MULT = 1.65                        # Tightened ATR stop multiplier on stagnant trades
 
 # Data Depth & IS/OOS Split
 TARGET_4H_BARS_ACTIVE = 4380                      # 2 full years of confirmed 4H bars
@@ -760,6 +765,12 @@ class LiveSignal:
     venue: str = "OKX_SWAP"
     spread_bps: Optional[float] = None
     next_earnings_str: str = ""
+    tp1_price: Optional[float] = None
+    tp2_price: Optional[float] = None
+    tp1_pct: int = 0
+    tp1_hit: bool = False
+    partial_pnl_usd: float = 0.0
+    sl_stage: str = "2.5x ATR 吊燈"
 
 
 # ==============================================================================
@@ -1502,6 +1513,97 @@ def compute_position_size(
     return (qty, notional, leverage, eff_risk, stop_dist)
 
 
+def compute_dynamic_exit_targets(
+    direction: int,
+    entry_price: float,
+    stop_dist: float,
+    cur_sl: float,
+    ext_price: float,
+    o_i: float,
+    h_i: float,
+    l_i: float,
+    c_i: float,
+    atr_i: float,
+    ema21_i: float,
+    bars_held: int,
+    tp1_done: bool,
+    is_gold: bool = False,
+    venue: str = "OKX_SWAP",
+) -> Tuple[float, Optional[float], Optional[float], float, str]:
+    """
+    Pure-Technical Dynamic Stop-Loss & Dual-Stage Dynamic Take-Profit Engine (Zero-Repaint):
+    - Evaluated strictly on confirmed 4H bar closes to produce exchange-placeable orders for the next 4H bar.
+    - Dynamic Stop-Loss (`new_sl`, `sl_stage`):
+        1) Base: 2.5x ATR Chandelier stop ratcheting monotonically from `ext_price`.
+        2) Dead-Money Stagnation Decay: if `bars_held >= 18` (72h) and `peak_r < +0.45R`, tightens to `1.65x ATR`.
+        3) Climax Reversal Tightening (Gold low-beta regime): when `peak_r >= +2.0R`, bar extreme extends
+           `>= 3.2x ATR` beyond EMA21, and candle closes opposite to trend, tightens to `1.35x ATR` with `+0.15R` floor.
+    - Dual-Stage Dynamic Limit Take-Profit (`tp1_price` partial harvest, `tp2_price` extreme blow-off full exit):
+        * Gold (`is_gold=True`): TP1 (35%) = `max(2.4R, EMA21 ± 3.4 ATR)`; TP2 (100%) = `max(5.0R, EMA21 ± 5.5 ATR)`
+        * Binance Spot US Equities (`BINANCE_SPOT`): TP1 (30%) = `max(2.8R, EMA21 ± 3.8 ATR)`; TP2 (100%) = `max(6.5R, EMA21 ± 6.5 ATR)`
+        * Crypto Perps (`OKX_SWAP`): TP1 (25%) = `max(3.5R, EMA21 ± 4.5 ATR)`; TP2 (100%) = `max(9.0R, EMA21 ± 8.5 ATR)`
+      Targets rise/fall dynamically with EMA21 every 4H bar (uncapped in steady trends, harvesting blow-off spikes).
+    """
+    if atr_i <= 0 or math.isnan(atr_i) or stop_dist <= 0 or math.isnan(ema21_i):
+        return (cur_sl, None, None, 0.0, "2.5x ATR 吊燈")
+
+    peak_r = ((ext_price - entry_price) if direction == 1 else (entry_price - ext_price)) / stop_dist
+    mult = CHANDELIER_ATR_MULT
+    floor_r: Optional[float] = None
+    sl_stage = "2.5x ATR 吊燈"
+
+    if bars_held >= STAGNATION_DECAY_BARS and peak_r < STAGNATION_MIN_PEAK_R:
+        mult = STAGNATION_ATR_MULT
+        sl_stage = f"停滯收緊 {STAGNATION_ATR_MULT:.2f}x"
+
+    if is_gold:
+        r1, a1, tp1_frac = 1.4, 3.0, 0.35
+        r2, a2 = 3.2, 5.2
+        if tp1_done:
+            floor_r = 0.15
+            sl_stage = "已減倉35%保本鎖利"
+        dist_ema_atr = ((h_i - ema21_i) if direction == 1 else (ema21_i - l_i)) / atr_i
+        rev_bar = (c_i < o_i) if direction == 1 else (c_i > o_i)
+        if bars_held >= 1 and peak_r >= 2.0 and dist_ema_atr >= 3.2 and rev_bar:
+            mult = min(mult, 1.35)
+            floor_r = 0.15
+            sl_stage = "過熱轉折鎖利 1.35x"
+    elif venue == "BINANCE_SPOT":
+        r1, a1, tp1_frac = 1.5, 3.2, 0.30
+        r2, a2 = 3.5, 5.8
+        if tp1_done:
+            sl_stage = "已減倉30%續抱"
+    else:
+        r1, a1, tp1_frac = 2.6, 4.2, 0.25
+        r2, a2 = 6.5, 7.5
+        if tp1_done:
+            sl_stage = "已減倉25%續抱"
+
+    cand_sl = (ext_price - mult * atr_i) if direction == 1 else (ext_price + mult * atr_i)
+    if floor_r is not None:
+        fl = (entry_price + floor_r * stop_dist) if direction == 1 else (entry_price - floor_r * stop_dist)
+        cand_sl = max(cand_sl, fl) if direction == 1 else min(cand_sl, fl)
+    new_sl = max(cur_sl, cand_sl) if direction == 1 else min(cur_sl, cand_sl)
+
+    # Log-symmetric target pricing on SHORT so high-ATR short targets never collapse toward $0
+    pct_1r = stop_dist / max(entry_price, 1e-9)
+    pct_atr = atr_i / max(ema21_i, 1e-9)
+
+    tp1_price: Optional[float] = None
+    if not tp1_done:
+        if direction == 1:
+            tp1_price = max(entry_price * (1.0 + r1 * pct_1r), ema21_i * (1.0 + a1 * pct_atr), c_i * 1.002)
+        else:
+            tp1_price = min(entry_price / (1.0 + r1 * pct_1r), ema21_i / (1.0 + a1 * pct_atr), c_i * 0.998)
+
+    if direction == 1:
+        tp2_price = max(entry_price * (1.0 + r2 * pct_1r), ema21_i * (1.0 + a2 * pct_atr), (tp1_price or c_i) * 1.005)
+    else:
+        tp2_price = min(entry_price / (1.0 + r2 * pct_1r), ema21_i / (1.0 + a2 * pct_atr), (tp1_price or c_i) * 0.995)
+
+    return (new_sl, tp1_price, tp2_price, tp1_frac, sl_stage)
+
+
 # ==============================================================================
 # 5. Individual Asset & True 3-Coin Combined Portfolio Backtest (IS / OOS)
 # ==============================================================================
@@ -1561,12 +1663,13 @@ def run_single_asset_segment(
     end_idx: int,
     label: str,
 ) -> BacktestMetrics:
-    """Standalone single-asset 2.5x ATR Chandelier Trailing Stop backtest over [start_idx, end_idx)."""
+    """Standalone single-asset Dynamic TP/SL + Chandelier Trailing Stop backtest over [start_idx, end_idx)."""
     opens = df["open"].to_numpy()
     highs = df["high"].to_numpy()
     lows = df["low"].to_numpy()
     closes = df["close"].to_numpy()
     atrs = df["atr14"].to_numpy()
+    ema21s = df["ema21"].to_numpy()
     regimes = df["macro_regime_lag1"].to_numpy()
 
     period_str = (
@@ -1586,18 +1689,25 @@ def run_single_asset_segment(
     in_pos = False
     direction = 0
     entry_price = 0.0
+    stop_dist = 0.0
     sl_price = 0.0
+    tp1_price: Optional[float] = None
+    tp2_price: Optional[float] = None
+    tp1_frac = 0.25
+    tp1_done = False
     extreme_price = 0.0
     qty = 0.0
     risk_usd = 0.0
-    entry_fee = 0.0
+    realized_partial = 0.0
+    bars_held = 0
     pending_dir = 0
+    fee_rate = asset.fee_rate
+    maker_fee = fee_rate if asset.venue == "BINANCE_SPOT" else MAKER_FEE
 
     for i in range(start_idx, end_idx):
-        o_i, h_i, l_i, c_i, atr_i = opens[i], highs[i], lows[i], closes[i], atrs[i]
+        o_i, h_i, l_i, c_i, atr_i, ema21_i = opens[i], highs[i], lows[i], closes[i], atrs[i], ema21s[i]
 
         # 1) Execute pending market entry at bar i Open
-        fee_rate = asset.fee_rate
         if not in_pos and pending_dir != 0:
             prev_atr = atrs[i - 1]
             if prev_atr > 0 and not math.isnan(prev_atr) and o_i > 0:
@@ -1608,58 +1718,88 @@ def run_single_asset_segment(
                 )
                 sl_price = entry_price - stop_dist if direction == 1 else entry_price + stop_dist
                 if qty > 0 and risk_usd > 0 and sl_price > 0:
-                    entry_fee = qty * entry_price * fee_rate
+                    realized_partial = -qty * entry_price * fee_rate
                     in_pos = True
                     extreme_price = entry_price
+                    tp1_done = False
+                    tp1_price = None
+                    tp2_price = None
+                    bars_held = 1
 
                     # Conservative same-bar SL check on entry bar
                     if (direction == 1 and l_i <= sl_price) or (direction == -1 and h_i >= sl_price):
                         fill_sl = sl_price * (1.0 - SLIPPAGE_PCT) if direction == 1 else sl_price * (1.0 + SLIPPAGE_PCT)
                         gross = (fill_sl - entry_price) * qty if direction == 1 else (entry_price - fill_sl) * qty
-                        net = gross - entry_fee - qty * fill_sl * fee_rate
+                        net = realized_partial + gross - qty * fill_sl * fee_rate
                         equity += net
                         trade_pnls.append(net)
                         trade_rs.append(net / risk_usd)
                         in_pos = False
-                    elif atr_i > 0 and not math.isnan(atr_i):
-                        if direction == 1:
-                            extreme_price = max(extreme_price, h_i)
-                            sl_price = max(sl_price, extreme_price - CHANDELIER_ATR_MULT * atr_i)
-                        else:
-                            extreme_price = min(extreme_price, l_i)
-                            sl_price = min(sl_price, extreme_price + CHANDELIER_ATR_MULT * atr_i)
+                    else:
+                        extreme_price = max(extreme_price, h_i) if direction == 1 else min(extreme_price, l_i)
+                        sl_price, tp1_price, tp2_price, tp1_frac, _ = compute_dynamic_exit_targets(
+                            direction, entry_price, stop_dist, sl_price, extreme_price,
+                            o_i, h_i, l_i, c_i, atr_i, ema21_i, bars_held, tp1_done,
+                            is_gold=asset.is_gold, venue=asset.venue,
+                        )
                         if (direction == 1 and c_i <= sl_price) or (direction == -1 and c_i >= sl_price):
                             fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
                             gross = (fill_c - entry_price) * qty if direction == 1 else (entry_price - fill_c) * qty
-                            net = gross - entry_fee - qty * fill_c * fee_rate
+                            net = realized_partial + gross - qty * fill_c * fee_rate
                             equity += net
                             trade_pnls.append(net)
                             trade_rs.append(net / risk_usd)
                             in_pos = False
             pending_dir = 0
-        # 2) Manage open position (STRICT SL-FIRST + Close-Breach Settlement)
+        # 2) Manage open position (STRICT SL-FIRST -> Dynamic TP2 Full -> Dynamic TP1 Partial -> Ratchet + Close-Breach)
         elif in_pos:
+            bars_held += 1
             sl_hit = (l_i <= sl_price) if direction == 1 else (h_i >= sl_price)
             if sl_hit:
                 raw_exit = min(o_i, sl_price) if direction == 1 else max(o_i, sl_price)
                 fill_sl = raw_exit * (1.0 - SLIPPAGE_PCT) if direction == 1 else raw_exit * (1.0 + SLIPPAGE_PCT)
                 gross = (fill_sl - entry_price) * qty if direction == 1 else (entry_price - fill_sl) * qty
-                net = gross - entry_fee - qty * fill_sl * fee_rate
+                net = realized_partial + gross - qty * fill_sl * fee_rate
                 equity += net
                 trade_pnls.append(net)
                 trade_rs.append(net / risk_usd)
                 in_pos = False
-            elif atr_i > 0 and not math.isnan(atr_i):
-                if direction == 1:
-                    extreme_price = max(extreme_price, h_i)
-                    sl_price = max(sl_price, extreme_price - CHANDELIER_ATR_MULT * atr_i)
-                else:
-                    extreme_price = min(extreme_price, l_i)
-                    sl_price = min(sl_price, extreme_price + CHANDELIER_ATR_MULT * atr_i)
+            elif tp2_price is not None and (
+                (h_i >= tp2_price * (1.0 + TP_PENETRATION_PCT)) if direction == 1 else (l_i <= tp2_price * (1.0 - TP_PENETRATION_PCT))
+            ):
+                fill_tp2 = max(o_i, tp2_price) if direction == 1 else min(o_i, tp2_price)
+                gross = (fill_tp2 - entry_price) * qty if direction == 1 else (entry_price - fill_tp2) * qty
+                net = realized_partial + gross - qty * fill_tp2 * maker_fee
+                equity += net
+                trade_pnls.append(net)
+                trade_rs.append(net / risk_usd)
+                in_pos = False
+            else:
+                if (not tp1_done) and tp1_price is not None:
+                    tp1_hit = (
+                        (h_i >= tp1_price * (1.0 + TP_PENETRATION_PCT))
+                        if direction == 1
+                        else (l_i <= tp1_price * (1.0 - TP_PENETRATION_PCT))
+                    )
+                    if tp1_hit:
+                        fill_tp1 = max(o_i, tp1_price) if direction == 1 else min(o_i, tp1_price)
+                        q_close = qty * tp1_frac
+                        gross_p = (fill_tp1 - entry_price) * q_close if direction == 1 else (entry_price - fill_tp1) * q_close
+                        realized_partial += gross_p - q_close * fill_tp1 * maker_fee
+                        qty -= q_close
+                        tp1_done = True
+                        tp1_price = None
+
+                extreme_price = max(extreme_price, h_i) if direction == 1 else min(extreme_price, l_i)
+                sl_price, tp1_price, tp2_price, tp1_frac, _ = compute_dynamic_exit_targets(
+                    direction, entry_price, stop_dist, sl_price, extreme_price,
+                    o_i, h_i, l_i, c_i, atr_i, ema21_i, bars_held, tp1_done,
+                    is_gold=asset.is_gold, venue=asset.venue,
+                )
                 if (direction == 1 and c_i <= sl_price) or (direction == -1 and c_i >= sl_price):
                     fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
                     gross = (fill_c - entry_price) * qty if direction == 1 else (entry_price - fill_c) * qty
-                    net = gross - entry_fee - qty * fill_c * fee_rate
+                    net = realized_partial + gross - qty * fill_c * fee_rate
                     equity += net
                     trade_pnls.append(net)
                     trade_rs.append(net / risk_usd)
@@ -1668,7 +1808,7 @@ def run_single_asset_segment(
         # 3) Mark-to-market equity & drawdown tracking at every bar close
         unreal = 0.0
         if in_pos:
-            unreal = ((c_i - entry_price) * qty if direction == 1 else (entry_price - c_i) * qty) - entry_fee
+            unreal = realized_partial + ((c_i - entry_price) * qty if direction == 1 else (entry_price - c_i) * qty)
         mtm_eq = equity + unreal
         if mtm_eq > peak_equity:
             peak_equity = mtm_eq
@@ -1694,7 +1834,7 @@ def run_single_asset_segment(
         c_last = closes[end_idx - 1]
         fill_c = c_last * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_last * (1.0 + SLIPPAGE_PCT)
         gross = (fill_c - entry_price) * qty if direction == 1 else (entry_price - fill_c) * qty
-        net = gross - entry_fee - qty * fill_c * asset.fee_rate
+        net = realized_partial + gross - qty * fill_c * asset.fee_rate
         equity += net
         trade_pnls.append(net)
         trade_rs.append(net / risk_usd)
@@ -1749,6 +1889,7 @@ def run_combined_portfolio_backtest(
                 "close": float(df["close"].iloc[idx]),
                 "atr": float(df["atr14"].iloc[idx]),
                 "prev_atr": float(df["atr14"].iloc[idx - 1]),
+                "ema21": float(df["ema21"].iloc[idx]),
                 "regime": str(df["macro_regime_lag1"].iloc[idx]),
                 "sig": int(sigs[idx]),
                 "open_utc": df["open_time_utc"].iloc[idx],
@@ -1786,9 +1927,13 @@ def run_combined_portfolio_backtest(
                 bar = bar_lookup[sym].get(ts)
                 if bar is None:
                     continue
-                o_i, h_i, l_i, c_i, atr_i = bar["open"], bar["high"], bar["low"], bar["close"], bar["atr"]
+                o_i, h_i, l_i, c_i, atr_i, ema21_i = (
+                    bar["open"], bar["high"], bar["low"], bar["close"], bar["atr"], bar["ema21"]
+                )
                 last_close_map[sym] = c_i
                 pos = positions[sym]
+                fee_r = asset.fee_rate
+                maker_fee = fee_r if asset.venue == "BINANCE_SPOT" else MAKER_FEE
 
                 if pos is None and pending[sym] != 0:
                     prev_atr = bar["prev_atr"]
@@ -1810,29 +1955,27 @@ def run_combined_portfolio_backtest(
 
                         sl_p = entry_p - stop_dist if direction == 1 else entry_p + stop_dist
                         if qty > 0 and risk_usd > 0 and sl_p > 0:
-                            entry_fee = qty * entry_p * TAKER_FEE
+                            realized_partial = -qty * entry_p * fee_r
                             # Conservative entry-bar SL check
                             if (direction == 1 and l_i <= sl_p) or (direction == -1 and h_i >= sl_p):
                                 fill_sl = sl_p * (1.0 - SLIPPAGE_PCT) if direction == 1 else sl_p * (1.0 + SLIPPAGE_PCT)
                                 gross = (fill_sl - entry_p) * qty if direction == 1 else (entry_p - fill_sl) * qty
-                                net = gross - entry_fee - qty * fill_sl * TAKER_FEE
+                                net = realized_partial + gross - qty * fill_sl * fee_r
                                 equity += net
                                 trade_pnls.append(net)
                                 trade_rs.append(net / risk_usd)
                                 breakdown[sym] += 1
                             else:
-                                ext = entry_p
-                                if atr_i > 0 and not math.isnan(atr_i):
-                                    if direction == 1:
-                                        ext = max(ext, h_i)
-                                        sl_p = max(sl_p, ext - CHANDELIER_ATR_MULT * atr_i)
-                                    else:
-                                        ext = min(ext, l_i)
-                                        sl_p = min(sl_p, ext + CHANDELIER_ATR_MULT * atr_i)
+                                ext = max(entry_p, h_i) if direction == 1 else min(entry_p, l_i)
+                                sl_p, tp1_p, tp2_p, tp1_fr, _ = compute_dynamic_exit_targets(
+                                    direction, entry_p, stop_dist, sl_p, ext,
+                                    o_i, h_i, l_i, c_i, atr_i, ema21_i, 1, False,
+                                    is_gold=asset.is_gold, venue=asset.venue,
+                                )
                                 if (direction == 1 and c_i <= sl_p) or (direction == -1 and c_i >= sl_p):
                                     fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
                                     gross = (fill_c - entry_p) * qty if direction == 1 else (entry_p - fill_c) * qty
-                                    net = gross - entry_fee - qty * fill_c * TAKER_FEE
+                                    net = realized_partial + gross - qty * fill_c * fee_r
                                     equity += net
                                     trade_pnls.append(net)
                                     trade_rs.append(net / risk_usd)
@@ -1841,39 +1984,69 @@ def run_combined_portfolio_backtest(
                                     positions[sym] = {
                                         "dir": direction,
                                         "entry": entry_p,
+                                        "stop_dist": stop_dist,
                                         "sl": sl_p,
+                                        "tp1": tp1_p,
+                                        "tp2": tp2_p,
+                                        "tp1_frac": tp1_fr,
+                                        "tp1_done": False,
+                                        "bars_held": 1,
                                         "ext": ext,
                                         "qty": qty,
                                         "risk_usd": risk_usd,
-                                        "entry_fee": entry_fee,
+                                        "realized_partial": realized_partial,
+                                        "fee_rate": fee_r,
                                     }
                     pending[sym] = 0
 
                 elif pos is not None:
+                    pos["bars_held"] += 1
                     direction = pos["dir"]
                     sl_p = pos["sl"]
+                    tp2_p = pos["tp2"]
                     sl_hit = (l_i <= sl_p) if direction == 1 else (h_i >= sl_p)
                     if sl_hit:
                         raw_exit = min(o_i, sl_p) if direction == 1 else max(o_i, sl_p)
                         fill_sl = raw_exit * (1.0 - SLIPPAGE_PCT) if direction == 1 else raw_exit * (1.0 + SLIPPAGE_PCT)
                         gross = (fill_sl - pos["entry"]) * pos["qty"] if direction == 1 else (pos["entry"] - fill_sl) * pos["qty"]
-                        net = gross - pos["entry_fee"] - pos["qty"] * fill_sl * TAKER_FEE
+                        net = pos["realized_partial"] + gross - pos["qty"] * fill_sl * fee_r
                         equity += net
                         trade_pnls.append(net)
                         trade_rs.append(net / pos["risk_usd"])
                         breakdown[sym] += 1
                         positions[sym] = None
-                    elif atr_i > 0 and not math.isnan(atr_i):
-                        if direction == 1:
-                            pos["ext"] = max(pos["ext"], h_i)
-                            pos["sl"] = max(pos["sl"], pos["ext"] - CHANDELIER_ATR_MULT * atr_i)
-                        else:
-                            pos["ext"] = min(pos["ext"], l_i)
-                            pos["sl"] = min(pos["sl"], pos["ext"] + CHANDELIER_ATR_MULT * atr_i)
+                    elif tp2_p is not None and (
+                        (h_i >= tp2_p * (1.0 + TP_PENETRATION_PCT)) if direction == 1 else (l_i <= tp2_p * (1.0 - TP_PENETRATION_PCT))
+                    ):
+                        fill_tp2 = max(o_i, tp2_p) if direction == 1 else min(o_i, tp2_p)
+                        gross = (fill_tp2 - pos["entry"]) * pos["qty"] if direction == 1 else (pos["entry"] - fill_tp2) * pos["qty"]
+                        net = pos["realized_partial"] + gross - pos["qty"] * fill_tp2 * maker_fee
+                        equity += net
+                        trade_pnls.append(net)
+                        trade_rs.append(net / pos["risk_usd"])
+                        breakdown[sym] += 1
+                        positions[sym] = None
+                    else:
+                        if (not pos["tp1_done"]) and pos["tp1"] is not None:
+                            t1 = pos["tp1"]
+                            if (h_i >= t1 * (1.0 + TP_PENETRATION_PCT)) if direction == 1 else (l_i <= t1 * (1.0 - TP_PENETRATION_PCT)):
+                                fill_tp1 = max(o_i, t1) if direction == 1 else min(o_i, t1)
+                                q_c = pos["qty"] * pos["tp1_frac"]
+                                gp = (fill_tp1 - pos["entry"]) * q_c if direction == 1 else (pos["entry"] - fill_tp1) * q_c
+                                pos["realized_partial"] += gp - q_c * fill_tp1 * maker_fee
+                                pos["qty"] -= q_c
+                                pos["tp1_done"] = True
+                                pos["tp1"] = None
+                        pos["ext"] = max(pos["ext"], h_i) if direction == 1 else min(pos["ext"], l_i)
+                        pos["sl"], pos["tp1"], pos["tp2"], pos["tp1_frac"], _ = compute_dynamic_exit_targets(
+                            direction, pos["entry"], pos["stop_dist"], pos["sl"], pos["ext"],
+                            o_i, h_i, l_i, c_i, atr_i, ema21_i, pos["bars_held"], pos["tp1_done"],
+                            is_gold=asset.is_gold, venue=asset.venue,
+                        )
                         if (direction == 1 and c_i <= pos["sl"]) or (direction == -1 and c_i >= pos["sl"]):
                             fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
                             gross = (fill_c - pos["entry"]) * pos["qty"] if direction == 1 else (pos["entry"] - fill_c) * pos["qty"]
-                            net = gross - pos["entry_fee"] - pos["qty"] * fill_c * TAKER_FEE
+                            net = pos["realized_partial"] + gross - pos["qty"] * fill_c * fee_r
                             equity += net
                             trade_pnls.append(net)
                             trade_rs.append(net / pos["risk_usd"])
@@ -1896,7 +2069,7 @@ def run_combined_portfolio_backtest(
                 if pos is not None and sym in last_close_map:
                     c_cur = last_close_map[sym]
                     u = (c_cur - pos["entry"]) * pos["qty"] if pos["dir"] == 1 else (pos["entry"] - c_cur) * pos["qty"]
-                    unreal_total += u - pos["entry_fee"]
+                    unreal_total += pos["realized_partial"] + u
 
             mtm_eq = equity + unreal_total
             if mtm_eq > peak_equity:
@@ -1912,7 +2085,7 @@ def run_combined_portfolio_backtest(
                 c_last = last_close_map[sym]
                 fill_c = c_last * (1.0 - SLIPPAGE_PCT) if pos["dir"] == 1 else c_last * (1.0 + SLIPPAGE_PCT)
                 gross = (fill_c - pos["entry"]) * pos["qty"] if pos["dir"] == 1 else (pos["entry"] - fill_c) * pos["qty"]
-                net = gross - pos["entry_fee"] - pos["qty"] * fill_c * TAKER_FEE
+                net = pos["realized_partial"] + gross - pos["qty"] * fill_c * float(pos.get("fee_rate", TAKER_FEE))
                 equity += net
                 trade_pnls.append(net)
                 trade_rs.append(net / pos["risk_usd"])
@@ -1969,6 +2142,7 @@ def run_arena_portfolio_backtest(
                 "close": float(df["close"].iloc[idx]),
                 "atr": float(df["atr14"].iloc[idx]),
                 "prev_atr": float(df["atr14"].iloc[idx - 1]),
+                "ema21": float(df["ema21"].iloc[idx]),
                 "regime": str(df["macro_regime_lag1"].iloc[idx]),
                 "sig": int(sigs[idx]),
             }
@@ -2001,7 +2175,9 @@ def run_arena_portfolio_backtest(
                 bar = bar_lookup[slot_id].get(ts)
                 if bar is None:
                     continue
-                o_i, h_i, l_i, c_i, atr_i = bar["open"], bar["high"], bar["low"], bar["close"], bar["atr"]
+                o_i, h_i, l_i, c_i, atr_i, ema21_i = (
+                    bar["open"], bar["high"], bar["low"], bar["close"], bar["atr"], bar["ema21"]
+                )
                 last_close_map[slot_id] = c_i
                 pos = positions[slot_id]
 
@@ -2032,28 +2208,26 @@ def run_arena_portfolio_backtest(
                             risk_usd = qty * stop_dist
                         sl_p = entry_p - stop_dist if direction == 1 else entry_p + stop_dist
                         if qty > 0 and risk_usd > 0 and sl_p > 0:
-                            entry_fee = qty * entry_p * fee_r
+                            realized_partial = -qty * entry_p * fee_r
                             if (direction == 1 and l_i <= sl_p) or (direction == -1 and h_i >= sl_p):
                                 fill_sl = sl_p * (1.0 - SLIPPAGE_PCT) if direction == 1 else sl_p * (1.0 + SLIPPAGE_PCT)
                                 gross = (fill_sl - entry_p) * qty if direction == 1 else (entry_p - fill_sl) * qty
-                                net = gross - entry_fee - qty * fill_sl * fee_r
+                                net = realized_partial + gross - qty * fill_sl * fee_r
                                 equity += net
                                 trade_pnls.append(net)
                                 trade_rs.append(net / risk_usd)
                                 breakdown[slot_id] += 1
                             else:
-                                ext = entry_p
-                                if atr_i > 0 and not math.isnan(atr_i):
-                                    if direction == 1:
-                                        ext = max(ext, h_i)
-                                        sl_p = max(sl_p, ext - CHANDELIER_ATR_MULT * atr_i)
-                                    else:
-                                        ext = min(ext, l_i)
-                                        sl_p = min(sl_p, ext + CHANDELIER_ATR_MULT * atr_i)
+                                ext = max(entry_p, h_i) if direction == 1 else min(entry_p, l_i)
+                                sl_p, tp1_p, tp2_p, tp1_fr, _ = compute_dynamic_exit_targets(
+                                    direction, entry_p, stop_dist, sl_p, ext,
+                                    o_i, h_i, l_i, c_i, atr_i, ema21_i, 1, False,
+                                    is_gold=asset.is_gold, venue=asset.venue,
+                                )
                                 if (direction == 1 and c_i <= sl_p) or (direction == -1 and c_i >= sl_p):
                                     fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
                                     gross = (fill_c - entry_p) * qty if direction == 1 else (entry_p - fill_c) * qty
-                                    net = gross - entry_fee - qty * fill_c * fee_r
+                                    net = realized_partial + gross - qty * fill_c * fee_r
                                     equity += net
                                     trade_pnls.append(net)
                                     trade_rs.append(net / risk_usd)
@@ -2062,41 +2236,71 @@ def run_arena_portfolio_backtest(
                                     positions[slot_id] = {
                                         "dir": direction,
                                         "entry": entry_p,
+                                        "stop_dist": stop_dist,
                                         "sl": sl_p,
+                                        "tp1": tp1_p,
+                                        "tp2": tp2_p,
+                                        "tp1_frac": tp1_fr,
+                                        "tp1_done": False,
+                                        "bars_held": 1,
                                         "ext": ext,
                                         "qty": qty,
                                         "risk_usd": risk_usd,
-                                        "entry_fee": entry_fee,
+                                        "realized_partial": realized_partial,
                                         "fee_rate": fee_r,
                                         "is_spot": asset.venue == "BINANCE_SPOT",
                                     }
                     pending[slot_id] = 0
 
                 elif pos is not None:
+                    pos["bars_held"] += 1
                     d = pos["dir"]
                     sl_p = pos["sl"]
+                    tp2_p = pos["tp2"]
                     fee_r = float(pos.get("fee_rate", TAKER_FEE))
+                    maker_fee = fee_r if pos.get("is_spot") else MAKER_FEE
                     if (l_i <= sl_p) if d == 1 else (h_i >= sl_p):
                         raw_exit = min(o_i, sl_p) if d == 1 else max(o_i, sl_p)
                         fill_sl = raw_exit * (1.0 - SLIPPAGE_PCT) if d == 1 else raw_exit * (1.0 + SLIPPAGE_PCT)
                         gross = (fill_sl - pos["entry"]) * pos["qty"] if d == 1 else (pos["entry"] - fill_sl) * pos["qty"]
-                        net = gross - pos["entry_fee"] - pos["qty"] * fill_sl * fee_r
+                        net = pos["realized_partial"] + gross - pos["qty"] * fill_sl * fee_r
                         equity += net
                         trade_pnls.append(net)
                         trade_rs.append(net / pos["risk_usd"])
                         breakdown[slot_id] += 1
                         positions[slot_id] = None
-                    elif atr_i > 0 and not math.isnan(atr_i):
-                        if d == 1:
-                            pos["ext"] = max(pos["ext"], h_i)
-                            pos["sl"] = max(pos["sl"], pos["ext"] - CHANDELIER_ATR_MULT * atr_i)
-                        else:
-                            pos["ext"] = min(pos["ext"], l_i)
-                            pos["sl"] = min(pos["sl"], pos["ext"] + CHANDELIER_ATR_MULT * atr_i)
+                    elif tp2_p is not None and (
+                        (h_i >= tp2_p * (1.0 + TP_PENETRATION_PCT)) if d == 1 else (l_i <= tp2_p * (1.0 - TP_PENETRATION_PCT))
+                    ):
+                        fill_tp2 = max(o_i, tp2_p) if d == 1 else min(o_i, tp2_p)
+                        gross = (fill_tp2 - pos["entry"]) * pos["qty"] if d == 1 else (pos["entry"] - fill_tp2) * pos["qty"]
+                        net = pos["realized_partial"] + gross - pos["qty"] * fill_tp2 * maker_fee
+                        equity += net
+                        trade_pnls.append(net)
+                        trade_rs.append(net / pos["risk_usd"])
+                        breakdown[slot_id] += 1
+                        positions[slot_id] = None
+                    else:
+                        if (not pos["tp1_done"]) and pos["tp1"] is not None:
+                            t1 = pos["tp1"]
+                            if (h_i >= t1 * (1.0 + TP_PENETRATION_PCT)) if d == 1 else (l_i <= t1 * (1.0 - TP_PENETRATION_PCT)):
+                                fill_tp1 = max(o_i, t1) if d == 1 else min(o_i, t1)
+                                q_c = pos["qty"] * pos["tp1_frac"]
+                                gp = (fill_tp1 - pos["entry"]) * q_c if d == 1 else (pos["entry"] - fill_tp1) * q_c
+                                pos["realized_partial"] += gp - q_c * fill_tp1 * maker_fee
+                                pos["qty"] -= q_c
+                                pos["tp1_done"] = True
+                                pos["tp1"] = None
+                        pos["ext"] = max(pos["ext"], h_i) if d == 1 else min(pos["ext"], l_i)
+                        pos["sl"], pos["tp1"], pos["tp2"], pos["tp1_frac"], _ = compute_dynamic_exit_targets(
+                            d, pos["entry"], pos["stop_dist"], pos["sl"], pos["ext"],
+                            o_i, h_i, l_i, c_i, atr_i, ema21_i, pos["bars_held"], pos["tp1_done"],
+                            is_gold=asset.is_gold, venue=asset.venue,
+                        )
                         if (d == 1 and c_i <= pos["sl"]) or (d == -1 and c_i >= pos["sl"]):
                             fill_c = c_i * (1.0 - SLIPPAGE_PCT) if d == 1 else c_i * (1.0 + SLIPPAGE_PCT)
                             gross = (fill_c - pos["entry"]) * pos["qty"] if d == 1 else (pos["entry"] - fill_c) * pos["qty"]
-                            net = gross - pos["entry_fee"] - pos["qty"] * fill_c * fee_r
+                            net = pos["realized_partial"] + gross - pos["qty"] * fill_c * fee_r
                             equity += net
                             trade_pnls.append(net)
                             trade_rs.append(net / pos["risk_usd"])
@@ -2119,7 +2323,7 @@ def run_arena_portfolio_backtest(
                 if pos is not None and slot_id in last_close_map:
                     c_cur = last_close_map[slot_id]
                     u = (c_cur - pos["entry"]) * pos["qty"] if pos["dir"] == 1 else (pos["entry"] - c_cur) * pos["qty"]
-                    unreal_total += u - pos["entry_fee"]
+                    unreal_total += pos["realized_partial"] + u
 
             mtm_eq = equity + unreal_total
             if mtm_eq > peak_equity:
@@ -2135,7 +2339,7 @@ def run_arena_portfolio_backtest(
                 fee_r = float(pos.get("fee_rate", TAKER_FEE))
                 fill_c = c_last * (1.0 - SLIPPAGE_PCT) if pos["dir"] == 1 else c_last * (1.0 + SLIPPAGE_PCT)
                 gross = (fill_c - pos["entry"]) * pos["qty"] if pos["dir"] == 1 else (pos["entry"] - fill_c) * pos["qty"]
-                net = gross - pos["entry_fee"] - pos["qty"] * fill_c * fee_r
+                net = pos["realized_partial"] + gross - pos["qty"] * fill_c * fee_r
                 equity += net
                 trade_pnls.append(net)
                 trade_rs.append(net / pos["risk_usd"])
@@ -2223,7 +2427,8 @@ def compute_arena_live_stats(
                     ep = float(r["entry_price"])
                     qf = float(r["qty"])
                     cp = float(px_map[sym])
-                    raw_u = (cp - ep) * qf if dir_v == "LONG" else (ep - cp) * qf
+                    part_p = float(r.get("partial_pnl_usd") or 0.0)
+                    raw_u = part_p + ((cp - ep) * qf if dir_v == "LONG" else (ep - cp) * qf)
                     open_upnl_usd += raw_u * scale
                 open_labels.append(f"{sym}({short_tag}·{dir_zh})")
 
@@ -2277,6 +2482,12 @@ LEDGER_COLUMNS = [
     "cum_pnl_usd",
     "last_updated_tw",
     "notes",
+    "initial_qty",
+    "dynamic_tp1",
+    "dynamic_tp2",
+    "tp1_hit",
+    "partial_pnl_usd",
+    "sl_stage",
 ]
 
 
@@ -2309,11 +2520,12 @@ def reconcile_open_positions(
     asset_fees: Optional[Dict[str, float]] = None,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     """
-    Reconcile all OPEN rows in docs/live_signals.csv against confirmed 4H bars
-    strictly AFTER entry_ts_ms, plus intraday stop-loss check on the active unconfirmed 4H bar:
-    - Updates Chandelier 2.5x ATR Trailing Stop strictly on surviving confirmed bars (zero-repaint).
-    - Immediately settles at bar close if a newly ratcheted stop is already crossed by bar close
-      (preventing un-placeable exchange stop orders).
+    Reconcile all OPEN rows against confirmed 4H bars strictly AFTER entry_ts_ms,
+    plus intraday patrol on the active unconfirmed 4H bar:
+    - Recomputes Pure-Technical Dynamic Stop-Loss (2.5x ATR base + 18-bar stagnation tightening
+      + Gold climax reversal lock) and Dual-Stage Dynamic Take-Profit (TP1 partial + TP2 blow-off full)
+      strictly on surviving confirmed bars (zero-repaint).
+    - Immediately settles at bar close if a newly ratcheted stop is crossed by bar close.
     - Includes realized OKX funding settlements accrued while the position is open.
     Returns (updated_rows, newly_closed_rows).
     """
@@ -2332,23 +2544,77 @@ def reconcile_open_positions(
 
         d = asset_decimals.get(sym, 2)
         fee_rate = (asset_fees or {}).get(sym, TAKER_FEE)
+        inst_str = str(row.get("inst_id", ""))
+        is_gold = (sym == "GOLD")
+        venue = "BINANCE_SPOT" if (inst_str.endswith("USDT") and "-" not in inst_str) else "OKX_SWAP"
+        maker_fee = fee_rate if venue == "BINANCE_SPOT" else MAKER_FEE
+
         direction = 1 if row.get("direction") == "LONG" else -1
         entry_ts_ms = int(float(row["entry_ts_ms"]))
         entry_price = float(row["entry_price"])
         init_sl = float(row["initial_sl"])
-        qty = float(row["qty"])
-        risk_usd = float(row["risk_usd"]) if row.get("risk_usd") else abs(entry_price - init_sl) * qty
+        init_qty = float(row.get("initial_qty") or row["qty"])
+        row["initial_qty"] = f"{init_qty:.6f}"
+        qty_rem = init_qty
+        stop_dist = abs(entry_price - init_sl)
+        risk_usd = float(row["risk_usd"]) if row.get("risk_usd") else stop_dist * init_qty
         fr_events = (funding_histories or {}).get(sym) or []
+
+        # Seed initial dynamic TP1 & TP2 from entry bar
+        eb_sub = df[df["ts_ms"] <= entry_ts_ms]
+        eb = eb_sub.iloc[-1] if not eb_sub.empty else df.iloc[0]
+        _, tp1_cur, tp2_cur, tp1_frac, sl_stage = compute_dynamic_exit_targets(
+            direction, entry_price, stop_dist, init_sl, entry_price,
+            float(eb["open"]), float(eb["high"]), float(eb["low"]), float(eb["close"]),
+            float(eb["atr14"]), float(eb["ema21"]), 0, False,
+            is_gold=is_gold, venue=venue,
+        )
 
         # Replay deterministically over every confirmed bar strictly after entry bar
         sub = df[df["ts_ms"] > entry_ts_ms].sort_values("ts_ms")
         trail_sl = init_sl
         ext_price = entry_price
         acc_funding = 0.0
+        entry_fee_total = init_qty * entry_price * fee_rate
+        partial_gross = 0.0
+        partial_exit_fee = 0.0
+        tp1_done = False
+        bars_held = 0
         last_settled_ts = entry_ts_ms + 14_400_000
         closed_hit = False
 
+        def _finalize_close(exit_tw: str, fill_px: float, exit_fee_rate: float, reason_code: str) -> None:
+            gross_rem = (fill_px - entry_price) * qty_rem if direction == 1 else (entry_price - fill_px) * qty_rem
+            total_fee = entry_fee_total + partial_exit_fee + qty_rem * fill_px * exit_fee_rate
+            net_pnl = partial_gross + gross_rem - total_fee + acc_funding
+            r_mult = (net_pnl / risk_usd) if risk_usd > 0 else 0.0
+            p_tag = f" | TP1_PARTIAL_DONE" if tp1_done else ""
+            fr_tag = f" | FUNDING=${acc_funding:+.2f}" if abs(acc_funding) >= 0.005 else ""
+
+            row["status"] = "CLOSED"
+            row["qty"] = f"{init_qty:.6f}"
+            row["trailing_sl"] = f"{trail_sl:.{d}f}"
+            row["extreme_price"] = f"{ext_price:.{d}f}"
+            row["dynamic_tp1"] = ""
+            row["dynamic_tp2"] = ""
+            row["tp1_hit"] = "1" if tp1_done else "0"
+            row["partial_pnl_usd"] = ""
+            row["sl_stage"] = sl_stage
+            row["exit_time_tw"] = exit_tw
+            row["exit_price"] = f"{fill_px:.{d}f}"
+            row["fee_usd"] = f"{total_fee:.2f}"
+            row["realized_pnl_usd"] = f"{net_pnl:.2f}"
+            row["realized_r"] = f"{r_mult:+.2f}"
+            row["last_updated_tw"] = updated_tw
+            row["notes"] = f"CLOSED: {reason_code}{p_tag}{fr_tag}"
+            newly_closed.append(row)
+            logger.info(
+                "  Auto-settled %s %s (%s) [%s]: exit=%s, net_pnl=$%+.2f (%+.2fR)",
+                sym, row["direction"], row["signal_id"], reason_code, row["exit_price"], net_pnl, r_mult,
+            )
+
         for _, bar in sub.iterrows():
+            bars_held += 1
             b_open_ts = int(bar["ts_ms"])
             b_close_ts = b_open_ts + 14_400_000
             o_i = float(bar["open"])
@@ -2356,78 +2622,71 @@ def reconcile_open_positions(
             l_i = float(bar["low"])
             c_i = float(bar["close"])
             atr_i = float(bar["atr14"])
+            ema21_i = float(bar["ema21"])
 
             # 1) STRICT SL-FIRST check against current trailing_sl
             hit = (l_i <= trail_sl) if direction == 1 else (h_i >= trail_sl)
             if hit:
                 raw_exit = min(o_i, trail_sl) if direction == 1 else max(o_i, trail_sl)
                 fill_exit = raw_exit * (1.0 - SLIPPAGE_PCT) if direction == 1 else raw_exit * (1.0 + SLIPPAGE_PCT)
-                gross = (fill_exit - entry_price) * qty if direction == 1 else (entry_price - fill_exit) * qty
-                fee = qty * entry_price * fee_rate + qty * fill_exit * fee_rate
-                net_pnl = gross - fee + acc_funding
-                r_mult = (net_pnl / risk_usd) if risk_usd > 0 else 0.0
-                fr_tag = f" | FUNDING=${acc_funding:+.2f}" if abs(acc_funding) >= 0.005 else ""
-
-                row["status"] = "CLOSED"
-                row["trailing_sl"] = f"{trail_sl:.{d}f}"
-                row["extreme_price"] = f"{ext_price:.{d}f}"
-                row["exit_time_tw"] = fmt_tw(bar["close_time_utc"])
-                row["exit_price"] = f"{fill_exit:.{d}f}"
-                row["fee_usd"] = f"{fee:.2f}"
-                row["realized_pnl_usd"] = f"{net_pnl:.2f}"
-                row["realized_r"] = f"{r_mult:+.2f}"
-                row["last_updated_tw"] = updated_tw
-                row["notes"] = f"CLOSED: CHANDELIER_2.5ATR_TRAIL_STOP{fr_tag}"
-                newly_closed.append(row)
+                _finalize_close(fmt_tw(bar["close_time_utc"]), fill_exit, fee_rate, "DYNAMIC_TRAIL_STOP")
                 closed_hit = True
-                logger.info(
-                    "  Auto-settled %s %s (%s): exit=%s, net_pnl=$%+.2f (%+.2fR)",
-                    sym, row["direction"], row["signal_id"], row["exit_price"], net_pnl, r_mult
-                )
                 break
 
-            # Accrue realized funding settlements inside (b_open_ts, b_close_ts] on surviving bar
+            # 2) Dynamic TP2 (100% Full Climax Limit Exit)
+            tp2_hit = tp2_cur is not None and (
+                (h_i >= tp2_cur * (1.0 + TP_PENETRATION_PCT))
+                if direction == 1
+                else (l_i <= tp2_cur * (1.0 - TP_PENETRATION_PCT))
+            )
+            if tp2_hit and tp2_cur is not None:
+                fill_tp2 = max(o_i, tp2_cur) if direction == 1 else min(o_i, tp2_cur)
+                if fr_events:
+                    for ft, fr_rate in fr_events:
+                        if b_open_ts < ft <= b_close_ts:
+                            acc_funding += -(qty_rem * c_i * fr_rate) if direction == 1 else +(qty_rem * c_i * fr_rate)
+                _finalize_close(fmt_tw(bar["close_time_utc"]), fill_tp2, maker_fee, "DYNAMIC_CLIMAX_TP2")
+                closed_hit = True
+                break
+
+            # 3) Dynamic TP1 (Partial Limit Harvest)
+            if (not tp1_done) and tp1_cur is not None:
+                tp1_reached = (
+                    (h_i >= tp1_cur * (1.0 + TP_PENETRATION_PCT))
+                    if direction == 1
+                    else (l_i <= tp1_cur * (1.0 - TP_PENETRATION_PCT))
+                )
+                if tp1_reached:
+                    fill_tp1 = max(o_i, tp1_cur) if direction == 1 else min(o_i, tp1_cur)
+                    q_close = qty_rem * tp1_frac
+                    partial_gross += (fill_tp1 - entry_price) * q_close if direction == 1 else (entry_price - fill_tp1) * q_close
+                    partial_exit_fee += q_close * fill_tp1 * maker_fee
+                    qty_rem -= q_close
+                    tp1_done = True
+                    tp1_cur = None
+
+            # Accrue realized funding settlements inside (b_open_ts, b_close_ts] on surviving qty_rem
             if fr_events:
                 for ft, fr_rate in fr_events:
                     if b_open_ts < ft <= b_close_ts:
-                        acc_funding += -(qty * c_i * fr_rate) if direction == 1 else +(qty * c_i * fr_rate)
+                        acc_funding += -(qty_rem * c_i * fr_rate) if direction == 1 else +(qty_rem * c_i * fr_rate)
             last_settled_ts = b_close_ts
 
-            # 2) Ratchet Chandelier trailing stop strictly in favor of trade
+            # 4) Ratchet Dynamic SL & Recompute Dynamic TP1/TP2 strictly in favor of trade
             if atr_i > 0 and not math.isnan(atr_i):
-                if direction == 1:
-                    ext_price = max(ext_price, h_i)
-                    trail_sl = max(trail_sl, ext_price - CHANDELIER_ATR_MULT * atr_i)
-                else:
-                    ext_price = min(ext_price, l_i)
-                    trail_sl = min(trail_sl, ext_price + CHANDELIER_ATR_MULT * atr_i)
+                ext_price = max(ext_price, h_i) if direction == 1 else min(ext_price, l_i)
+                trail_sl, tp1_cur, tp2_cur, tp1_frac, sl_stage = compute_dynamic_exit_targets(
+                    direction, entry_price, stop_dist, trail_sl, ext_price,
+                    o_i, h_i, l_i, c_i, atr_i, ema21_i, bars_held, tp1_done,
+                    is_gold=is_gold, venue=venue,
+                )
 
                 # Close-Breach check: if bar close already crossed newly ratcheted stop, settle at close
                 close_breached = (c_i <= trail_sl) if direction == 1 else (c_i >= trail_sl)
                 if close_breached:
                     fill_exit = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
-                    gross = (fill_exit - entry_price) * qty if direction == 1 else (entry_price - fill_exit) * qty
-                    fee = qty * entry_price * fee_rate + qty * fill_exit * fee_rate
-                    net_pnl = gross - fee + acc_funding
-                    r_mult = (net_pnl / risk_usd) if risk_usd > 0 else 0.0
-                    fr_tag = f" | FUNDING=${acc_funding:+.2f}" if abs(acc_funding) >= 0.005 else ""
-
-                    row["status"] = "CLOSED"
-                    row["trailing_sl"] = f"{trail_sl:.{d}f}"
-                    row["extreme_price"] = f"{ext_price:.{d}f}"
-                    row["exit_time_tw"] = fmt_tw(bar["close_time_utc"])
-                    row["exit_price"] = f"{fill_exit:.{d}f}"
-                    row["fee_usd"] = f"{fee:.2f}"
-                    row["realized_pnl_usd"] = f"{net_pnl:.2f}"
-                    row["realized_r"] = f"{r_mult:+.2f}"
-                    row["last_updated_tw"] = updated_tw
-                    row["notes"] = f"CLOSED: CHANDELIER_2.5ATR_CLOSE_BREACH{fr_tag}"
-                    newly_closed.append(row)
+                    _finalize_close(fmt_tw(bar["close_time_utc"]), fill_exit, fee_rate, "DYNAMIC_CLOSE_BREACH")
                     closed_hit = True
-                    logger.info(
-                        "  Auto-settled (close-breach) %s %s (%s): close=%s crossed trail_sl=%s -> net_pnl=$%+.2f (%+.2fR)",
-                        sym, row["direction"], row["signal_id"], f"{c_i:.{d}f}", row["trailing_sl"], net_pnl, r_mult
-                    )
                     break
 
         if not closed_hit:
@@ -2435,46 +2694,65 @@ def reconcile_open_positions(
             prev_trail = float(row["trailing_sl"]) if row.get("trailing_sl") else trail_sl
             trail_sl = max(trail_sl, prev_trail) if direction == 1 else min(trail_sl, prev_trail)
 
-            # Intraday stop-loss check on active unconfirmed 4H candle (SL-only; never ratchets trailing_sl!)
+            # Intraday patrol on active unconfirmed 4H candle (SL-first -> pre-placed Limit TP2 -> pre-placed Limit TP1)
             ab = (active_bars or {}).get(sym)
             if ab is not None and int(ab["ts_ms"]) > entry_ts_ms:
                 ab_o = float(ab["open"])
                 ab_h = float(ab["high"])
                 ab_l = float(ab["low"])
-                intraday_hit = (ab_l <= trail_sl) if direction == 1 else (ab_h >= trail_sl)
-                if intraday_hit:
+                intraday_sl_hit = (ab_l <= trail_sl) if direction == 1 else (ab_h >= trail_sl)
+                if intraday_sl_hit:
                     raw_exit = min(ab_o, trail_sl) if direction == 1 else max(ab_o, trail_sl)
                     fill_exit = raw_exit * (1.0 - SLIPPAGE_PCT) if direction == 1 else raw_exit * (1.0 + SLIPPAGE_PCT)
                     if fr_events:
                         for ft, fr_rate in fr_events:
                             if last_settled_ts < ft <= now_ms:
-                                acc_funding += -(qty * fill_exit * fr_rate) if direction == 1 else +(qty * fill_exit * fr_rate)
-                    gross = (fill_exit - entry_price) * qty if direction == 1 else (entry_price - fill_exit) * qty
-                    fee = qty * entry_price * fee_rate + qty * fill_exit * fee_rate
-                    net_pnl = gross - fee + acc_funding
-                    r_mult = (net_pnl / risk_usd) if risk_usd > 0 else 0.0
-                    fr_tag = f" | FUNDING=${acc_funding:+.2f}" if abs(acc_funding) >= 0.005 else ""
-
-                    row["status"] = "CLOSED"
-                    row["trailing_sl"] = f"{trail_sl:.{d}f}"
-                    row["extreme_price"] = f"{ext_price:.{d}f}"
-                    row["exit_time_tw"] = updated_tw
-                    row["exit_price"] = f"{fill_exit:.{d}f}"
-                    row["fee_usd"] = f"{fee:.2f}"
-                    row["realized_pnl_usd"] = f"{net_pnl:.2f}"
-                    row["realized_r"] = f"{r_mult:+.2f}"
-                    row["last_updated_tw"] = updated_tw
-                    row["notes"] = f"CLOSED: INTRADAY_2.5ATR_TRAIL_STOP{fr_tag}"
-                    newly_closed.append(row)
+                                acc_funding += -(qty_rem * fill_exit * fr_rate) if direction == 1 else +(qty_rem * fill_exit * fr_rate)
+                    _finalize_close(updated_tw, fill_exit, fee_rate, "INTRADAY_DYNAMIC_TRAIL_STOP")
                     closed_hit = True
-                    logger.info(
-                        "  Intraday auto-settled %s %s (%s): active_low/high breached trail_sl=%s -> exit=%s, net_pnl=$%+.2f (%+.2fR)",
-                        sym, row["direction"], row["signal_id"], row["trailing_sl"], row["exit_price"], net_pnl, r_mult
-                    )
+                elif tp2_cur is not None and (
+                    (ab_h >= tp2_cur * (1.0 + TP_PENETRATION_PCT))
+                    if direction == 1
+                    else (ab_l <= tp2_cur * (1.0 - TP_PENETRATION_PCT))
+                ):
+                    fill_tp2 = max(ab_o, tp2_cur) if direction == 1 else min(ab_o, tp2_cur)
+                    if fr_events:
+                        for ft, fr_rate in fr_events:
+                            if last_settled_ts < ft <= now_ms:
+                                acc_funding += -(qty_rem * fill_tp2 * fr_rate) if direction == 1 else +(qty_rem * fill_tp2 * fr_rate)
+                    _finalize_close(updated_tw, fill_tp2, maker_fee, "INTRADAY_DYNAMIC_CLIMAX_TP2")
+                    closed_hit = True
+                elif (not tp1_done) and tp1_cur is not None and (
+                    (ab_h >= tp1_cur * (1.0 + TP_PENETRATION_PCT))
+                    if direction == 1
+                    else (ab_l <= tp1_cur * (1.0 - TP_PENETRATION_PCT))
+                ):
+                    fill_tp1 = max(ab_o, tp1_cur) if direction == 1 else min(ab_o, tp1_cur)
+                    q_close = qty_rem * tp1_frac
+                    partial_gross += (fill_tp1 - entry_price) * q_close if direction == 1 else (entry_price - fill_tp1) * q_close
+                    partial_exit_fee += q_close * fill_tp1 * maker_fee
+                    qty_rem -= q_close
+                    tp1_done = True
+                    tp1_cur = None
+                    if is_gold:
+                        fl = (entry_price + 0.15 * stop_dist) if direction == 1 else (entry_price - 0.15 * stop_dist)
+                        trail_sl = max(trail_sl, fl) if direction == 1 else min(trail_sl, fl)
+                        sl_stage = "已減倉35%保本鎖利"
+                    else:
+                        sl_stage = f"已減倉{int(round(tp1_frac * 100))}%續抱"
 
         if not closed_hit:
+            closed_frac = (init_qty - qty_rem) / init_qty if init_qty > 0 else 0.0
+            partial_net = (partial_gross - entry_fee_total * closed_frac - partial_exit_fee) if tp1_done else 0.0
+            row["qty"] = f"{qty_rem:.6f}"
+            row["notional_usd"] = f"{qty_rem * entry_price:.2f}"
             row["trailing_sl"] = f"{trail_sl:.{d}f}"
             row["extreme_price"] = f"{ext_price:.{d}f}"
+            row["dynamic_tp1"] = f"{tp1_cur:.{d}f}" if (not tp1_done and tp1_cur is not None) else ""
+            row["dynamic_tp2"] = f"{tp2_cur:.{d}f}" if tp2_cur is not None else ""
+            row["tp1_hit"] = "1" if tp1_done else "0"
+            row["partial_pnl_usd"] = f"{partial_net:.2f}" if tp1_done else "0.00"
+            row["sl_stage"] = sl_stage
             row["last_updated_tw"] = updated_tw
 
     return ledger_rows, newly_closed
@@ -2545,6 +2823,12 @@ def append_new_ledger_signals(
             "cum_pnl_usd": "",
             "last_updated_tw": recorded_at_tw,
             "notes": note_str,
+            "initial_qty": f"{s.position_qty:.6f}",
+            "dynamic_tp1": f"{s.tp1_price:.{d}f}" if s.tp1_price is not None else "",
+            "dynamic_tp2": f"{s.tp2_price:.{d}f}" if s.tp2_price is not None else "",
+            "tp1_hit": "0",
+            "partial_pnl_usd": "0.00",
+            "sl_stage": s.sl_stage or "2.5x ATR 吊燈",
         }
         ledger_rows.append(new_row)
         newly_opened.append(new_row)
@@ -2803,6 +3087,12 @@ def build_live_signal(
         c_score, c_grade, c_summary = compute_signal_confidence(
             hold_dir, entry_bar, asset, hold_reg, live_funding, backtest_pair
         )
+        tp1_val = float(open_ledger_row["dynamic_tp1"]) if open_ledger_row.get("dynamic_tp1") else None
+        tp2_val = float(open_ledger_row["dynamic_tp2"]) if open_ledger_row.get("dynamic_tp2") else None
+        tp1_done_b = (open_ledger_row.get("tp1_hit") == "1")
+        part_pnl_v = float(open_ledger_row.get("partial_pnl_usd") or 0.0)
+        sl_stg_s = str(open_ledger_row.get("sl_stage") or "2.5x ATR 吊燈")
+        tp1_pct_i = 35 if asset.is_gold else (30 if asset.venue == "BINANCE_SPOT" else 25)
         return LiveSignal(
             symbol=asset.symbol,
             name=asset.name,
@@ -2824,7 +3114,7 @@ def build_live_signal(
             oi_usd=oi_usd,
             raw_tech_signal=open_ledger_row["direction"],
             action="HOLDING",
-            reason=f"持倉中 {open_ledger_row['direction']}（2.5x ATR 吊燈追蹤止損：{open_ledger_row['trailing_sl']}）",
+            reason=f"持倉中 {open_ledger_row['direction']}（{sl_stg_s}：{open_ledger_row['trailing_sl']}）",
             macro_regime=bar_macro_regime,
             macro_score=bar_macro_score,
             event_blackout=blackout.is_blackout,
@@ -2847,6 +3137,12 @@ def build_live_signal(
             venue=asset.venue,
             spread_bps=spread_bps,
             next_earnings_str=next_earnings_str,
+            tp1_price=tp1_val,
+            tp2_price=tp2_val,
+            tp1_pct=tp1_pct_i,
+            tp1_hit=tp1_done_b,
+            partial_pnl_usd=part_pnl_v,
+            sl_stage=sl_stg_s,
         )
 
     # Guard against stale-bar re-entry right after an intraday stop-loss settlement
@@ -2945,6 +3241,9 @@ def build_live_signal(
             reason = f"STALE_4H_BAR_PATROL_ONLY ({int(bar_age_min)}m>{int(MAX_ENTRY_BAR_AGE_MINUTES)}m)"
 
     entry_p = init_sl = qty = notional = leverage = None
+    new_tp1 = new_tp2 = None
+    new_tp1_pct = 0
+    new_sl_stage = "2.5x ATR 吊燈"
     eff_risk = current_live_equity * RISK_PCT
     c_score: Optional[int] = None
     c_grade = ""
@@ -2969,11 +3268,18 @@ def build_live_signal(
                 reason = "INTRABAR_SL_ALREADY_BREACHED"
                 entry_p = init_sl = qty = notional = leverage = None
 
-        if action in ("LONG", "SHORT"):
+        if action in ("LONG", "SHORT") and entry_p is not None and init_sl is not None:
             sig_dir = 1 if action == "LONG" else -1
             c_score, c_grade, c_summary = compute_signal_confidence(
                 sig_dir, latest, asset, bar_macro_regime, live_funding, backtest_pair
             )
+            _, new_tp1, new_tp2, tp1_fr, new_sl_stage = compute_dynamic_exit_targets(
+                sig_dir, entry_p, stop_dist, init_sl, entry_p,
+                float(latest["open"]), float(latest["high"]), float(latest["low"]), close_p,
+                atr14, ema21, 0, False,
+                is_gold=asset.is_gold, venue=asset.venue,
+            )
+            new_tp1_pct = int(round(tp1_fr * 100))
 
     return LiveSignal(
         symbol=asset.symbol,
@@ -3019,6 +3325,12 @@ def build_live_signal(
         venue=asset.venue,
         spread_bps=spread_bps,
         next_earnings_str=next_earnings_str,
+        tp1_price=new_tp1,
+        tp2_price=new_tp2,
+        tp1_pct=new_tp1_pct,
+        tp1_hit=False,
+        partial_pnl_usd=0.0,
+        sl_stage=new_sl_stage,
     )
 
 
@@ -3046,7 +3358,7 @@ def apply_live_portfolio_risk_guards(
         if (is_long and open_long >= max_same_dir) or ((not is_long) and open_short >= max_same_dir):
             s.action = "WAIT"
             s.reason = f"BLOCKED: MAX_SAME_DIR_CAP ({max_same_dir})"
-            s.entry_price = s.initial_sl = s.trailing_sl = None
+            s.entry_price = s.initial_sl = s.trailing_sl = s.tp1_price = s.tp2_price = None
             s.position_qty = s.notional_usd = s.leverage = None
             continue
 
@@ -3054,7 +3366,7 @@ def apply_live_portfolio_risk_guards(
         if avail_notional <= 1.0 or not s.entry_price or s.entry_price <= 0:
             s.action = "WAIT"
             s.reason = "BLOCKED: MAX_PORTFOLIO_LEVERAGE_CAP"
-            s.entry_price = s.initial_sl = s.trailing_sl = None
+            s.entry_price = s.initial_sl = s.trailing_sl = s.tp1_price = s.tp2_price = None
             s.position_qty = s.notional_usd = s.leverage = None
             continue
 
@@ -3166,14 +3478,26 @@ def build_discord_embed_payload(
             if s.confidence_score is not None:
                 wr_txt = f"｜盲測勝率 `{s.hist_oos_wr_pct:.0f}%` 獲利因子 `{fmt_pf(s.hist_oos_pf)}`" if s.hist_oos_wr_pct is not None else ""
                 conf_line = f"\n  • 信心指數：**`{s.confidence_score}分 ({s.confidence_grade}級)`**{wr_txt}（{s.confidence_summary}）"
+            tp_line = (
+                f"\n  • 動態止盈：分批減 `{s.tp1_pct}%` **`${fmt_price(s.tp1_price, d)}`**｜極值全平 **`${fmt_price(s.tp2_price, d)}`**（每4H動態重算）"
+                if s.tp1_price is not None else ""
+            )
             sig_lines.append(
                 f"{icon} **{s.symbol} → 新單{dir_zh}**（{qx.strategy_zh_name(s.strategy)}）{conf_line}\n"
-                f"  • 進場參考：`${fmt_price(s.entry_price, d)}`｜必掛初始止損：`${fmt_price(s.initial_sl, d)}`\n"
+                f"  • 進場參考：`${fmt_price(s.entry_price, d)}`｜必掛初始止損：`${fmt_price(s.initial_sl, d)}`{tp_line}\n"
                 f"  • 建議倉位：`{s.position_qty:.4f} {s.symbol}`（名義 `${s.notional_usd:,.1f}`｜`{s.leverage:.2f}倍`｜最大風險 `${s.risk_usd:.2f}`）"
             )
         elif s.action == "HOLDING":
+            tp_hold_txt = (
+                f"｜已減倉鎖利 `${s.partial_pnl_usd:+.2f}` · 尾倉全平 `${fmt_price(s.tp2_price, d)}`"
+                if s.tp1_hit
+                else (
+                    f"｜動態止盈 TP1(-{s.tp1_pct}%) `${fmt_price(s.tp1_price, d)}` / 全平 `${fmt_price(s.tp2_price, d)}`"
+                    if s.tp1_price is not None else ""
+                )
+            )
             sig_lines.append(
-                f"🔵 **{s.symbol} → 持倉續抱 ({dir_zh})**｜現價 `${fmt_price(s.close_price, d)}`｜進場 `${fmt_price(s.entry_price, d)}`｜最新移動止損 `${fmt_price(s.trailing_sl, d)}`"
+                f"🔵 **{s.symbol} → 持倉續抱 ({dir_zh})**｜現價 `${fmt_price(s.close_price, d)}`｜進場 `${fmt_price(s.entry_price, d)}`｜動態止損 `${fmt_price(s.trailing_sl, d)}` ({s.sl_stage}){tp_hold_txt}"
             )
         else:
             sig_lines.append(
@@ -3193,12 +3517,17 @@ def build_discord_embed_payload(
             nm_zh = BSTOCKS_META.get(s.symbol, {}).get("name_zh", s.symbol)
             if s.action == "LONG":
                 c_tag = f"｜信心 `{s.confidence_score}分({s.confidence_grade}級)`" if s.confidence_score is not None else ""
+                tp_bs = f"｜動態TP1(-{s.tp1_pct}%) `${fmt_price(s.tp1_price, d)}`" if s.tp1_price is not None else ""
                 bs_lines.append(
-                    f"🟢 **{s.symbol} ({nm_zh}) → 現貨買入做多**{c_tag}｜進場 `${fmt_price(s.entry_price, d)}`｜止損 `${fmt_price(s.initial_sl, d)}`｜數量 `{s.position_qty:.4f}`"
+                    f"🟢 **{s.symbol} ({nm_zh}) → 現貨買入做多**{c_tag}｜進場 `${fmt_price(s.entry_price, d)}`｜止損 `${fmt_price(s.initial_sl, d)}`{tp_bs}｜數量 `{s.position_qty:.4f}`"
                 )
             elif s.action == "HOLDING":
+                tp_bs_h = (
+                    f"｜已減倉 `${s.partial_pnl_usd:+.2f}` · 全平 `${fmt_price(s.tp2_price, d)}`"
+                    if s.tp1_hit else (f"｜動態TP1 `${fmt_price(s.tp1_price, d)}`" if s.tp1_price is not None else "")
+                )
                 bs_lines.append(
-                    f"🔵 **{s.symbol} ({nm_zh}) → 現貨持倉續抱**｜進場 `${fmt_price(s.entry_price, d)}`｜移動止損 `${fmt_price(s.trailing_sl, d)}`"
+                    f"🔵 **{s.symbol} ({nm_zh}) → 現貨持倉續抱**｜進場 `${fmt_price(s.entry_price, d)}`｜動態止損 `${fmt_price(s.trailing_sl, d)}` ({s.sl_stage}){tp_bs_h}"
                 )
         for c_row in bs_closed:
             bs_lines.append(
@@ -3217,8 +3546,9 @@ def build_discord_embed_payload(
             d = s.price_decimals
             icon = "🟢" if s.action == "LONG" else "🔴"
             d_zh = "做多" if s.action == "LONG" else "做空"
+            tp_ar = f"｜動態TP1(-{s.tp1_pct}%) `${fmt_price(s.tp1_price, d)}`" if s.tp1_price is not None else ""
             arena_alert_lines.append(
-                f"{icon} **[{grp_tag}] {s.symbol} → 新單{d_zh}**｜信心 **`{s.confidence_score}分({s.confidence_grade}級)`**｜進場 `${fmt_price(s.entry_price, d)}`｜止損 `${fmt_price(s.initial_sl, d)}`"
+                f"{icon} **[{grp_tag}] {s.symbol} → 新單{d_zh}**｜信心 **`{s.confidence_score}分({s.confidence_grade}級)`**｜進場 `${fmt_price(s.entry_price, d)}`｜止損 `${fmt_price(s.initial_sl, d)}`{tp_ar}"
             )
     for grp_tag, cl_list in (("蓄力組", sq_closed), ("擴充組", ex_closed)):
         for c_row in cl_list:
@@ -3254,7 +3584,7 @@ def build_discord_embed_payload(
         "color": color,
         "fields": fields,
         "footer": {
-            "text": f"台灣時間 {tw_now} ｜ 觸發來源: {event_name} ｜ 單筆風險 {RISK_PCT*100:.0f}% ｜ 2.5倍ATR吊燈移動止損"
+            "text": f"台灣時間 {tw_now} ｜ 觸發來源: {event_name} ｜ 單筆風險 {RISK_PCT*100:.0f}% ｜ 動態追蹤止損＋雙階動態止盈"
         },
         "timestamp": now_utc.isoformat(),
     }
@@ -3586,6 +3916,24 @@ def generate_html_report(
             return f'<div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：{hist_str}</div>'
         return ""
 
+    def _render_dynamic_tp_bar(s: LiveSignal) -> str:
+        d_loc = s.price_decimals
+        if s.tp1_hit:
+            t2_s = f"${fmt_price(s.tp2_price, d_loc)}" if s.tp2_price is not None else "無上限追蹤"
+            return (
+                f'<div class="milestone-line">'
+                f'🎯 動態止盈：<b class="pos">✅ 已減倉鎖利 ${s.partial_pnl_usd:+.2f}</b> ｜ '
+                f'尾倉極值全平 <b>{t2_s}</b>（每 4H 隨波段推遠）</div>'
+            )
+        if s.tp1_price is not None:
+            t2_s = f"${fmt_price(s.tp2_price, d_loc)}" if s.tp2_price is not None else "無上限"
+            return (
+                f'<div class="milestone-line">'
+                f'🎯 動態止盈：分批減 {s.tp1_pct}% <b class="pos">${fmt_price(s.tp1_price, d_loc)}</b> ｜ '
+                f'極值全平 <b>{t2_s}</b>（每 4H 隨均線動態更新）</div>'
+            )
+        return ""
+
     # Macro cards (shown inside the Macro tab with plain-Chinese meta-guides)
     macro_cards = []
     for ticker, comp in macro_snap.components.items():
@@ -3712,12 +4060,12 @@ def generate_html_report(
                 "entryPrice": ep_new,
                 "entryTsMs": int(s.candle_open_ts_ms),
                 "trailingSl": sl_new,
+                "tp1Price": float(s.tp1_price or 0.0),
+                "tp2Price": float(s.tp2_price or 0.0),
+                "partialPnlUsd": 0.0,
                 "qty": qty_new,
                 "riskUsd": risk_new,
             })
-            r_dist = abs(ep_new - sl_new)
-            tp1 = (ep_new + r_dist) if is_long else (ep_new - r_dist)
-            tp2 = (ep_new + 2.0 * r_dist) if is_long else (ep_new - 2.0 * r_dist)
             plan_html = f"""
             <div class="focus-panel focus-new">
               {_render_confidence_bar(s)}
@@ -3739,14 +4087,14 @@ def generate_html_report(
                 <span>即時浮動 <span class="live-mini-tag" id="upnl-tag-{sym_id}">4H</span> <b class="{upnl_cls_new}" id="live-upnl-{sym_id}">${upnl_new:+.2f} <span class="f-sub">({upnl_r_new:+.2f}R)</span></b></span>
                 <span class="sl-pill {sl_cls_new}" id="live-sl-dist-{sym_id}">{sl_str_new}</span>
               </div>
-              <div class="milestone-line">參考里程碑：1R <b>${fmt_price(tp1, d)}</b> ｜ 2R <b>${fmt_price(tp2, d)}</b>（追蹤止盈無上限）</div>
+              {_render_dynamic_tp_bar(s)}
             </div>
             """
         elif s.action == "HOLDING" and s.open_position_info:
             ep = float(s.open_position_info["entry_price"])
-            init_sl = float(s.open_position_info.get("initial_sl") or s.trailing_sl or ep)
             qty_f = float(s.open_position_info["qty"])
             risk_f = float(s.open_position_info.get("risk_usd") or (BASE_CAPITAL_USD * RISK_PCT))
+            part_f = float(s.open_position_info.get("partial_pnl_usd") or 0.0)
             dir_s = s.open_position_info["direction"]
             is_long = (dir_s == "LONG")
             dir_zh = "做多" if is_long else "做空"
@@ -3754,12 +4102,16 @@ def generate_html_report(
             badge_cls = "badge-green" if is_long else "badge-red"
             badge_txt = f"持倉中 · {dir_zh}"
 
-            upnl = (s.close_price - ep) * qty_f if is_long else (ep - s.close_price) * qty_f
+            upnl = part_f + ((s.close_price - ep) * qty_f if is_long else (ep - s.close_price) * qty_f)
             upnl_r = (upnl / risk_f) if risk_f > 0 else 0.0
             upnl_cls = "pos" if upnl >= 0 else "neg"
             total_init_upnl += upnl
             holding_count += 1
-            holding_summaries.append(f"{s.symbol} {dir_zh}（追蹤止損 ${fmt_price(s.trailing_sl, d)}）")
+            tp_banner_hint = (
+                f"｜已減倉 +${part_f:.2f}" if s.tp1_hit
+                else (f"｜動態TP1 ${fmt_price(s.tp1_price, d)}" if s.tp1_price else "")
+            )
+            holding_summaries.append(f"{s.symbol} {dir_zh}（動態止損 ${fmt_price(s.trailing_sl, d)}{tp_banner_hint}）")
 
             if s.close_price > 0 and s.trailing_sl > 0:
                 sl_dist_pct = (
@@ -3772,16 +4124,15 @@ def generate_html_report(
             sl_dist_cls = "neg" if sl_dist_pct <= 0 else ("neu" if sl_dist_pct < 1.5 else "pos")
             sl_dist_str = f"觸及止損線 ({sl_dist_pct:+.2f}%)" if sl_dist_pct <= 0 else f"緩衝 +{sl_dist_pct:.2f}%"
 
-            r_dist = abs(ep - init_sl)
-            tp1 = (ep + r_dist) if is_long else (ep - r_dist)
-            tp2 = (ep + 2.0 * r_dist) if is_long else (ep - 2.0 * r_dist)
-
             asset_live_meta.update({
                 "holding": True,
                 "direction": dir_s,
                 "entryPrice": ep,
                 "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
                 "trailingSl": float(s.trailing_sl),
+                "tp1Price": float(s.tp1_price or 0.0),
+                "tp2Price": float(s.tp2_price or 0.0),
+                "partialPnlUsd": part_f,
                 "qty": qty_f,
                 "riskUsd": risk_f,
             })
@@ -3790,19 +4141,19 @@ def generate_html_report(
               {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div>
-                  <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{sym_id}">4H</span></span>
+                  <span class="f-lbl">未實現＋已減倉盈虧 <span class="live-mini-tag" id="upnl-tag-{sym_id}">4H</span></span>
                   <div class="f-big {upnl_cls}" id="live-upnl-{sym_id}">${upnl:+.2f} <span class="f-sub">({upnl_r:+.2f}R)</span></div>
                 </div>
                 <div class="right-align">
-                  <span class="f-lbl">交易所掛單追蹤止損</span>
+                  <span class="f-lbl">動態止損 ({html.escape(s.sl_stage)})</span>
                   <div class="f-big cyan">${fmt_price(s.trailing_sl, d)}</div>
                 </div>
               </div>
               <div class="sl-bar-row">
-                <span class="muted">進場 ${fmt_price(ep, d)} ｜ {qty_f:.4f} {sym_id}</span>
+                <span class="muted">進場 ${fmt_price(ep, d)} ｜ 現存 {qty_f:.4f} {sym_id}</span>
                 <span class="sl-pill {sl_dist_cls}" id="live-sl-dist-{sym_id}">{sl_dist_str}</span>
               </div>
-              <div class="milestone-line">參考里程碑：1R <b>${fmt_price(tp1, d)}</b> ｜ 2R <b>${fmt_price(tp2, d)}</b>（追蹤止盈無上限）</div>
+              {_render_dynamic_tp_bar(s)}
             </div>
             """
         else:
@@ -4076,6 +4427,9 @@ def generate_html_report(
                 "entryPrice": ep_sq,
                 "entryTsMs": int(s.candle_open_ts_ms),
                 "trailingSl": sl_sq,
+                "tp1Price": float(s.tp1_price or 0.0),
+                "tp2Price": float(s.tp2_price or 0.0),
+                "partialPnlUsd": 0.0,
                 "qty": qty_sq,
                 "riskUsd": risk_sq,
             })
@@ -4094,19 +4448,21 @@ def generate_html_report(
                 <span>即時浮動 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span> <b class="{upnl_cls_sq}" id="live-upnl-{dom_key}">${upnl_sq:+.2f} <span class="f-sub">({upnl_r_sq:+.2f}R)</span></b></span>
                 <span class="sl-pill {sl_cls_sq}" id="live-sl-dist-{dom_key}">{sl_str_sq}</span>
               </div>
+              {_render_dynamic_tp_bar(s)}
             </div>
             """
         elif s.action == "HOLDING" and s.open_position_info:
             ep = float(s.open_position_info["entry_price"])
             qty_f = float(s.open_position_info["qty"])
             risk_f = float(s.open_position_info.get("risk_usd") or (BASE_CAPITAL_USD * RISK_PCT))
+            part_f = float(s.open_position_info.get("partial_pnl_usd") or 0.0)
             dir_s = s.open_position_info["direction"]
             is_long = (dir_s == "LONG")
             dir_zh = "做多" if is_long else "做空"
             c_tone = "tone-hold-long" if is_long else "tone-hold-short"
             b_cls = "badge-green" if is_long else "badge-red"
             b_txt = f"蓄力持倉 · {dir_zh}"
-            upnl = (s.close_price - ep) * qty_f if is_long else (ep - s.close_price) * qty_f
+            upnl = part_f + ((s.close_price - ep) * qty_f if is_long else (ep - s.close_price) * qty_f)
             upnl_r = (upnl / risk_f) if risk_f > 0 else 0.0
             upnl_cls = "pos" if upnl >= 0 else "neg"
             sl_dist_pct = (
@@ -4121,6 +4477,9 @@ def generate_html_report(
                 "entryPrice": ep,
                 "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
                 "trailingSl": float(s.trailing_sl),
+                "tp1Price": float(s.tp1_price or 0.0),
+                "tp2Price": float(s.tp2_price or 0.0),
+                "partialPnlUsd": part_f,
                 "qty": qty_f,
                 "riskUsd": risk_f,
             })
@@ -4129,18 +4488,19 @@ def generate_html_report(
               {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div>
-                  <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
+                  <span class="f-lbl">未實現＋已減倉盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
                   <div class="f-big {upnl_cls}" id="live-upnl-{dom_key}">${upnl:+.2f} <span class="f-sub">({upnl_r:+.2f}R)</span></div>
                 </div>
                 <div class="right-align">
-                  <span class="f-lbl">交易所掛單追蹤止損</span>
+                  <span class="f-lbl">動態止損 ({html.escape(s.sl_stage)})</span>
                   <div class="f-big cyan">${fmt_price(s.trailing_sl, d)}</div>
                 </div>
               </div>
               <div class="sl-bar-row">
-                <span class="muted">進場 ${fmt_price(ep, d)} ｜ {qty_f:.4f} {sym_id}</span>
+                <span class="muted">進場 ${fmt_price(ep, d)} ｜ 現存 {qty_f:.4f} {sym_id}</span>
                 <span class="sl-pill {sl_cls}" id="live-sl-dist-{dom_key}">{sl_str}</span>
               </div>
+              {_render_dynamic_tp_bar(s)}
             </div>
             """
         else:
@@ -4337,6 +4697,9 @@ def generate_html_report(
                 "entryPrice": ep_ex,
                 "entryTsMs": int(s.candle_open_ts_ms),
                 "trailingSl": sl_ex,
+                "tp1Price": float(s.tp1_price or 0.0),
+                "tp2Price": float(s.tp2_price or 0.0),
+                "partialPnlUsd": 0.0,
                 "qty": qty_ex,
                 "riskUsd": risk_ex,
             })
@@ -4355,19 +4718,21 @@ def generate_html_report(
                 <span>即時浮動 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span> <b class="{upnl_cls_ex}" id="live-upnl-{dom_key}">${upnl_ex:+.2f} <span class="f-sub">({upnl_r_ex:+.2f}R)</span></b></span>
                 <span class="sl-pill {sl_cls_ex}" id="live-sl-dist-{dom_key}">{sl_str_ex}</span>
               </div>
+              {_render_dynamic_tp_bar(s)}
             </div>
             """
         elif s.action == "HOLDING" and s.open_position_info:
             ep = float(s.open_position_info["entry_price"])
             qty_f = float(s.open_position_info["qty"])
             risk_f = float(s.open_position_info.get("risk_usd") or (BASE_CAPITAL_USD * RISK_PCT))
+            part_f = float(s.open_position_info.get("partial_pnl_usd") or 0.0)
             dir_s = s.open_position_info["direction"]
             is_long = (dir_s == "LONG")
             dir_zh = "做多" if is_long else "做空"
             c_tone = "tone-hold-long" if is_long else "tone-hold-short"
             b_cls = "badge-green" if is_long else "badge-red"
             b_txt = f"擴充持倉 · {dir_zh}"
-            upnl = (s.close_price - ep) * qty_f if is_long else (ep - s.close_price) * qty_f
+            upnl = part_f + ((s.close_price - ep) * qty_f if is_long else (ep - s.close_price) * qty_f)
             upnl_r = (upnl / risk_f) if risk_f > 0 else 0.0
             upnl_cls = "pos" if upnl >= 0 else "neg"
             sl_dist_pct = (
@@ -4382,6 +4747,9 @@ def generate_html_report(
                 "entryPrice": ep,
                 "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
                 "trailingSl": float(s.trailing_sl),
+                "tp1Price": float(s.tp1_price or 0.0),
+                "tp2Price": float(s.tp2_price or 0.0),
+                "partialPnlUsd": part_f,
                 "qty": qty_f,
                 "riskUsd": risk_f,
             })
@@ -4390,18 +4758,19 @@ def generate_html_report(
               {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div>
-                  <span class="f-lbl">未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
+                  <span class="f-lbl">未實現＋已減倉盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
                   <div class="f-big {upnl_cls}" id="live-upnl-{dom_key}">${upnl:+.2f} <span class="f-sub">({upnl_r:+.2f}R)</span></div>
                 </div>
                 <div class="right-align">
-                  <span class="f-lbl">交易所掛單追蹤止損</span>
+                  <span class="f-lbl">動態止損 ({html.escape(s.sl_stage)})</span>
                   <div class="f-big cyan">${fmt_price(s.trailing_sl, d)}</div>
                 </div>
               </div>
               <div class="sl-bar-row">
-                <span class="muted">進場 ${fmt_price(ep, d)} ｜ {qty_f:.4f} {sym_id}</span>
+                <span class="muted">進場 ${fmt_price(ep, d)} ｜ 現存 {qty_f:.4f} {sym_id}</span>
                 <span class="sl-pill {sl_cls}" id="live-sl-dist-{dom_key}">{sl_str}</span>
               </div>
+              {_render_dynamic_tp_bar(s)}
             </div>
             """
         else:
@@ -4569,6 +4938,9 @@ def generate_html_report(
                 "entryPrice": ep_bs,
                 "entryTsMs": int(s.candle_open_ts_ms),
                 "trailingSl": sl_bs,
+                "tp1Price": float(s.tp1_price or 0.0),
+                "tp2Price": float(s.tp2_price or 0.0),
+                "partialPnlUsd": 0.0,
                 "qty": qty_bs,
                 "riskUsd": risk_bs,
             })
@@ -4587,16 +4959,18 @@ def generate_html_report(
                 <span>即時浮動 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span> <b class="{upnl_cls_bs}" id="live-upnl-{dom_key}">${upnl_bs:+.2f} <span class="f-sub">({upnl_r_bs:+.2f}R)</span></b></span>
                 <span class="sl-pill {sl_cls_bs}" id="live-sl-dist-{dom_key}">{sl_str_bs}</span>
               </div>
+              {_render_dynamic_tp_bar(s)}
             </div>
             """
         elif s.action == "HOLDING" and s.open_position_info:
             ep = float(s.open_position_info["entry_price"])
             qty_f = float(s.open_position_info["qty"])
             risk_f = float(s.open_position_info.get("risk_usd") or (BASE_CAPITAL_USD * RISK_PCT))
+            part_f = float(s.open_position_info.get("partial_pnl_usd") or 0.0)
             c_tone = "tone-hold-long"
             b_cls = "badge-green"
             b_txt = "現貨持倉續抱"
-            upnl = (s.close_price - ep) * qty_f
+            upnl = part_f + (s.close_price - ep) * qty_f
             upnl_r = (upnl / risk_f) if risk_f > 0 else 0.0
             upnl_cls = "pos" if upnl >= 0 else "neg"
             sl_dist_pct = ((s.close_price - s.trailing_sl) / s.close_price * 100.0) if (s.close_price > 0 and s.trailing_sl) else 0.0
@@ -4608,6 +4982,9 @@ def generate_html_report(
                 "entryPrice": ep,
                 "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
                 "trailingSl": float(s.trailing_sl),
+                "tp1Price": float(s.tp1_price or 0.0),
+                "tp2Price": float(s.tp2_price or 0.0),
+                "partialPnlUsd": part_f,
                 "qty": qty_f,
                 "riskUsd": risk_f,
             })
@@ -4616,18 +4993,19 @@ def generate_html_report(
               {_render_confidence_bar(s)}
               <div class="focus-main-row">
                 <div>
-                  <span class="f-lbl">現貨未實現盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
+                  <span class="f-lbl">現貨未實現＋已減倉盈虧 <span class="live-mini-tag" id="upnl-tag-{dom_key}">4H</span></span>
                   <div class="f-big {upnl_cls}" id="live-upnl-{dom_key}">${upnl:+.2f} <span class="f-sub">({upnl_r:+.2f}R)</span></div>
                 </div>
                 <div class="right-align">
-                  <span class="f-lbl">幣安現貨移動止損價</span>
+                  <span class="f-lbl">動態止損 ({html.escape(s.sl_stage)})</span>
                   <div class="f-big cyan">${fmt_price(s.trailing_sl, d)}</div>
                 </div>
               </div>
               <div class="sl-bar-row">
-                <span class="muted">買入均價 ${fmt_price(ep, d)} ｜ {qty_f:.4f} {sym_id}</span>
+                <span class="muted">買入均價 ${fmt_price(ep, d)} ｜ 現存 {qty_f:.4f} {sym_id}</span>
                 <span class="sl-pill {sl_cls}" id="live-sl-dist-{dom_key}">{sl_str}</span>
               </div>
+              {_render_dynamic_tp_bar(s)}
             </div>
             """
         else:
@@ -4817,8 +5195,27 @@ def generate_html_report(
             )
             close_op = float(sig_op.close_price) if sig_op is not None else ep_op
             strat_op = (sig_op.strategy if sig_op else None) or (r_op.get("strategy", "") if r_op else "")
+            part_op = float(
+                (r_op.get("partial_pnl_usd") if (r_op and r_op.get("partial_pnl_usd")) else None)
+                or (sig_op.partial_pnl_usd if sig_op else 0.0)
+                or 0.0
+            )
+            tp1_hit_op = bool((r_op and r_op.get("tp1_hit") == "1") or (sig_op and sig_op.tp1_hit))
+            tp1_op = (
+                float(r_op["dynamic_tp1"]) if (r_op and r_op.get("dynamic_tp1"))
+                else (sig_op.tp1_price if (sig_op and sig_op.tp1_price) else None)
+            )
+            tp2_op = (
+                float(r_op["dynamic_tp2"]) if (r_op and r_op.get("dynamic_tp2"))
+                else (sig_op.tp2_price if (sig_op and sig_op.tp2_price) else None)
+            )
+            tp1_pct_op = (sig_op.tp1_pct if (sig_op and sig_op.tp1_pct) else (35 if sym_op == "GOLD" else (30 if grp_lbl == "美股現貨" else 25)))
+            sl_stg_op = (
+                (r_op.get("sl_stage") if (r_op and r_op.get("sl_stage")) else None)
+                or (sig_op.sl_stage if (sig_op and sig_op.sl_stage) else "2.5x ATR 吊燈")
+            )
 
-            upnl_op = (close_op - ep_op) * qty_op if is_long_op else (ep_op - close_op) * qty_op
+            upnl_op = part_op + ((close_op - ep_op) * qty_op if is_long_op else (ep_op - close_op) * qty_op)
             all_pool_init_upnl += upnl_op
             upnl_r_op = (upnl_op / risk_op) if risk_op > 0 else 0.0
             upnl_cls_op = "pos" if upnl_op >= 0 else "neg"
@@ -4845,6 +5242,9 @@ def generate_html_report(
                 "entryPrice": ep_op,
                 "entryTsMs": entry_ts_op,
                 "trailingSl": tsl_op,
+                "tp1Price": float(tp1_op or 0.0),
+                "tp2Price": float(tp2_op or 0.0),
+                "partialPnlUsd": part_op,
                 "qty": qty_op,
                 "riskUsd": risk_op,
             })
@@ -4887,14 +5287,31 @@ def generate_html_report(
             jump_tab = target_tab
             jump_target = "panel-ledger" if grp_lbl == "主趨勢" else target_card_id
 
+            if tp1_hit_op:
+                tp_cell_html = (
+                    f'<div style="margin-top:4px;font-size:0.74rem;">'
+                    f'<span class="pos">✅ 已減倉 ${part_op:+.2f}</span>'
+                    + (f' · 全平 <b>${fmt_price(tp2_op, d_op)}</b>' if tp2_op else '')
+                    + '</div>'
+                )
+            elif tp1_op is not None:
+                tp_cell_html = (
+                    f'<div style="margin-top:4px;font-size:0.74rem;">'
+                    f'🎯 TP1(-{tp1_pct_op}%) <b class="pos">${fmt_price(tp1_op, d_op)}</b>'
+                    + (f' · 全平 <b>${fmt_price(tp2_op, d_op)}</b>' if tp2_op else '')
+                    + '</div>'
+                )
+            else:
+                tp_cell_html = ""
+
             open_board_rows.append(f"""
             <tr class="{'macro-row' if is_new_op else ''}">
               <td><strong>{html.escape(sym_op)}</strong> <span class="mode-tag {grp_tag_cls}">{grp_lbl}</span>{tier_extra}<br><span class="muted">{html.escape(qx.strategy_zh_name(strat_op))}</span></td>
               <td>{dir_badge_op}<br><div style="margin-top:4px;">{state_badge_op}</div></td>
               <td><strong>${fmt_price(ep_op, d_op)}</strong><br><span class="muted">{html.escape(entry_tw_op)}</span></td>
               <td><strong id="live-px-{open_dom_key}">${fmt_price(close_op, d_op)}</strong><br><span class="live-chg muted" id="live-chg-{open_dom_key}">4H 收盤</span></td>
-              <td><strong class="{upnl_cls_op}" style="font-size:0.96rem;" id="live-upnl-{open_dom_key}">${upnl_op:+.2f} <span class="f-sub">({upnl_r_op:+.2f}R)</span></strong> <span class="live-mini-tag" id="upnl-tag-{open_dom_key}">4H</span><br><span class="muted">倉位 {qty_op:.4f} {html.escape(sym_op)}</span></td>
-              <td><strong class="cyan">${fmt_price(tsl_op, d_op)}</strong><br><span class="sl-pill {sl_cls_op}" id="live-sl-dist-{open_dom_key}">{sl_str_op}</span></td>
+              <td><strong class="{upnl_cls_op}" style="font-size:0.96rem;" id="live-upnl-{open_dom_key}">${upnl_op:+.2f} <span class="f-sub">({upnl_r_op:+.2f}R)</span></strong> <span class="live-mini-tag" id="upnl-tag-{open_dom_key}">4H</span><br><span class="muted">現存 {qty_op:.4f} {html.escape(sym_op)}</span></td>
+              <td><strong class="cyan">${fmt_price(tsl_op, d_op)}</strong> <span class="muted" style="font-size:0.72rem;">({html.escape(sl_stg_op)})</span><br><span class="sl-pill {sl_cls_op}" id="live-sl-dist-{open_dom_key}">{sl_str_op}</span>{tp_cell_html}</td>
               <td>{conf_html_op}</td>
               <td><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('{jump_tab}', '{html.escape(jump_target)}')">{jump_lbl}</button></td>
             </tr>
@@ -4914,7 +5331,7 @@ def generate_html_report(
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>標的 / 策略組別</th><th>方向 / 狀態</th><th>進場價 / 時間</th><th>交易所即時價</th><th>即時浮動盈虧</th><th>移動止損 / 緩衝</th><th>信心與盲測體質</th><th>明細跳轉</th></tr></thead>
+              <thead><tr><th>標的 / 策略組別</th><th>方向 / 狀態</th><th>進場價 / 時間</th><th>交易所即時價</th><th>即時浮動盈虧</th><th>動態止損 / 動態止盈 (每4H更新)</th><th>信心與盲測體質</th><th>明細跳轉</th></tr></thead>
               <tbody>{''.join(open_board_rows)}</tbody>
             </table>
           </div>
@@ -4957,7 +5374,7 @@ def generate_html_report(
               <td>{dir_b}</td>
               <td><strong class="cyan">{s.confidence_score or 0} 分</strong> <span class="badge {g_cls}">{g_lbl}</span><br><span class="muted">{html.escape(s.confidence_summary)}</span></td>
               <td>勝率 <strong>{wr_s}</strong><br><span class="muted">獲利因子 {pf_s} · 盈虧比 {pay_s}</span></td>
-              <td>進場 <strong>${fmt_price(s.entry_price, d)}</strong><br><span class="neg">止損 ${fmt_price(s.initial_sl, d)}</span></td>
+              <td>進場 <strong>${fmt_price(s.entry_price, d)}</strong><br><span class="neg">止損 ${fmt_price(s.initial_sl, d)}</span>{f'<br><span class="pos" style="font-size:0.74rem;">TP1(-{s.tp1_pct}%) ${fmt_price(s.tp1_price, d)}</span>' if s.tp1_price else ''}</td>
               <td><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('{p_tab}', '{html.escape(p_card)}')">看卡片 ›</button></td>
             </tr>
             """)
@@ -5870,9 +6287,10 @@ __LIVE_SCRIPT__
         }
         byInst[a.instId].push(a);
         if (a.holding) {
-          const initU = a.direction === 'LONG'
+          const baseP = Number(a.partialPnlUsd || 0);
+          const initU = baseP + (a.direction === 'LONG'
             ? (a.close4h - a.entryPrice) * a.qty
-            : (a.entryPrice - a.close4h) * a.qty;
+            : (a.entryPrice - a.close4h) * a.qty);
           if (a.isPrimary) upnlMap[a.symbol] = initU;
           if (a.isOpenBoard) openBoardUpnlMap[a.domKey] = initU;
         }
@@ -6005,9 +6423,10 @@ __LIVE_SCRIPT__
           }
 
           if (asset.holding) {
-            const upnl = asset.direction === 'LONG'
+            const baseP = Number(asset.partialPnlUsd || 0);
+            const upnl = baseP + (asset.direction === 'LONG'
               ? (px - asset.entryPrice) * asset.qty
-              : (asset.entryPrice - px) * asset.qty;
+              : (asset.entryPrice - px) * asset.qty);
             if (asset.isPrimary) upnlMap[asset.symbol] = upnl;
             if (asset.isOpenBoard) openBoardUpnlMap[key] = upnl;
             if (asset.isPrimary || asset.isOpenBoard) refreshTotalUpnl(true);
@@ -6028,8 +6447,20 @@ __LIVE_SCRIPT__
               const distPct = asset.direction === 'LONG'
                 ? ((px - asset.trailingSl) / px) * 100
                 : ((asset.trailingSl - px) / px) * 100;
+              const tp1HitNow = asset.tp1Price > 0 && (
+                asset.direction === 'LONG' ? px >= asset.tp1Price : px <= asset.tp1Price
+              );
+              const tp2HitNow = asset.tp2Price > 0 && (
+                asset.direction === 'LONG' ? px >= asset.tp2Price : px <= asset.tp2Price
+              );
               if (slBreached[key] || distPct <= 0) {
                 markSlBreached(asset, distPct);
+              } else if (tp2HitNow) {
+                slDistEl.textContent = '🎯 盤中觸及極值全平 TP2（待結算）';
+                slDistEl.className = 'sl-pill pos';
+              } else if (tp1HitNow) {
+                slDistEl.textContent = '🎯 盤中觸及分批止盈 TP1（待減倉結算）';
+                slDistEl.className = 'sl-pill pos';
               } else {
                 slDistEl.textContent = '緩衝 +' + distPct.toFixed(2) + '%';
                 slDistEl.className = 'sl-pill ' + (distPct < 1.5 ? 'neu' : 'pos');
@@ -6249,7 +6680,8 @@ def _conservative_sizing_equity(
                 cp = float(df["close"].iloc[-1])
                 ep = float(r["entry_price"])
                 qf = float(r["qty"])
-                open_upnl += (cp - ep) * qf if r.get("direction") == "LONG" else (ep - cp) * qf
+                part_p = float(r.get("partial_pnl_usd") or 0.0)
+                open_upnl += part_p + ((cp - ep) * qf if r.get("direction") == "LONG" else (ep - cp) * qf)
     realized_eq = BASE_CAPITAL_USD + realized
     mtm_eq = realized_eq + open_upnl
     return max(50.0, min(realized_eq, mtm_eq))
