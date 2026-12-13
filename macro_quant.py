@@ -3669,9 +3669,10 @@ def build_discord_embed_payload(
         + " ｜ ".join(comp_parts)
     )
     if radar_snap is not None:
+        exp_note = f"｜{radar_snap.expectation_phase_zh}" if radar_snap.expectation_phase_zh else ""
         macro_val += (
             f"\n🧭 **時空檔位：{radar_snap.active_gear_label_zh}**"
-            f"（2Y利差 `{radar_snap.fed_hike_spread:+.2f}%` · 10Y實質 `{radar_snap.us10y_real_yield:.2f}%` · CPI `{radar_snap.cpi_yoy_pct:.2f}%` · DXY `{radar_snap.dxy_close:.1f}` · 信用利差 `{radar_snap.hy_credit_spread:.2f}%` · BTC位階 `{radar_snap.btc_pos120*100:.0f}%`）"
+            f"（2Y利差 `{radar_snap.fed_hike_spread:+.2f}%`[15d `{radar_snap.hike_spd_chg15:+.2f}%`] · 10Y實質 `{radar_snap.us10y_real_yield:.2f}%` · 5Y通膨預期 `{radar_snap.t5yie_pct:.2f}%` · DXY `{radar_snap.dxy_close:.1f}` · HY利差 `{radar_snap.hy_credit_spread:.2f}%` · BTC位階 `{radar_snap.btc_pos120*100:.0f}%`{exp_note}）"
         )
 
     if blackout.is_blackout and blackout.active_event:
@@ -7065,15 +7066,16 @@ def main() -> int:
 
     # 1. Fetch 3-Year Wall Street Macro Data (strict shift(1)) + FRED/BTC Spatiotemporal Big-Fish Radar + VIX + Calendar
     macro_snap = fetch_macro_data(now_utc)
+    vix_snap = qx.fetch_vix_snapshot(now_utc)
+    blackout = fetch_economic_calendar(session, now_utc)
     radar_snap = qx.fetch_spatiotemporal_radar(
         now_utc=now_utc,
         macro_daily_df=macro_snap.daily_df,
         session=session,
         okx_base_urls=OKX_BASE_URLS,
+        calendar_items=blackout.calendar_items,
     )
     set_spatiotemporal_gear_map(radar_snap)
-    vix_snap = qx.fetch_vix_snapshot(now_utc)
-    blackout = fetch_economic_calendar(session, now_utc)
 
     # Map next upcoming stock earnings date string per bStock symbol for card display
     next_earn_by_bstock: Dict[str, str] = {}

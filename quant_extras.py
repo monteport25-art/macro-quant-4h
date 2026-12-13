@@ -1448,9 +1448,9 @@ def render_system_guide_html() -> str:
             </tr>
             <tr>
               <td><strong>時空雙檔動態止盈／止損</strong></td>
-              <td>依「FRED 利率預期／CPI／非農／油價壓力鍋 × BTC 120日位階橫盤蓄積」自動切換【🐟 震盪收割檔】與【🐋 大魚獵殺檔】（支援手動開關覆蓋）</td>
+              <td>依「四維去重傳導 × 交叉制衡否決 × 預期斜率鈍化（防利多/利空出盡） × BTC 位階蓄積」自動切換【🐟 震盪收割檔】與【🐋 大魚獵殺檔】（支援手動開關覆蓋）</td>
               <td>震盪檔：0.80R 先減半鎖定整筆必賺（同步標示 0.65R 快收價）＋衝高橫盤 6 根自動收割；大魚檔：2.5x ATR 寬吊燈長抱</td>
-              <td>平常 8 成無單邊催化的震盪期有盈利就落袋、不放到變虧損；真正宏觀壓力鍋蓄滿破位時自動放長線吃滿萬點大魚。</td>
+              <td>市場先炒預期：緊縮／寬鬆預期加速期放長線吃大魚；一旦預期見頂鈍化或偷跑後債市背離（Priced-in 賣事實），立刻切回震盪檔落袋為安。</td>
             </tr>
             <tr>
               <td><strong>8H 等效資金費率</strong></td>
@@ -1484,6 +1484,7 @@ FRED_SERIES_IDS: Tuple[str, ...] = (
     "DGS10",         # 10-Year Treasury Yield (Daily)
     "DFII10",        # 10-Year TIPS Constant Maturity Real Yield (Daily)
     "T10Y2Y",        # 10Y-2Y Treasury Yield Curve Spread (Daily)
+    "T5YIE",         # 5-Year Breakeven Inflation Expectation (Daily Forward Pricing)
     "T10YIE",        # 10-Year Breakeven Inflation Expectation (Daily)
     "BAMLH0A0HYM2",  # ICE BofA US High Yield Credit Spread OAS (Daily)
     "DCOILWTICO",    # WTI Crude Oil Spot (Daily)
@@ -1558,9 +1559,74 @@ class SpatiotemporalRadarSnapshot:
     veto_long_active: bool = False
     veto_short_active: bool = False
     stagflation_tug_active: bool = False
+    t5yie_pct: float = 2.25
+    t5yie_chg20: float = 0.0
+    hike_spd_chg15: float = 0.0
+    hike_spd_peak_delta25: float = 0.0
+    dgs2_chg5: float = 0.0
+    real10_chg5: float = 0.0
+    hawk_priced_in_rollover: bool = False
+    dove_priced_in_rollover: bool = False
+    sell_news_long_active: bool = False
+    sell_news_short_active: bool = False
+    expectation_phase_zh: str = ""
+    calendar_surprise_zh: str = ""
 
     def resolve_live_big_fish(self, direction: int) -> bool:
         return self.eff_big_fish_long if direction == 1 else self.eff_big_fish_short
+
+
+def summarize_calendar_expectation_context(
+    calendar_items: Optional[List[CalendarItem]],
+    now_utc: datetime,
+    btc_ret20_pct: float = 0.0,
+    btc_pos120: float = 0.5,
+) -> str:
+    """
+    Summarize live (-72h released Actual vs Forecast surprise + next 72h consensus & front-run warning)
+    for War Room & Discord expectation telemetry. Purely live display context; never alters historical backtests.
+    """
+    if not calendar_items:
+        return "近 72H 無重磅美元預期差事件（由債市 2Y 利率預期斜率與 5Y 通膨預期主導定價）"
+
+    recent_released: List[CalendarItem] = []
+    upcoming_catalysts: List[CalendarItem] = []
+    for it in calendar_items:
+        if it.category not in ("fed", "macro"):
+            continue
+        dt_diff_h = (it.event_utc - now_utc).total_seconds() / 3600.0
+        if -72.0 <= dt_diff_h <= 0.0 and it.importance >= 2:
+            if _parse_numeric_prefix(it.actual_str) is not None and (
+                _parse_numeric_prefix(it.forecast_str) is not None or _parse_numeric_prefix(it.previous_str) is not None
+            ):
+                recent_released.append(it)
+        elif 0.0 < dt_diff_h <= 72.0 and (it.triggers_blackout or it.importance >= 3):
+            upcoming_catalysts.append(it)
+
+    parts: List[str] = []
+    if recent_released:
+        recent_released.sort(key=lambda x: (x.importance, x.event_utc), reverse=True)
+        r0 = recent_released[0]
+        fc_lbl = f"預期 {r0.forecast_str}" if r0.forecast_str and r0.forecast_str != "—" else f"前值 {r0.previous_str}"
+        priced_note = ""
+        if "符合" in r0.verdict_zh and abs(btc_ret20_pct) >= 10.0:
+            priced_note = f"（大盤近20日已提前偷跑 {btc_ret20_pct:+.1f}%，防 Priced-in 賣事實）"
+        parts.append(f"📌 近72H預期差：{r0.title_zh} 公布 {r0.actual_str} vs {fc_lbl} ➔ {r0.verdict_zh}{priced_note}")
+
+    if upcoming_catalysts:
+        upcoming_catalysts.sort(key=lambda x: (x.event_utc, -x.importance))
+        u0 = upcoming_catalysts[0]
+        fc_u = f"預期 {u0.forecast_str}" if u0.forecast_str and u0.forecast_str != "—" else f"前值 {u0.previous_str}"
+        front_warn = ""
+        if btc_ret20_pct >= 11.0 and btc_pos120 >= 0.78:
+            front_warn = " ⚠️ 多頭已提前搶跑，慎防公布後利多出盡"
+        elif btc_ret20_pct <= -11.0 and btc_pos120 <= 0.25:
+            front_warn = " ⚠️ 空頭已提前宣洩，慎防公布後利空出盡反抽"
+        parts.append(f"⏳ 前瞻催化：{u0.date_tw_str[5:]} {u0.time_tw_str} {u0.title_zh}（{fc_u}）{front_warn}")
+
+    if not parts:
+        return "近 72H 無重磅美元預期差事件（由債市 2Y 利率預期斜率與 5Y 通膨預期主導定價）"
+    return " ｜ ".join(parts)
 
 
 def _fetch_single_fred_series(series_id: str, max_cache_age_hours: float = 8.0) -> pd.Series:
@@ -1723,6 +1789,7 @@ def fetch_spatiotemporal_radar(
     okx_base_urls: List[str],
     btc_inst_id: str = "BTC-USDT-SWAP",
     override_raw: Optional[str] = None,
+    calendar_items: Optional[List[CalendarItem]] = None,
 ) -> SpatiotemporalRadarSnapshot:
     """
     Build Zero-Lookahead Spatiotemporal Big-Fish Radar combining:
@@ -1799,7 +1866,7 @@ def fetch_spatiotemporal_radar(
             d_df[col] = d_df[col].ffill().fillna(fallback)
 
     # Daily FRED series (with fallback to macro_daily_df WTI / 10Y / DXY if FRED missing)
-    for sid in ("DFF", "DGS2", "DGS10", "DFII10", "T10Y2Y", "T10YIE", "BAMLH0A0HYM2", "DCOILWTICO"):
+    for sid in ("DFF", "DGS2", "DGS10", "DFII10", "T10Y2Y", "T5YIE", "T10YIE", "BAMLH0A0HYM2", "DCOILWTICO"):
         s_f = fred_map.get(sid, pd.Series(dtype=float))
         if not s_f.empty:
             d_df[sid] = s_f.reindex(cal).ffill()
@@ -1819,17 +1886,24 @@ def fetch_spatiotemporal_radar(
     d_df["DGS2"] = d_df["DGS2"].fillna(d_df["DGS10"]).ffill().fillna(4.25)
     d_df["DFF"] = d_df["DFF"].ffill().fillna(4.00)
     d_df["T10YIE"] = d_df["T10YIE"].ffill().fillna(2.25)
+    d_df["T5YIE"] = d_df["T5YIE"].fillna(d_df["T10YIE"]).ffill().fillna(2.25)
     d_df["DFII10"] = d_df["DFII10"].fillna(d_df["DGS10"] - d_df["T10YIE"]).ffill().fillna(2.00)
     d_df["T10Y2Y"] = d_df["T10Y2Y"].fillna(d_df["DGS10"] - d_df["DGS2"]).ffill().fillna(0.0)
     d_df["BAMLH0A0HYM2"] = d_df["BAMLH0A0HYM2"].ffill().fillna(3.25)
     d_df["DCOILWTICO"] = d_df["DCOILWTICO"].ffill().fillna(75.0)
 
     d_df["fed_hike_spread"] = d_df["DGS2"] - d_df["DFF"]
+    d_df["hike_spd_chg15"] = (d_df["fed_hike_spread"] - d_df["fed_hike_spread"].shift(15)).fillna(0.0)
+    d_df["hike_spd_max25"] = d_df["fed_hike_spread"].rolling(25, min_periods=5).max().fillna(d_df["fed_hike_spread"])
+    d_df["hike_spd_min25"] = d_df["fed_hike_spread"].rolling(25, min_periods=5).min().fillna(d_df["fed_hike_spread"])
+    d_df["dgs2_chg5"] = (d_df["DGS2"] - d_df["DGS2"].shift(5)).fillna(0.0)
+    d_df["real10_chg5"] = (d_df["DFII10"] - d_df["DFII10"].shift(5)).fillna(0.0)
     oil_min252 = d_df["DCOILWTICO"].rolling(252, min_periods=60).min()
     oil_max252 = d_df["DCOILWTICO"].rolling(252, min_periods=60).max()
     d_df["oil_pct252"] = (
         (d_df["DCOILWTICO"] - oil_min252) / (oil_max252 - oil_min252).replace(0.0, np.nan)
     ).fillna(0.5)
+    d_df["t5yie_chg20"] = (d_df["T5YIE"] - d_df["T5YIE"].shift(20)).fillna(0.0)
     d_df["t10yie_chg20"] = (d_df["T10YIE"] - d_df["T10YIE"].shift(20)).fillna(0.0)
     d_df["real10_chg20"] = (d_df["DFII10"] - d_df["DFII10"].shift(20)).fillna(0.0)
     d_df["t10y2y_chg20"] = (d_df["T10Y2Y"] - d_df["T10Y2Y"].shift(20)).fillna(0.0)
@@ -1893,13 +1967,19 @@ def fetch_spatiotemporal_radar(
     st["cpi_cooling"] = (st["cpi_yoy"] < st["cpi_yoy"].shift(35)) | (st["t10yie_chg20"] <= -0.05)
 
     # ==========================================================================
-    # 4-Dimensional De-Duplicated Transmission + Cross-Counterbalance Veto Model
+    # 4-Dimensional De-Duplicated Transmission + Cross-Counterbalance Veto
+    # + Forward Expectation Acceleration vs. Priced-In Exhaustion ("Buy Rumor, Sell News")
     # ==========================================================================
     cpi_yoy_a = st["cpi_yoy"].to_numpy()
     cpi_chg3_a = st["cpi_yoy_chg3"].to_numpy()
     oil_a = st["DCOILWTICO"].to_numpy()
     oil_pct_a = st["oil_pct252"].to_numpy()
     hike_spd_a = st["fed_hike_spread"].to_numpy()
+    hike_chg15_a = st["hike_spd_chg15"].to_numpy()
+    hike_max25_a = st["hike_spd_max25"].to_numpy()
+    hike_min25_a = st["hike_spd_min25"].to_numpy()
+    dgs2_chg5_a = st["dgs2_chg5"].to_numpy()
+    real_chg5_a = st["real10_chg5"].to_numpy()
     dff_chg60_a = st["dff_chg60"].to_numpy()
     dfii10_a = st["DFII10"].to_numpy()
     real_chg20_a = st["real10_chg20"].to_numpy()
@@ -1916,26 +1996,33 @@ def fetch_spatiotemporal_radar(
     jobs_strong = (unr_a <= 4.3) & (nfp3_a >= 40.0)
     jobs_cracking = (nfp3_a < 0.0) | (sahm_a >= 0.40) | ((t10y2y_chg20_a >= 0.20) & (nfp3_a < 35.0))
 
-    # Dim 1: De-duplicated Inflation -> Rate Transmission Chain (max 2.0 pts)
+    # Dim 1: De-duplicated Inflation -> Forward Rate Expectation Slope & Rollover (max 2.0 pts)
     bear_pts = np.zeros(len(st))
     bull_pts = np.zeros(len(st))
 
     infl_hot = (cpi_yoy_a >= 3.15) | (cpi_chg3_a >= 0.30) | (oil_a >= 82.0) | (oil_pct_a >= 0.72)
     infl_sticky = (cpi_yoy_a >= 2.95) | (oil_a >= 78.0)
-    rate_hawkish = (hike_spd_a >= 0.15) | ((dfii10_a >= 2.15) & (real_chg20_a >= 0.08))
+
+    # Priced-In Peak/Trough Rollover: market already front-ran hikes/cuts and 2Y yield is reversing!
+    hawk_rollover = (hike_max25_a >= 0.30) & ((hike_spd_a - hike_max25_a) <= -0.16) & (dgs2_chg5_a <= -0.05)
+    dove_rollover = (hike_min25_a <= -0.35) & ((hike_spd_a - hike_min25_a) >= 0.18) & (dgs2_chg5_a >= 0.06)
+
+    rate_hawkish_static = (hike_spd_a >= 0.15) | ((dfii10_a >= 2.15) & (real_chg20_a >= 0.08))
+    rate_hawkish = (rate_hawkish_static & (~hawk_rollover)) | (hike_chg15_a >= 0.16)
     rate_extreme_hawk = (hike_spd_a >= 0.45) | (dfii10_a >= 2.40)
 
     bear_pts += np.where(infl_hot, 0.75, np.where(infl_sticky, 0.35, 0.0))
     bear_pts += np.where(rate_hawkish, 0.75, np.where(hike_spd_a >= -0.20, 0.25, 0.0))
-    bear_pts += np.where(infl_hot & rate_extreme_hawk, 0.50, 0.0)
+    bear_pts += np.where(infl_hot & rate_extreme_hawk & (~hawk_rollover), 0.50, 0.0)
 
     infl_benign = ((cpi_yoy_a <= 2.80) & (cpi_chg3_a <= 0.15)) | ((oil_a <= 72.0) & (cpi_yoy_a <= 3.00))
-    rate_dovish = (~jobs_cracking) & ((hike_spd_a <= -0.30) | (dff_chg60_a <= -0.20) | (real_chg20_a <= -0.12) | (dfii10_a <= 1.80))
+    rate_dovish_static = (~jobs_cracking) & ((hike_spd_a <= -0.30) | (dff_chg60_a <= -0.20) | (real_chg20_a <= -0.12) | (dfii10_a <= 1.80))
+    rate_dovish = (rate_dovish_static & (~dove_rollover)) | ((~jobs_cracking) & (hike_chg15_a <= -0.16))
     rate_strong_dove = (~jobs_cracking) & ((hike_spd_a <= -0.50) | (dff_chg60_a <= -0.20))
 
     bull_pts += np.where(infl_benign, 0.85, 0.0)
     bull_pts += np.where(rate_dovish, 0.85, 0.0)
-    bull_pts += np.where(infl_benign & rate_strong_dove, 0.45, 0.0)
+    bull_pts += np.where(infl_benign & rate_strong_dove & (~dove_rollover), 0.45, 0.0)
 
     # Dim 2: Labor x Inflation Cross-Counterbalance Matrix
     bear_pts += np.where(infl_hot & jobs_strong, 0.85, 0.0)
@@ -1954,12 +2041,23 @@ def fetch_spatiotemporal_radar(
     veto_long = (hy_chg_a >= 0.38) | (hy_vs_ma_a >= 0.35) | ((dxy_pos_a >= 0.85) & (dxy_roc_a >= 1.5))
     veto_short = (hy_vs_ma_a <= -0.20) & (dxy_pos_a <= 0.20)
 
+    pos_arr = st["pos120"].to_numpy()
+    ret20_arr = st["btc_ret20"].to_numpy()
+
+    # "Buy the Rumor, Sell the News" Priced-In Divergence Brake (BTC front-ran while 2Y & 10Y Real Yields reverse)
+    sell_news_long = (pos_arr >= 0.78) & (ret20_arr >= 11.0) & (dgs2_chg5_a >= 0.08) & (real_chg5_a >= 0.06)
+    sell_news_short = (pos_arr <= 0.25) & (ret20_arr <= -11.0) & (dgs2_chg5_a <= -0.08) & (real_chg5_a <= -0.06)
+
     st["bear_macro_pts"] = bear_pts
     st["bull_macro_pts"] = bull_pts
     st["net_macro"] = st["bull_macro_pts"] - st["bear_macro_pts"]
     st["veto_long"] = veto_long
     st["veto_short"] = veto_short
     st["stagflation_tug"] = stagflation_tug
+    st["hawk_rollover"] = hawk_rollover
+    st["dove_rollover"] = dove_rollover
+    st["sell_news_long"] = sell_news_long
+    st["sell_news_short"] = sell_news_short
 
     # Dim 4: Causal forward Wave-Latch state machine (strictly sequential, zero look-ahead)
     bf_short = np.zeros(len(st), dtype=bool)
@@ -1969,8 +2067,6 @@ def fetch_spatiotemporal_radar(
     s_latch = 0
     l_latch = 0
 
-    pos_arr = st["pos120"].to_numpy()
-    ret20_arr = st["btc_ret20"].to_numpy()
     bear_arr = st["bear_macro_pts"].to_numpy()
     bull_arr = st["bull_macro_pts"].to_numpy()
     net_arr = st["net_macro"].to_numpy()
@@ -1985,9 +2081,9 @@ def fetch_spatiotemporal_radar(
         if math.isnan(pos_v) or math.isnan(bear_arr[idx]):
             continue
 
-        s_exh = (pos_v <= 0.18) and (ret20_v <= -18.0)
+        s_exh = ((pos_v <= 0.18) and (ret20_v <= -18.0)) or bool(sell_news_short[idx]) or bool(hawk_rollover[idx] and pos_v <= 0.35)
         s_exh_arr[idx] = s_exh
-        s_trig = (not veto_short[idx]) and (bear_arr[idx] >= 2.5) and (net_arr[idx] <= -1.0) and bool(hi_c_arr[idx])
+        s_trig = (not veto_short[idx]) and (not s_exh) and (bear_arr[idx] >= 2.5) and (net_arr[idx] <= -1.0) and bool(hi_c_arr[idx])
         if s_exh or sc_arr[idx] >= 4.0 or veto_short[idx]:
             s_latch = 0
         elif s_trig:
@@ -1996,11 +2092,11 @@ def fetch_spatiotemporal_radar(
             s_latch -= 1
         bf_short[idx] = s_latch > 0
 
-        l_exh = (pos_v >= 0.90) and (ret20_v >= 24.0)
+        l_exh = ((pos_v >= 0.90) and (ret20_v >= 24.0)) or bool(sell_news_long[idx]) or bool(dove_rollover[idx] and pos_v >= 0.70)
         l_exh_arr[idx] = l_exh
-        l_trig_bull = (not veto_long[idx]) and (bull_arr[idx] >= 2.5) and (net_arr[idx] >= 1.2) and bool(hi_c_arr[idx])
+        l_trig_bull = (not veto_long[idx]) and (not l_exh) and (bull_arr[idx] >= 2.5) and (net_arr[idx] >= 1.2) and bool(hi_c_arr[idx])
         marginal_relief = bool(cool_arr[idx]) or (real_chg20_a[idx] <= -0.08) or (dxy_roc_a[idx] <= -1.0)
-        l_trig_bottom = (not veto_long[idx]) and bool(lo_c_arr[idx]) and marginal_relief and (sc_arr[idx] >= 2.0)
+        l_trig_bottom = (not veto_long[idx]) and (not l_exh) and bool(lo_c_arr[idx]) and marginal_relief and (sc_arr[idx] >= 2.0)
         if l_exh or sc_arr[idx] <= -4.0 or veto_long[idx]:
             l_latch = 0
         elif l_trig_bull or l_trig_bottom:
@@ -2056,6 +2152,39 @@ def fetch_spatiotemporal_radar(
     veto_l_b = bool(ref_row["veto_long"])
     veto_s_b = bool(ref_row["veto_short"])
     stag_b = bool(ref_row["stagflation_tug"])
+    t5yie_v = float(ref_row["T5YIE"])
+    t5yie_chg20_v = float(ref_row["t5yie_chg20"])
+    hike_chg15_v = float(ref_row["hike_spd_chg15"])
+    hike_max25_v = float(ref_row["hike_spd_max25"])
+    hike_min25_v = float(ref_row["hike_spd_min25"])
+    dgs2_chg5_v = float(ref_row["dgs2_chg5"])
+    real10_chg5_v = float(ref_row["real10_chg5"])
+    hawk_roll_b = bool(ref_row["hawk_rollover"])
+    dove_roll_b = bool(ref_row["dove_rollover"])
+    sn_long_b = bool(ref_row["sell_news_long"])
+    sn_short_b = bool(ref_row["sell_news_short"])
+    peak_delta25_v = (spd_v - hike_max25_v) if spd_v >= 0.0 else (spd_v - hike_min25_v)
+
+    if sn_long_b:
+        exp_phase_zh = "⚠️ 多頭偷跑後美債殖利率反彈（防利多出盡／賣事實煞車）"
+    elif sn_short_b:
+        exp_phase_zh = "⚠️ 空頭提前宣洩後美債殖利率回落（防利空出盡煞車）"
+    elif hawk_roll_b:
+        exp_phase_zh = f"📉 鷹派加息預期見頂鈍化（2Y利差自25日高點回落 {spd_v - hike_max25_v:+.2f}%，緊縮已 Priced-in）"
+    elif dove_roll_b:
+        exp_phase_zh = f"📈 鴿派降息預期見底反彈（2Y利差自25日低點回升 {spd_v - hike_min25_v:+.2f}%，降息已 Priced-in）"
+    elif hike_chg15_v >= 0.16:
+        exp_phase_zh = f"🔥 華爾街提前炒作鷹派緊縮（15日利率預期急升 {hike_chg15_v:+.2f}%）"
+    elif hike_chg15_v <= -0.16:
+        exp_phase_zh = f"🕊️ 華爾街提前搶跑降息寬鬆（15日利率預期急降 {hike_chg15_v:+.2f}%）"
+    elif (spd_v - hike_max25_v) <= -0.15 and spd_v >= 0.15:
+        exp_phase_zh = f"⚖️ 靜態利率仍偏鷹，但預期已自25日高點回落 {spd_v - hike_max25_v:+.2f}%（邊際鈍化）"
+    else:
+        exp_phase_zh = "⚖️ 利率與通膨預期斜率平穩（無極端偷跑背離）"
+
+    cal_surprise_zh = summarize_calendar_expectation_context(
+        calendar_items, now_utc, btc_ret20_pct=ret20_p, btc_pos120=float(ref_row["pos120"])
+    )
 
     veto_note = ""
     if veto_l_b:
@@ -2067,33 +2196,43 @@ def fetch_spatiotemporal_radar(
         reason_zh = f"手動覆蓋開關已啟用（EXIT_GEAR_OVERRIDE={override_mode}）｜自動雷達原判讀：多頭大魚={'亮燈' if auto_l else '熄燈'}、空頭大魚={'亮燈' if auto_s else '熄燈'}。"
     elif eff_s and not eff_l:
         reason_zh = (
-            f"四維緊縮共振蓄滿（空頭壓力 {bear_v:.1f} 分：2Y利差 {spd_v:+.2f}% · 10Y實質利率 {real10_v:.2f}% · CPI {float(ref_row['cpi_yoy']):.2f}% · DXY {dxy_v:.1f} · 信用利差 {hy_v:.2f}%）"
+            f"四維緊縮共振＋預期未鈍化（空頭壓力 {bear_v:.1f} 分：2Y利差 {spd_v:+.2f}%[15日{hike_chg15_v:+.2f}%] · 10Y實質 {real10_v:.2f}% · 5Y通膨預期 {t5yie_v:.2f}% · DXY {dxy_v:.1f} · HY利差 {hy_v:.2f}%）"
             f"＋ BTC 高位橫盤蓄積破位（120日位階 {pos_pct:.0f}%）➔ 做空單自動啟用 2.5x ATR 大魚長抱，做多單維持震盪快收。"
         )
     elif eff_l and not eff_s:
         reason_zh = (
-            f"大盤蓄力完成（120日位階 {pos_pct:.0f}% · 14日振幅 {float(ref_row['range14_pct']):.1f}%）＋ 利率/美元順風且信用利差平穩（多頭推力 {bull_v:.1f} 分 · HY利差 {hy_v:.2f}%）"
+            f"大盤蓄力完成（120日位階 {pos_pct:.0f}% · 14日振幅 {float(ref_row['range14_pct']):.1f}%）＋ 寬鬆預期順風且信用利差平穩（多頭推力 {bull_v:.1f} 分 · 2Y利差15日 {hike_chg15_v:+.2f}% · HY利差 {hy_v:.2f}%）"
             f"➔ 做多單自動啟用 2.5x ATR 大魚長抱，做空單維持震盪快收。"
         )
     elif bool(ref_row["short_exhausted"]):
+        exh_tag = (
+            "空頭提前偷跑後美債殖利率已回落（利空出盡煞車）"
+            if sn_short_b
+            else ("鷹派加息預期已見頂鈍化（Priced-in 回落）" if hawk_roll_b else f"BTC 已跌入 120 日底部區（{pos_pct:.0f}% 分位、20日已宣洩 {ret20_p:+.1f}%）")
+        )
         reason_zh = (
-            f"雖然總經仍偏緊縮（空頭壓力 {bear_v:.1f} 分：10Y實質利率 {real10_v:.2f}% · DXY {dxy_v:.1f} · 信用利差 {hy_v:.2f}%），"
-            f"但 BTC 已跌入 120 日底部區（{pos_pct:.0f}% 分位、20日已宣洩 {ret20_p:+.1f}%），主跌大魚能量已釋放完畢進入餘震震盪期{veto_note} ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！"
+            f"雖然靜態總經仍偏緊縮（空頭壓力 {bear_v:.1f} 分：10Y實質 {real10_v:.2f}% · DXY {dxy_v:.1f} · HY利差 {hy_v:.2f}%），"
+            f"但{exh_tag}，主跌大魚預期已充分定價進入震盪期{veto_note} ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！"
         )
     elif bool(ref_row["long_exhausted"]):
+        exh_l_tag = (
+            "多頭偷跑後美債殖利率逆勢反彈（防利多出盡／賣事實煞車）"
+            if sn_long_b
+            else ("鴿派降息預期已見底鈍化（Priced-in 反彈）" if dove_roll_b else f"BTC 已急漲至 120 日極高位區（{pos_pct:.0f}% 分位、20日已噴發 {ret20_p:+.1f}%）")
+        )
         reason_zh = (
-            f"BTC 已急漲至 120 日極高位區（{pos_pct:.0f}% 分位、20日已噴發 {ret20_p:+.1f}%），主升大魚進入高檔震盪期 ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！"
+            f"{exh_l_tag}，主升大魚預期已提前定價完畢進入高檔震盪期 ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！"
         )
     else:
         reason_zh = (
-            f"四維交叉制衡判讀為非單邊大魚期（空頭壓力 {bear_v:.1f} 分 vs 多頭推力 {bull_v:.1f} 分｜BTC 120日位階 {pos_pct:.0f}%、振幅 {float(ref_row['range14_pct']):.1f}%）{veto_note}"
+            f"四維交叉制衡＋預期斜率判讀為非單邊大魚期（空頭壓力 {bear_v:.1f} 分 vs 多頭推力 {bull_v:.1f} 分｜{exp_phase_zh}｜BTC 120日位階 {pos_pct:.0f}%）{veto_note}"
             f" ➔ 預設執行【震盪收割檔】：0.80R 自動減半鎖定整筆必賺（同步提供 0.65R 快收價）＋衝高橫盤 6 根自動平倉。"
         )
 
     logger.info(
-        "Spatiotemporal Big-Fish Radar v2 (%s, override=%s): %s | Bear=%.2f Bull=%.2f | DXY=%.2f(%.0f%%) Real10Y=%.2f%% HY=%.2f%% | BTC=$%.0f (pos120=%.0f%%, ret20=%+.1f%%)",
+        "Spatiotemporal Big-Fish Radar v2.3 (%s, override=%s): %s | Bear=%.2f Bull=%.2f | HikeSpd=%+.2f%%(15d=%+.2f%%) T5YIE=%.2f%% DXY=%.2f(%.0f%%) HY=%.2f%% | BTC=$%.0f (pos120=%.0f%%, ret20=%+.1f%%)",
         ref_dt.strftime("%Y-%m-%d"), override_mode, gear_code, bear_v, bull_v,
-        dxy_v, dxy_p_v * 100.0, real10_v, hy_v, float(ref_row["close"]), pos_pct, ret20_p,
+        spd_v, hike_chg15_v, t5yie_v, dxy_v, dxy_p_v * 100.0, hy_v, float(ref_row["close"]), pos_pct, ret20_p,
     )
 
     return SpatiotemporalRadarSnapshot(
@@ -2139,6 +2278,18 @@ def fetch_spatiotemporal_radar(
         veto_long_active=veto_l_b,
         veto_short_active=veto_s_b,
         stagflation_tug_active=stag_b,
+        t5yie_pct=t5yie_v,
+        t5yie_chg20=t5yie_chg20_v,
+        hike_spd_chg15=hike_chg15_v,
+        hike_spd_peak_delta25=peak_delta25_v,
+        dgs2_chg5=dgs2_chg5_v,
+        real10_chg5=real10_chg5_v,
+        hawk_priced_in_rollover=hawk_roll_b,
+        dove_priced_in_rollover=dove_roll_b,
+        sell_news_long_active=sn_long_b,
+        sell_news_short_active=sn_short_b,
+        expectation_phase_zh=exp_phase_zh,
+        calendar_surprise_zh=cal_surprise_zh,
     )
 
 
@@ -2190,47 +2341,74 @@ def render_spatiotemporal_radar_banner_html(radar: Optional[SpatiotemporalRadarS
         )
     )
 
+    priced_pill = ""
+    if radar.sell_news_long_active or radar.sell_news_short_active:
+        priced_pill = '<span class="badge badge-amber" style="font-size:0.68rem;">⚡ 偷跑背離・防利多/利空出盡</span>'
+    elif radar.hawk_priced_in_rollover or radar.dove_priced_in_rollover:
+        priced_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">📉 利率預期見頂/見底鈍化 (Priced-In)</span>'
+    elif abs(radar.hike_spd_chg15) >= 0.16:
+        priced_pill = '<span class="badge badge-amber" style="font-size:0.68rem;">🔥 華爾街正提前搶跑利率預期</span>'
+
+    exp_cls = (
+        "amber"
+        if (radar.sell_news_long_active or radar.sell_news_short_active or radar.hawk_priced_in_rollover or radar.dove_priced_in_rollover)
+        else ("neg" if radar.hike_spd_chg15 >= 0.16 else ("pos" if radar.hike_spd_chg15 <= -0.16 else "cyan"))
+    )
+    cal_strip_html = (
+        f'<div style="margin-top:7px;padding:6px 10px;border-radius:7px;background:var(--panel-2);border:1px dashed var(--border);font-size:0.74rem;color:#cbd5e1;">'
+        f'📡 <b>預期差與事件前瞻（Actual vs Forecast）：</b>{html.escape(radar.calendar_surprise_zh)}</div>'
+        if radar.calendar_surprise_zh
+        else ""
+    )
+
     return f"""
     <div class="card" style="margin-bottom:14px;border-left:3px solid {'var(--amber)' if is_bf else 'var(--cyan)'};border-color:{border_col};background:{bg_col};">
       <div class="sec-head" style="margin-bottom:6px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h2 style="font-size:0.98rem;">🧭 時空背景大魚雷達（四維去重連動 × 交叉制衡否決 × BTC 位階蓄積）</h2>
+          <h2 style="font-size:0.98rem;">🧭 時空背景大魚雷達（四維去重連動 × 交叉制衡否決 × 預期斜率鈍化 × BTC 位階蓄積）</h2>
           <span class="badge {badge_cls}">{html.escape(radar.active_gear_label_zh)}</span>
           {ov_badge}
           {veto_pill}
+          {priced_pill}
         </div>
         <span class="muted" style="font-size:0.72rem;">手動覆蓋：GitHub Actions <code>exit_gear</code> 下拉選單或變數 <code>EXIT_GEAR_OVERRIDE</code></span>
       </div>
       <div style="font-size:0.81rem;color:#e2e8f0;line-height:1.52;margin-bottom:9px;">
         {html.escape(radar.verdict_reason_zh)}
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:7px;font-size:0.75rem;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:7px;font-size:0.75rem;">
         <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
           <span class="muted">① 通膨→利率傳導鏈 (去重計分)</span><br>
           <strong class="{fed_cls}">2Y利差 {spd:+.2f}% · 10Y實質 {radar.us10y_real_yield:.2f}%</strong><br>
           <span class="muted">CPI <b class="{cpi_cls}">{radar.cpi_yoy_pct:.2f}%</b> ({cpi_tag}) · WTI <b class="{oil_cls}">${radar.wti_oil_usd:.1f}</b></span>
         </div>
         <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">② 就業 × 通膨交叉制衡</span><br>
+          <span class="muted">② 先炒預期斜率 vs Priced-In 鈍化</span><br>
+          <strong class="{exp_cls}">2Y利差15日 {radar.hike_spd_chg15:+.2f}% · 離極值 {radar.hike_spd_peak_delta25:+.2f}%</strong><br>
+          <span class="muted">5Y通膨預期 <b>{radar.t5yie_pct:.2f}%</b> (20日 <b>{radar.t5yie_chg20:+.2f}%</b>)</span>
+        </div>
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">③ 就業 × 通膨交叉制衡</span><br>
           <strong class="{nfp_cls}">非農3月均 {radar.nfp_3m_avg_k:+.0f}k · 失業率 {radar.unrate_pct:.1f}%</strong><br>
           <span class="muted">10Y-2Y 殖利率曲線 <b>{radar.us10y_2y_spread:+.2f}%</b></span>
         </div>
         <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">③ 美元指數 DXY 獨立制衡</span><br>
+          <span class="muted">④ 美元指數 DXY 獨立制衡</span><br>
           <strong class="{dxy_cls}">{radar.dxy_close:.2f} ({dxy_tag})</strong><br>
           <span class="muted">120日位階 <b>{dxy_p:.0f}%</b>（≥85% 急升否決多頭大魚）</span>
         </div>
         <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">④ 華爾街高收益債信用利差</span><br>
+          <span class="muted">⑤ 華爾街高收益債信用利差</span><br>
           <strong class="{hy_cls}">HY OAS {radar.hy_credit_spread:.2f}% ({hy_tag})</strong><br>
           <span class="muted">離60日均線 <b>{radar.hy_vs_ma60:+.2f}%</b>（飆升一票否決假反彈）</span>
         </div>
         <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">⑤ BTC 大盤位階與宣洩煞車</span><br>
+          <span class="muted">⑥ BTC 位階與防利多／利空出盡</span><br>
           <strong class="cyan">{html.escape(btc_zone)}</strong><br>
           <span class="muted">14日振幅 <b>{radar.btc_range14_pct:.1f}%</b> · 20日漲跌 <b>{radar.btc_ret20_pct:+.1f}%</b></span>
         </div>
       </div>
+      {cal_strip_html}
     </div>
     """
 
