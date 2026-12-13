@@ -16,6 +16,17 @@ on:
         options:
           - manual
           - cron
+      exit_gear:
+        description: 'Exit gear override (AUTO = FRED+BTC radar; CHOP_HARVEST = force 0.80R harvest; BIG_FISH = force wide trend)'
+        required: false
+        default: 'AUTO'
+        type: choice
+        options:
+          - AUTO
+          - CHOP_HARVEST
+          - BIG_FISH
+          - BIG_FISH_LONG
+          - BIG_FISH_SHORT
 
 permissions:
   contents: write
@@ -49,6 +60,7 @@ jobs:
       - name: Run 4H Macro Quant Engine v2
         env:
           RISK_PCT: "0.02"
+          EXIT_GEAR_OVERRIDE: ${{ (github.event_name == 'workflow_dispatch' && inputs.exit_gear) || vars.EXIT_GEAR_OVERRIDE || 'AUTO' }}
           EVENT_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.source == 'cron' && 'schedule' || github.event_name }}
           PAGES_URL: ${{ vars.PAGES_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}

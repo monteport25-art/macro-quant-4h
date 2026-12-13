@@ -16,9 +16,11 @@ from __future__ import annotations
 import concurrent.futures
 import datetime as dt
 import html
+import io
 import json
 import logging
 import math
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -1181,6 +1183,8 @@ def translate_reason_zh(reason: str) -> str:
         return "🛡️ 華爾街總經處於「避險防禦期」，自動攔截做多訊號保護本金"
     if "MACRO_RISK_ON_NO_SHORT" in reason:
         return "🚀 華爾街總經處於「風險開啟期」，自動攔截逆勢做空訊號"
+    if "CHOP_STALL_TAKE_PROFIT" in reason:
+        return "🐟 震盪收割檔：浮盈衝高後橫盤 6 根推不動，趁帳面獲利自動平倉落袋"
     if "DYNAMIC_CLIMAX_TP2" in reason or "INTRADAY_DYNAMIC_CLIMAX_TP2" in reason:
         return "🎯 觸發動態極值高潮止盈（100% 限價全平落袋）"
     if "CHANDELIER_2.5ATR_TRAIL_STOP" in reason or "DYNAMIC_TRAIL_STOP" in reason:
@@ -1443,10 +1447,10 @@ def render_system_guide_html() -> str:
               <td>決定你抱不抱得住單！多幣種＋黃金＋美股低相關分散，就是為了把組合回撤壓低。</td>
             </tr>
             <tr>
-              <td><strong>動態止損 ＋ 雙階動態止盈</strong></td>
-              <td>結合 2.5x ATR 吊燈追蹤、18 根停滯收緊 (1.65x)、過熱轉折鎖利，以及隨 EMA21 動態推升的 TP1 分批減倉／TP2 極值全平</td>
-              <td>止損單向收緊不倒退；止盈隨趨勢每 4H 自動推遠不封頂</td>
-              <td>解決「開倉固定死價位」與「暴漲暴跌後浮盈全數回吐」兩大痛點：插針高潮先分批落袋，主升段保留底倉吃滿大肥尾。</td>
+              <td><strong>時空雙檔動態止盈／止損</strong></td>
+              <td>依「FRED 利率預期／CPI／非農／油價壓力鍋 × BTC 120日位階橫盤蓄積」自動切換【🐟 震盪收割檔】與【🐋 大魚獵殺檔】（支援手動開關覆蓋）</td>
+              <td>震盪檔：0.80R 先減半鎖定整筆必賺（同步標示 0.65R 快收價）＋衝高橫盤 6 根自動收割；大魚檔：2.5x ATR 寬吊燈長抱</td>
+              <td>平常 8 成無單邊催化的震盪期有盈利就落袋、不放到變虧損；真正宏觀壓力鍋蓄滿破位時自動放長線吃滿萬點大魚。</td>
             </tr>
             <tr>
               <td><strong>8H 等效資金費率</strong></td>
@@ -1465,3 +1469,649 @@ def render_system_guide_html() -> str:
       </div>
     </div>
     """
+
+
+# ==============================================================================
+# 5. Zero-Lookahead Spatiotemporal Big-Fish Radar (FRED Macro + BTC Accumulation)
+# ==============================================================================
+
+FRED_CACHE_DIR = BASE_DIR / ".cache" / "fred"
+CANDLE_1D_CACHE_DIR = BASE_DIR / ".cache" / "candles_1d"
+
+FRED_SERIES_IDS: Tuple[str, ...] = (
+    "DFF",         # Effective Federal Funds Rate (Daily)
+    "DGS2",        # 2-Year Treasury Yield (Daily Fed Hike/Cut Pricing)
+    "DGS10",       # 10-Year Treasury Yield (Daily)
+    "T10YIE",      # 10-Year Breakeven Inflation Expectation (Daily)
+    "DCOILWTICO",  # WTI Crude Oil Spot (Daily)
+    "CPIAUCSL",    # Headline CPI Index (Monthly)
+    "CPILFESL",    # Core CPI Index (Monthly)
+    "PAYEMS",      # Nonfarm Payrolls Total Thousands (Monthly)
+    "UNRATE",      # Unemployment Rate % (Monthly)
+)
+
+VALID_GEAR_OVERRIDES = ("AUTO", "CHOP_HARVEST", "BIG_FISH", "BIG_FISH_LONG", "BIG_FISH_SHORT")
+
+
+def normalize_exit_gear_override(raw_val: Optional[str] = None) -> str:
+    val = (raw_val if raw_val is not None else os.getenv("EXIT_GEAR_OVERRIDE", "AUTO")).strip().upper()
+    alias_map = {
+        "": "AUTO",
+        "AUTO": "AUTO",
+        "CHOP": "CHOP_HARVEST",
+        "HARVEST": "CHOP_HARVEST",
+        "RANGE": "CHOP_HARVEST",
+        "CHOP_HARVEST": "CHOP_HARVEST",
+        "BIG_FISH": "BIG_FISH",
+        "BIGFISH": "BIG_FISH",
+        "TREND": "BIG_FISH",
+        "BIG_FISH_LONG": "BIG_FISH_LONG",
+        "BIG_FISH_SHORT": "BIG_FISH_SHORT",
+    }
+    return alias_map.get(val, "AUTO")
+
+
+@dataclass
+class SpatiotemporalRadarSnapshot:
+    daily_df: pd.DataFrame
+    ref_date_str: str
+    override_mode: str              # AUTO | CHOP_HARVEST | BIG_FISH | BIG_FISH_LONG | BIG_FISH_SHORT
+    auto_big_fish_long: bool
+    auto_big_fish_short: bool
+    eff_big_fish_long: bool
+    eff_big_fish_short: bool
+    bear_macro_pts: float
+    bull_macro_pts: float
+    net_macro_pts: float
+    fed_funds_rate: float
+    us2y_yield: float
+    fed_hike_spread: float
+    cpi_yoy_pct: float
+    core_cpi_yoy_pct: float
+    cpi_cooling: bool
+    nfp_3m_avg_k: float
+    unrate_pct: float
+    wti_oil_usd: float
+    oil_pct252: float
+    btc_close_lag1: float
+    btc_pos120: float
+    btc_range14_pct: float
+    btc_hi_days21: int
+    btc_lo_days21: int
+    btc_ret20_pct: float
+    btc_hi_coiled: bool
+    btc_lo_coiled: bool
+    short_exhausted: bool
+    long_exhausted: bool
+    active_gear_code: str           # CHOP_HARVEST | BIG_FISH_LONG | BIG_FISH_SHORT | BIG_FISH_BOTH
+    active_gear_label_zh: str
+    verdict_reason_zh: str
+
+    def resolve_live_big_fish(self, direction: int) -> bool:
+        return self.eff_big_fish_long if direction == 1 else self.eff_big_fish_short
+
+
+def _fetch_single_fred_series(series_id: str, max_cache_age_hours: float = 8.0) -> pd.Series:
+    FRED_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cpath = FRED_CACHE_DIR / f"{series_id}.csv"
+
+    if cpath.exists():
+        try:
+            age_h = (time.time() - cpath.stat().st_mtime) / 3600.0
+            if age_h <= max_cache_age_hours:
+                cdf = pd.read_csv(cpath)
+                if len(cdf) >= 24:
+                    dt_idx = pd.to_datetime(cdf.iloc[:, 0], errors="coerce").dt.normalize()
+                    vals = pd.to_numeric(cdf.iloc[:, 1], errors="coerce")
+                    s = pd.Series(vals.values, index=dt_idx, name=series_id).dropna()
+                    return s[~s.index.duplicated(keep="last")].sort_index()
+        except Exception as exc:
+            logger.debug("FRED cache read skipped for %s: %s", series_id, exc)
+
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+    last_err: Optional[Exception] = None
+    for attempt in range(1, 3):
+        try:
+            resp = requests.get(
+                url,
+                headers={"User-Agent": "WallStreetMacroQuant/2.2"},
+                timeout=12,
+            )
+            resp.raise_for_status()
+            raw_df = pd.read_csv(io.StringIO(resp.text))
+            d_col, v_col = raw_df.columns[0], raw_df.columns[1]
+            raw_df[d_col] = pd.to_datetime(raw_df[d_col], errors="coerce").dt.normalize()
+            raw_df[v_col] = pd.to_numeric(raw_df[v_col], errors="coerce")
+            clean = raw_df.dropna(subset=[d_col, v_col]).sort_values(d_col)
+            clean = clean[clean[d_col] >= pd.Timestamp("2021-01-01")]
+            if len(clean) >= 20:
+                try:
+                    clean.to_csv(cpath, index=False)
+                except Exception:
+                    pass
+                s = pd.Series(clean[v_col].values, index=clean[d_col], name=series_id)
+                return s[~s.index.duplicated(keep="last")].sort_index()
+        except Exception as exc:
+            last_err = exc
+            time.sleep(0.5 * attempt)
+
+    if cpath.exists():
+        logger.warning(
+            "operation=fetch_fred_series series_id=%s status=fallback_cache err=%s",
+            series_id, last_err,
+        )
+        cdf = pd.read_csv(cpath)
+        dt_idx = pd.to_datetime(cdf.iloc[:, 0], errors="coerce").dt.normalize()
+        vals = pd.to_numeric(cdf.iloc[:, 1], errors="coerce")
+        s = pd.Series(vals.values, index=dt_idx, name=series_id).dropna()
+        return s[~s.index.duplicated(keep="last")].sort_index()
+
+    logger.warning(
+        "operation=fetch_fred_series series_id=%s status=unavailable err=%s",
+        series_id, last_err,
+    )
+    return pd.Series(dtype=float, name=series_id)
+
+
+def fetch_okx_btc_daily_3yr(
+    session: requests.Session,
+    okx_base_urls: List[str],
+    inst_id: str = "BTC-USDT-SWAP",
+    target_days: int = 1120,
+) -> pd.DataFrame:
+    """
+    Fetch ~3 years of confirmed daily (`bar='1D'`, `confirm=='1'`) BTC-USDT-SWAP candles
+    with incremental local cache (`.cache/candles_1d/OKX_BTC-USDT-SWAP_1D.csv`).
+    """
+    CANDLE_1D_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cpath = CANDLE_1D_CACHE_DIR / f"OKX_{re.sub(r'[^A-Za-z0-9_.-]', '_', inst_id)}_1D.csv"
+
+    def _okx_1d_pull(limit_days: int) -> pd.DataFrame:
+        rows_by_ts: Dict[int, List[str]] = {}
+        after: Optional[str] = None
+        max_pages = max(1, int(math.ceil(limit_days / 95.0)) + 1)
+        for page in range(min(15, max_pages)):
+            endpoint = "/api/v5/market/candles" if page == 0 else "/api/v5/market/history-candles"
+            params: Dict[str, str] = {"instId": inst_id, "bar": "1D", "limit": "300"}
+            if after is not None:
+                params["after"] = after
+            payload = None
+            for base in okx_base_urls:
+                try:
+                    r = session.get(f"{base}{endpoint}", params=params, timeout=12)
+                    if r.status_code == 429:
+                        time.sleep(0.6)
+                        continue
+                    r.raise_for_status()
+                    payload = r.json()
+                    if payload.get("code") == "0":
+                        break
+                except Exception:
+                    continue
+            if not payload or payload.get("code") != "0" or not payload.get("data"):
+                break
+            oldest_ts: Optional[int] = None
+            for b in payload["data"]:
+                ts_ms = int(b[0])
+                if oldest_ts is None or ts_ms < oldest_ts:
+                    oldest_ts = ts_ms
+                if len(b) >= 9 and str(b[8]) == "1":
+                    rows_by_ts[ts_ms] = b
+            if len(rows_by_ts) >= limit_days or oldest_ts is None or str(oldest_ts) == after:
+                break
+            after = str(oldest_ts)
+            time.sleep(0.05)
+
+        recs = []
+        for ts_ms in sorted(rows_by_ts.keys())[-limit_days:]:
+            b = rows_by_ts[ts_ms]
+            recs.append({
+                "ts_ms": ts_ms,
+                "open": float(b[1]),
+                "high": float(b[2]),
+                "low": float(b[3]),
+                "close": float(b[4]),
+                "volume": float(b[5]),
+            })
+        return pd.DataFrame(recs)
+
+    cached_df: Optional[pd.DataFrame] = None
+    if cpath.exists():
+        try:
+            raw_c = pd.read_csv(cpath)
+            if {"ts_ms", "high", "low", "close"}.issubset(raw_c.columns) and len(raw_c) >= 600:
+                raw_c["ts_ms"] = raw_c["ts_ms"].astype("int64")
+                age_d = (time.time() * 1000.0 - float(raw_c["ts_ms"].max())) / 86_400_000.0
+                if age_d <= 30.0:
+                    cached_df = raw_c
+        except Exception:
+            cached_df = None
+
+    if cached_df is not None:
+        tail = _okx_1d_pull(90)
+        merged = {int(r["ts_ms"]): r for r in cached_df.to_dict("records")}
+        for r in tail.to_dict("records"):
+            merged[int(r["ts_ms"])] = r
+        out_df = pd.DataFrame([merged[k] for k in sorted(merged.keys())[-target_days:]])
+    else:
+        out_df = _okx_1d_pull(target_days)
+
+    if not out_df.empty:
+        try:
+            out_df.to_csv(cpath, index=False)
+        except Exception:
+            pass
+    return out_df
+
+
+def fetch_spatiotemporal_radar(
+    now_utc: datetime,
+    macro_daily_df: pd.DataFrame,
+    session: requests.Session,
+    okx_base_urls: List[str],
+    btc_inst_id: str = "BTC-USDT-SWAP",
+    override_raw: Optional[str] = None,
+) -> SpatiotemporalRadarSnapshot:
+    """
+    Build Zero-Lookahead Spatiotemporal Big-Fish Radar combining:
+      1) FRED Fundamental Macro Pressure (monthly CPI / Core CPI / NFP / UNRATE shifted +1m+14d
+         to actual release date; daily Fed Funds / 2Y Yield / 10Y Breakeven / WTI shifted +1d).
+      2) Wall Street Cross-Asset Macro Score (`score_lag1` from `macro_daily_df`).
+      3) BTC 120-Day Macro Position & Multi-Week Tight-Box Accumulation (`shift(1)` daily),
+         with causal Wave-Latch & Exhaustion-Reset state machine.
+      4) Manual gear override support via `EXIT_GEAR_OVERRIDE`.
+    """
+    override_mode = normalize_exit_gear_override(override_raw)
+    eff_ny_date = pd.Timestamp(
+        (pd.Timestamp(now_utc).tz_convert(NY_TZ_NAME) - pd.Timedelta(hours=1)).date()
+    )
+
+    fred_map: Dict[str, pd.Series] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+        futs = {pool.submit(_fetch_single_fred_series, sid): sid for sid in FRED_SERIES_IDS}
+        for f in concurrent.futures.as_completed(futs):
+            sid = futs[f]
+            try:
+                fred_map[sid] = f.result()
+            except Exception as exc:
+                logger.warning("FRED series %s unavailable: %s", sid, exc)
+                fred_map[sid] = pd.Series(dtype=float, name=sid)
+
+    btc_1d = fetch_okx_btc_daily_3yr(session, okx_base_urls, inst_id=btc_inst_id, target_days=1120)
+
+    start_cal = min(pd.Timestamp("2023-01-01"), macro_daily_df.index.min())
+    end_cal = max(eff_ny_date, macro_daily_df.index.max())
+    cal = pd.date_range(start=start_cal, end=end_cal, freq="D")
+    d_df = pd.DataFrame(index=cal)
+
+    # Monthly FRED series with STRICT +1 month +14 days publication lag (~15th of next month)
+    cpi = fred_map.get("CPIAUCSL", pd.Series(dtype=float)).dropna()
+    core_cpi = fred_map.get("CPILFESL", pd.Series(dtype=float)).dropna()
+    payems = fred_map.get("PAYEMS", pd.Series(dtype=float)).dropna()
+    unrate = fred_map.get("UNRATE", pd.Series(dtype=float)).dropna()
+
+    m_parts: Dict[str, pd.Series] = {}
+    if len(cpi) >= 15:
+        cpi_yoy = (cpi / cpi.shift(12) - 1.0) * 100.0
+        m_parts["cpi_yoy"] = cpi_yoy
+        m_parts["cpi_yoy_chg3"] = cpi_yoy - cpi_yoy.shift(3)
+    if len(core_cpi) >= 15:
+        m_parts["core_yoy"] = (core_cpi / core_cpi.shift(12) - 1.0) * 100.0
+    if len(payems) >= 6:
+        m_parts["nfp_3m"] = payems.diff(3) / 3.0
+    if len(unrate) >= 12:
+        m_parts["unrate"] = unrate
+        m_parts["sahm_gap"] = unrate - unrate.rolling(12, min_periods=6).min()
+
+    if m_parts:
+        m_df = pd.DataFrame(m_parts).dropna(how="all")
+        m_df.index = pd.DatetimeIndex(
+            [d + pd.DateOffset(months=1) + pd.Timedelta(days=14) for d in m_df.index]
+        )
+        m_df = m_df[~m_df.index.duplicated(keep="last")].sort_index()
+        d_df = d_df.join(m_df, how="left")
+        for col in m_df.columns:
+            d_df[col] = d_df[col].ffill()
+
+    for col, fallback in [
+        ("cpi_yoy", 3.0),
+        ("cpi_yoy_chg3", 0.0),
+        ("core_yoy", 3.0),
+        ("nfp_3m", 100.0),
+        ("unrate", 4.1),
+        ("sahm_gap", 0.1),
+    ]:
+        if col not in d_df.columns:
+            d_df[col] = fallback
+        else:
+            d_df[col] = d_df[col].ffill().fillna(fallback)
+
+    # Daily FRED series (with fallback to macro_daily_df WTI / 10Y if FRED missing)
+    for sid in ("DFF", "DGS2", "DGS10", "T10YIE", "DCOILWTICO"):
+        s_f = fred_map.get(sid, pd.Series(dtype=float))
+        if not s_f.empty:
+            d_df[sid] = s_f.reindex(cal).ffill()
+        else:
+            d_df[sid] = np.nan
+
+    if "CL=F" in macro_daily_df.columns:
+        d_df["DCOILWTICO"] = d_df["DCOILWTICO"].fillna(macro_daily_df["CL=F"].reindex(cal).ffill())
+    if "^TNX" in macro_daily_df.columns:
+        d_df["DGS10"] = d_df["DGS10"].fillna(macro_daily_df["^TNX"].reindex(cal).ffill())
+    d_df["DGS2"] = d_df["DGS2"].fillna(d_df["DGS10"]).ffill().fillna(4.25)
+    d_df["DFF"] = d_df["DFF"].ffill().fillna(4.00)
+    d_df["T10YIE"] = d_df["T10YIE"].ffill().fillna(2.25)
+    d_df["DCOILWTICO"] = d_df["DCOILWTICO"].ffill().fillna(75.0)
+
+    d_df["fed_hike_spread"] = d_df["DGS2"] - d_df["DFF"]
+    oil_min252 = d_df["DCOILWTICO"].rolling(252, min_periods=60).min()
+    oil_max252 = d_df["DCOILWTICO"].rolling(252, min_periods=60).max()
+    d_df["oil_pct252"] = (
+        (d_df["DCOILWTICO"] - oil_min252) / (oil_max252 - oil_min252).replace(0.0, np.nan)
+    ).fillna(0.5)
+    d_df["t10yie_chg20"] = (d_df["T10YIE"] - d_df["T10YIE"].shift(20)).fillna(0.0)
+
+    # STRICT shift(1) on daily FRED macro variables so day T never peeks at day T close
+    d_lag = d_df.shift(1).ffill()
+
+    # BTC daily spatiotemporal structure (strictly shift(1) by settled UTC/NY day)
+    if not btc_1d.empty:
+        b_df = btc_1d.copy()
+        b_df["close_date"] = (
+            (pd.to_datetime(b_df["ts_ms"], unit="ms", utc=True) + pd.Timedelta(days=1))
+            .dt.tz_convert(NY_TZ_NAME)
+            .dt.tz_localize(None)
+            .dt.normalize()
+        )
+        b_daily = (
+            b_df.groupby("close_date")
+            .agg({"high": "max", "low": "min", "close": "last"})
+            .reindex(cal)
+            .ffill()
+        )
+    else:
+        b_daily = pd.DataFrame({"high": 70000.0, "low": 70000.0, "close": 70000.0}, index=cal)
+
+    h120 = b_daily["high"].rolling(120, min_periods=40).max()
+    l120 = b_daily["low"].rolling(120, min_periods=40).min()
+    b_daily["pos120"] = ((b_daily["close"] - l120) / (h120 - l120).replace(0.0, np.nan)).fillna(0.5)
+    b_daily["range14_pct"] = (
+        (b_daily["high"].rolling(14, min_periods=7).max() - b_daily["low"].rolling(14, min_periods=7).min())
+        / b_daily["close"].replace(0.0, np.nan)
+        * 100.0
+    ).fillna(15.0)
+    b_daily["days_high21"] = (b_daily["pos120"] >= 0.65).astype(float).rolling(21, min_periods=7).sum().fillna(0.0)
+    b_daily["days_low21"] = (b_daily["pos120"] <= 0.35).astype(float).rolling(21, min_periods=7).sum().fillna(0.0)
+    b_daily["btc_ret20"] = ((b_daily["close"] / b_daily["close"].shift(20) - 1.0) * 100.0).fillna(0.0)
+    b_daily["hi_coiled"] = (
+        (b_daily["days_high21"].rolling(12, min_periods=1).max() >= 10)
+        & (b_daily["range14_pct"].rolling(12, min_periods=1).min() <= 13.5)
+    )
+    b_daily["lo_coiled"] = (
+        (b_daily["days_low21"].rolling(12, min_periods=1).max() >= 12)
+        & (b_daily["range14_pct"].rolling(12, min_periods=1).min() <= 12.5)
+    )
+    b_lag = b_daily[["close", "pos120", "range14_pct", "days_high21", "days_low21", "btc_ret20", "hi_coiled", "lo_coiled"]].shift(1).ffill()
+
+    st = d_lag.join(b_lag)
+    st["score_lag1"] = macro_daily_df["score_lag1"].reindex(cal).ffill().fillna(0.0)
+    st["dff_chg60"] = (st["DFF"] - st["DFF"].shift(60)).fillna(0.0)
+    st["cpi_cooling"] = (st["cpi_yoy"] < st["cpi_yoy"].shift(35)) | (st["t10yie_chg20"] <= -0.05)
+
+    bear_pts = np.zeros(len(st))
+    bear_pts += np.where(
+        st["fed_hike_spread"] >= 0.45, 1.5,
+        np.where(st["fed_hike_spread"] >= 0.10, 1.0, np.where(st["fed_hike_spread"] >= -0.25, 0.5, 0.0)),
+    )
+    bear_pts += np.where(
+        (st["cpi_yoy"] >= 3.2) | (st["cpi_yoy_chg3"] >= 0.30), 1.0,
+        np.where(st["cpi_yoy"] >= 2.95, 0.5, 0.0),
+    )
+    bear_pts += np.where((st["DCOILWTICO"] >= 80.0) | (st["oil_pct252"] >= 0.70), 1.0, 0.0)
+    tight_jobs_hawkish = (st["cpi_yoy"] >= 3.0) & (st["unrate"] <= 4.3) & (st["nfp_3m"] >= 40.0)
+    recession_jobs = (st["nfp_3m"] < 0.0) | (st["sahm_gap"] >= 0.40)
+    bear_pts += np.where(tight_jobs_hawkish | recession_jobs, 1.0, 0.0)
+    st["bear_macro_pts"] = bear_pts
+
+    bull_pts = np.zeros(len(st))
+    non_recession = st["nfp_3m"] >= 0.0
+    bull_pts += np.where(
+        non_recession & ((st["fed_hike_spread"] <= -0.50) | (st["dff_chg60"] <= -0.20)), 1.5,
+        np.where(non_recession & (st["fed_hike_spread"] <= -0.30), 1.0, 0.0),
+    )
+    bull_pts += np.where((st["cpi_yoy"] <= 2.75) & (st["cpi_yoy_chg3"] <= 0.15), 1.0, 0.0)
+    bull_pts += np.where((st["DCOILWTICO"] <= 72.0) | (st["oil_pct252"] <= 0.38), 1.0, 0.0)
+    bull_pts += np.where((st["nfp_3m"] >= 30.0) & (st["unrate"] <= 4.3), 0.5, 0.0)
+    st["bull_macro_pts"] = bull_pts
+    st["net_macro"] = st["bull_macro_pts"] - st["bear_macro_pts"]
+
+    # Causal forward Wave-Latch state machine (strictly sequential, zero look-ahead)
+    bf_short = np.zeros(len(st), dtype=bool)
+    bf_long = np.zeros(len(st), dtype=bool)
+    s_exh_arr = np.zeros(len(st), dtype=bool)
+    l_exh_arr = np.zeros(len(st), dtype=bool)
+    s_latch = 0
+    l_latch = 0
+
+    pos_arr = st["pos120"].to_numpy()
+    ret20_arr = st["btc_ret20"].to_numpy()
+    bear_arr = st["bear_macro_pts"].to_numpy()
+    bull_arr = st["bull_macro_pts"].to_numpy()
+    net_arr = st["net_macro"].to_numpy()
+    sc_arr = st["score_lag1"].to_numpy()
+    hi_c_arr = st["hi_coiled"].fillna(False).to_numpy()
+    lo_c_arr = st["lo_coiled"].fillna(False).to_numpy()
+    cool_arr = st["cpi_cooling"].fillna(False).to_numpy()
+
+    for idx in range(len(st)):
+        pos_v = pos_arr[idx]
+        ret20_v = ret20_arr[idx]
+        if math.isnan(pos_v) or math.isnan(bear_arr[idx]):
+            continue
+
+        s_exh = (pos_v <= 0.18) and (ret20_v <= -18.0)
+        s_exh_arr[idx] = s_exh
+        s_trig = (bear_arr[idx] >= 2.5) and (net_arr[idx] <= -1.0) and bool(hi_c_arr[idx])
+        if s_exh or sc_arr[idx] >= 4.0:
+            s_latch = 0
+        elif s_trig:
+            s_latch = 28
+        elif s_latch > 0:
+            s_latch -= 1
+        bf_short[idx] = s_latch > 0
+
+        l_exh = (pos_v >= 0.90) and (ret20_v >= 24.0)
+        l_exh_arr[idx] = l_exh
+        l_trig_bull = (bull_arr[idx] >= 2.5) and (net_arr[idx] >= 1.5) and bool(hi_c_arr[idx])
+        l_trig_bottom = bool(lo_c_arr[idx]) and bool(cool_arr[idx]) and (sc_arr[idx] >= 2.0)
+        if l_exh or sc_arr[idx] <= -4.0:
+            l_latch = 0
+        elif l_trig_bull or l_trig_bottom:
+            l_latch = 28
+        elif l_latch > 0:
+            l_latch -= 1
+        bf_long[idx] = l_latch > 0
+
+    st["big_fish_short_lag1"] = bf_short
+    st["big_fish_long_lag1"] = bf_long
+    st["short_exhausted"] = s_exh_arr
+    st["long_exhausted"] = l_exh_arr
+
+    ref_row = st.loc[eff_ny_date] if eff_ny_date in st.index else st.iloc[-1]
+    ref_dt = eff_ny_date if eff_ny_date in st.index else st.index[-1]
+
+    auto_l = bool(ref_row["big_fish_long_lag1"])
+    auto_s = bool(ref_row["big_fish_short_lag1"])
+    if override_mode == "CHOP_HARVEST":
+        eff_l, eff_s = False, False
+    elif override_mode == "BIG_FISH":
+        eff_l, eff_s = True, True
+    elif override_mode == "BIG_FISH_LONG":
+        eff_l, eff_s = True, False
+    elif override_mode == "BIG_FISH_SHORT":
+        eff_l, eff_s = False, True
+    else:
+        eff_l, eff_s = auto_l, auto_s
+
+    if eff_l and eff_s:
+        gear_code = "BIG_FISH_BOTH"
+        gear_lbl = "🐋 大魚獵殺檔（多空雙向爆發警戒）"
+    elif eff_l:
+        gear_code = "BIG_FISH_LONG"
+        gear_lbl = "🐋 大魚獵殺檔（多頭大魚時空亮燈・做多長抱）"
+    elif eff_s:
+        gear_code = "BIG_FISH_SHORT"
+        gear_lbl = "🐋 大魚獵殺檔（空頭大魚時空亮燈・做空長抱）"
+    else:
+        gear_code = "CHOP_HARVEST"
+        gear_lbl = "🐟 震盪收割檔（非大魚時空・0.80R 有賺先收／不放到虧損）"
+
+    bear_v = float(ref_row["bear_macro_pts"])
+    bull_v = float(ref_row["bull_macro_pts"])
+    pos_pct = float(ref_row["pos120"]) * 100.0
+    ret20_p = float(ref_row["btc_ret20"])
+    spd_v = float(ref_row["fed_hike_spread"])
+
+    if override_mode != "AUTO":
+        reason_zh = f"手動覆蓋開關已啟用（EXIT_GEAR_OVERRIDE={override_mode}）｜自動雷達原判讀：多頭大魚={'亮燈' if auto_l else '熄燈'}、空頭大魚={'亮燈' if auto_s else '熄燈'}。"
+    elif eff_s and not eff_l:
+        reason_zh = (
+            f"宏觀緊縮壓力鍋蓄滿（空頭壓力 {bear_v:.1f}/4.5 分：2Y-基準利差 {spd_v:+.2f}% · CPI {float(ref_row['cpi_yoy']):.2f}% · 油價 ${float(ref_row['DCOILWTICO']):.1f}）"
+            f"＋ BTC 高位橫盤蓄積破位（120日位階 {pos_pct:.0f}%）➔ 做空單自動啟用 2.5x ATR 大魚長抱，做多單維持震盪快收。"
+        )
+    elif eff_l and not eff_s:
+        reason_zh = (
+            f"大盤蓄力完成（120日位階 {pos_pct:.0f}% · 14日振幅 {float(ref_row['range14_pct']):.1f}%）＋ 宏觀順風／通膨邊際降溫（多頭推力 {bull_v:.1f} 分）"
+            f"➔ 做多單自動啟用 2.5x ATR 大魚長抱，做空單維持震盪快收。"
+        )
+    elif bool(ref_row["short_exhausted"]):
+        reason_zh = (
+            f"雖然總經仍偏緊縮（空頭壓力 {bear_v:.1f} 分：2Y利差 {spd_v:+.2f}% · CPI {float(ref_row['cpi_yoy']):.2f}% · 油價 ${float(ref_row['DCOILWTICO']):.1f}），"
+            f"但 BTC 已跌入 120 日底部區（{pos_pct:.0f}% 分位、20日已宣洩 {ret20_p:+.1f}%），主跌大魚能量已釋放完畢進入餘震震盪期 ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！"
+        )
+    elif bool(ref_row["long_exhausted"]):
+        reason_zh = (
+            f"BTC 已急漲至 120 日極高位區（{pos_pct:.0f}% 分位、20日已噴發 {ret20_p:+.1f}%），主升大魚進入高檔震盪期 ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！"
+        )
+    else:
+        reason_zh = (
+            f"目前未同時滿足「宏觀單邊高壓」與「BTC 極端高低位窄幅橫盤蓄積」（空頭壓力 {bear_v:.1f} 分 vs 多頭推力 {bull_v:.1f} 分｜BTC 120日位階 {pos_pct:.0f}%、14日振幅 {float(ref_row['range14_pct']):.1f}%）"
+            f"➔ 預設執行【震盪收割檔】：0.80R 自動減半鎖定整筆必賺（同步提供 0.65R 快收價）＋衝高橫盤 6 根自動平倉。"
+        )
+
+    logger.info(
+        "Spatiotemporal Big-Fish Radar (%s, override=%s): %s | Bear=%.1f Bull=%.1f | BTC=$%.0f (pos120=%.0f%%, ret20=%+.1f%%)",
+        ref_dt.strftime("%Y-%m-%d"), override_mode, gear_code, bear_v, bull_v,
+        float(ref_row["close"]), pos_pct, ret20_p,
+    )
+
+    return SpatiotemporalRadarSnapshot(
+        daily_df=st,
+        ref_date_str=ref_dt.strftime("%Y-%m-%d"),
+        override_mode=override_mode,
+        auto_big_fish_long=auto_l,
+        auto_big_fish_short=auto_s,
+        eff_big_fish_long=eff_l,
+        eff_big_fish_short=eff_s,
+        bear_macro_pts=bear_v,
+        bull_macro_pts=bull_v,
+        net_macro_pts=float(ref_row["net_macro"]),
+        fed_funds_rate=float(ref_row["DFF"]),
+        us2y_yield=float(ref_row["DGS2"]),
+        fed_hike_spread=spd_v,
+        cpi_yoy_pct=float(ref_row["cpi_yoy"]),
+        core_cpi_yoy_pct=float(ref_row["core_yoy"]),
+        cpi_cooling=bool(ref_row["cpi_cooling"]),
+        nfp_3m_avg_k=float(ref_row["nfp_3m"]),
+        unrate_pct=float(ref_row["unrate"]),
+        wti_oil_usd=float(ref_row["DCOILWTICO"]),
+        oil_pct252=float(ref_row["oil_pct252"]),
+        btc_close_lag1=float(ref_row["close"]),
+        btc_pos120=float(ref_row["pos120"]),
+        btc_range14_pct=float(ref_row["range14_pct"]),
+        btc_hi_days21=int(round(float(ref_row["days_high21"]))),
+        btc_lo_days21=int(round(float(ref_row["days_low21"]))),
+        btc_ret20_pct=ret20_p,
+        btc_hi_coiled=bool(ref_row["hi_coiled"]),
+        btc_lo_coiled=bool(ref_row["lo_coiled"]),
+        short_exhausted=bool(ref_row["short_exhausted"]),
+        long_exhausted=bool(ref_row["long_exhausted"]),
+        active_gear_code=gear_code,
+        active_gear_label_zh=gear_lbl,
+        verdict_reason_zh=reason_zh,
+    )
+
+
+def render_spatiotemporal_radar_banner_html(radar: Optional[SpatiotemporalRadarSnapshot]) -> str:
+    if radar is None:
+        return ""
+    is_bf = radar.active_gear_code != "CHOP_HARVEST"
+    badge_cls = "badge-amber" if radar.active_gear_code == "BIG_FISH_SHORT" else ("badge-green" if is_bf else "badge-cyan")
+    border_col = "rgba(245, 158, 11, 0.45)" if is_bf else "rgba(56, 189, 248, 0.35)"
+    bg_col = "rgba(245, 158, 11, 0.06)" if is_bf else "rgba(56, 189, 248, 0.04)"
+
+    ov_badge = (
+        '<span class="badge badge-slate" style="font-size:0.68rem;">自動雷達 AUTO</span>'
+        if radar.override_mode == "AUTO"
+        else f'<span class="badge badge-amber" style="font-size:0.68rem;">手動開關 {html.escape(radar.override_mode)}</span>'
+    )
+    spd = radar.fed_hike_spread
+    fed_tag = "定價加息緊縮" if spd >= 0.15 else ("定價降息寬鬆" if spd <= -0.30 else "利率按兵觀望")
+    fed_cls = "neg" if spd >= 0.15 else ("pos" if spd <= -0.30 else "neu")
+
+    cpi_cls = "neg" if radar.cpi_yoy_pct >= 3.2 else ("pos" if radar.cpi_yoy_pct <= 2.75 else "neu")
+    cpi_tag = "高通膨壓力" if radar.cpi_yoy_pct >= 3.2 else ("通膨溫和" if radar.cpi_yoy_pct <= 2.75 else "邊際回落" if radar.cpi_cooling else "黏性觀察")
+
+    nfp_cls = "neg" if radar.nfp_3m_avg_k < 0 else ("pos" if radar.unrate_pct <= 4.3 else "neu")
+    oil_cls = "neg" if radar.wti_oil_usd >= 80.0 else ("pos" if radar.wti_oil_usd <= 72.0 else "neu")
+
+    pos_pct = radar.btc_pos120 * 100.0
+    if pos_pct >= 65.0:
+        btc_zone = f"高位區 {pos_pct:.0f}%（近21日高位 {radar.btc_hi_days21}天）"
+    elif pos_pct <= 35.0:
+        btc_zone = f"低位區 {pos_pct:.0f}%（近21日低位 {radar.btc_lo_days21}天）"
+    else:
+        btc_zone = f"中段區 {pos_pct:.0f}%（無極值蓄積）"
+
+    return f"""
+    <div class="card" style="margin-bottom:14px;border-left:3px solid {'var(--amber)' if is_bf else 'var(--cyan)'};border-color:{border_col};background:{bg_col};">
+      <div class="sec-head" style="margin-bottom:6px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 style="font-size:0.98rem;">🧭 時空背景大魚雷達（FRED 宏觀壓力鍋 × BTC 大週期位階蓄積）</h2>
+          <span class="badge {badge_cls}">{html.escape(radar.active_gear_label_zh)}</span>
+          {ov_badge}
+        </div>
+        <span class="muted" style="font-size:0.72rem;">手動覆蓋：GitHub Actions <code>exit_gear</code> 下拉選單或變數 <code>EXIT_GEAR_OVERRIDE</code></span>
+      </div>
+      <div style="font-size:0.81rem;color:#e2e8f0;line-height:1.52;margin-bottom:9px;">
+        {html.escape(radar.verdict_reason_zh)}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:7px;font-size:0.75rem;">
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">🏦 聯準會利率預期 (2Y-EFFR)</span><br>
+          <strong class="{fed_cls}">{spd:+.2f}% ({fed_tag})</strong>
+          <span class="muted">｜基準 {radar.fed_funds_rate:.2f}% · 2Y {radar.us2y_yield:.2f}%</span>
+        </div>
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">🔥 FRED CPI 通膨水位</span><br>
+          <strong class="{cpi_cls}">年增 {radar.cpi_yoy_pct:.2f}% ({cpi_tag})</strong>
+          <span class="muted">｜核心 {radar.core_cpi_yoy_pct:.2f}%</span>
+        </div>
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">👷 非農就業 (3月均) / 失業率</span><br>
+          <strong class="{nfp_cls}">{radar.nfp_3m_avg_k:+.0f}k / 失業率 {radar.unrate_pct:.1f}%</strong>
+        </div>
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">🛢️ WTI 原油位階</span><br>
+          <strong class="{oil_cls}">${radar.wti_oil_usd:.1f}</strong>
+          <span class="muted">｜1年分位 {radar.oil_pct252*100:.0f}%</span>
+        </div>
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">₿ BTC 120日位階與橫盤度</span><br>
+          <strong class="cyan">{html.escape(btc_zone)}</strong>
+          <span class="muted">｜14日振幅 {radar.btc_range14_pct:.1f}%</span>
+        </div>
+      </div>
+    </div>
+    """
+
