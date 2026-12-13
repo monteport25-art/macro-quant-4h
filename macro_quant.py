@@ -3671,7 +3671,7 @@ def build_discord_embed_payload(
     if radar_snap is not None:
         macro_val += (
             f"\n🧭 **時空檔位：{radar_snap.active_gear_label_zh}**"
-            f"（Fed利差 `{radar_snap.fed_hike_spread:+.2f}%` · CPI `{radar_snap.cpi_yoy_pct:.2f}%` · 油價 `${radar_snap.wti_oil_usd:.1f}` · BTC位階 `{radar_snap.btc_pos120*100:.0f}%`）"
+            f"（2Y利差 `{radar_snap.fed_hike_spread:+.2f}%` · 10Y實質 `{radar_snap.us10y_real_yield:.2f}%` · CPI `{radar_snap.cpi_yoy_pct:.2f}%` · DXY `{radar_snap.dxy_close:.1f}` · 信用利差 `{radar_snap.hy_credit_spread:.2f}%` · BTC位階 `{radar_snap.btc_pos120*100:.0f}%`）"
         )
 
     if blackout.is_blackout and blackout.active_event:
