@@ -782,22 +782,22 @@ def _compute_macro_verdict(
 
     if polarity == "INFLATION":
         if diff > 0:
-            return (f"⚠️ 高於{ref_lbl}（通膨偏熱・短空風險資產）", "badge-red")
-        return (f"✅ 低於{ref_lbl}（通膨降溫・偏鴿利多）", "badge-green")
+            return (f"⚠️ 高於{ref_lbl}（通膨偏熱・幣股短空／黃金看實質利率）", "badge-red")
+        return (f"✅ 低於{ref_lbl}（通膨降溫・降息預期利多幣股與黃金）", "badge-green")
     if polarity == "UNEMP":
         if diff > 0:
-            return (f"📉 高於{ref_lbl}（就業降溫・寬鬆預期升）", "badge-amber")
-        return (f"📈 低於{ref_lbl}（就業強勁・偏鷹穩健）", "badge-blue")
+            return (f"📉 高於{ref_lbl}（就業降溫・利多黃金降息避險／幣股觀望）", "badge-amber")
+        return (f"📈 低於{ref_lbl}（就業強勁・幣股韌性／實質利率壓抑黃金）", "badge-blue")
     if polarity == "RATE":
         if diff > 0:
-            return (f"⚠️ 高於{ref_lbl}（偏鷹緊縮）", "badge-red")
-        return (f"✅ 低於{ref_lbl}（偏鴿寬鬆）", "badge-green")
+            return (f"⚠️ 高於{ref_lbl}（偏鷹緊縮・壓抑幣股與零息黃金）", "badge-red")
+        return (f"✅ 低於{ref_lbl}（偏鴿寬鬆・幣股與黃金雙重順風）", "badge-green")
     if polarity == "GROWTH":
         if act_v < 0 <= ref_v:
-            return (f"🚨 意外轉負（衰退警戒・避險升溫）", "badge-red")
+            return (f"🚨 意外轉負（衰退警戒・幣股短空／黃金避險利多）", "badge-red")
         if diff > 0:
-            return (f"📈 優於{ref_lbl}（景氣韌性強）", "badge-green")
-        return (f"📉 低於{ref_lbl}（景氣放緩）", "badge-amber")
+            return (f"📈 優於{ref_lbl}（景氣強勁・利多美股幣圈／資金棄金入股）", "badge-green")
+        return (f"📉 低於{ref_lbl}（景氣放緩・降息與避險預期支撐黃金）", "badge-amber")
 
     return (f"高於{ref_lbl}" if diff > 0 else f"低於{ref_lbl}", "badge-blue")
 
@@ -1121,6 +1121,12 @@ def regime_zh_short(regime: str) -> str:
         return "風險開啟（偏多）"
     if regime == "RISK_OFF":
         return "避險防禦（偏空）"
+    if regime == "GOLD_BULL":
+        return "黃金多頭順風（禁逆勢空）"
+    if regime == "GOLD_BEAR":
+        return "黃金空頭壓制（禁逆勢多）"
+    if regime == "GOLD_NEUTRAL":
+        return "黃金中性雙向（含預期鈍化）"
     return "中性震盪（雙向）"
 
 
@@ -1131,6 +1137,8 @@ def strategy_zh_name(strategy: str) -> str:
         return "右側均線回踩(21)"
     if strategy == "C_VolSqueeze":
         return "低波布林壓縮起爆"
+    if strategy == "H_DC20_SQZ":
+        return "突破(20)+低波蓄力雙引擎"
     if strategy == "WATCH_ONLY":
         return "大盤風向觀察"
     return strategy
@@ -1179,10 +1187,16 @@ def translate_reason_zh(reason: str) -> str:
         return "🔥 多方資金費率過熱擁擠（≥+0.05%/8H），防追高暫不進場做多"
     if "FUNDING_CROWDED_SHORT" in reason:
         return "❄️ 空方資金費率過度擁擠（≤-0.03%/8H），防軋空暫不進場做空"
+    if "GOLD_MACRO_BEAR_NO_LONG" in reason:
+        return "🥇 黃金專屬雷達處於「強美元／實質利率空頭壓制期」，自動攔截接刀多單"
+    if "GOLD_MACRO_BULL_NO_SHORT" in reason:
+        return "🥇 黃金專屬雷達處於「實質利率下行／避險多頭順風期」，自動攔截逆勢空單"
     if "MACRO_RISK_OFF_NO_LONG" in reason:
         return "🛡️ 華爾街總經處於「避險防禦期」，自動攔截做多訊號保護本金"
     if "MACRO_RISK_ON_NO_SHORT" in reason:
         return "🚀 華爾街總經處於「風險開啟期」，自動攔截逆勢做空訊號"
+    if "GOLD_TACTICAL_STALL_TP" in reason:
+        return "🐟 黃金戰術空單收割：急跌浮盈後橫盤 4 根止跌，防央行買盤 V 轉自動平倉鎖利"
     if "CHOP_STALL_TAKE_PROFIT" in reason:
         return "🐟 震盪收割檔：浮盈衝高後橫盤 6 根推不動，趁帳面獲利自動平倉落袋"
     if "DYNAMIC_CLIMAX_TP2" in reason or "INTRADAY_DYNAMIC_CLIMAX_TP2" in reason:
@@ -1193,6 +1207,10 @@ def translate_reason_zh(reason: str) -> str:
         return "4H 收盤跌破／突破最新動態追蹤止損線自動結算"
     if "INTRADAY_2.5ATR_TRAIL_STOP" in reason or "INTRADAY_DYNAMIC_TRAIL_STOP" in reason:
         return "盤中每小時巡檢觸及動態移動止損即時結算"
+    if "H_DC20_SQZ_LONG" in reason:
+        return "黃金雙引擎（突破前20根高點或低波布林蓄力起爆）且站上 EMA100（順勢做多）"
+    if "H_DC20_SQZ_SHORT" in reason:
+        return "黃金雙引擎（跌破前20根低點或低波布林蓄力破位）且低於 EMA100（順勢做空）"
     if "A_Donchian_LONG" in reason:
         return "突破前 20 根高點且站上 EMA100 長期均線（順勢做多）"
     if "A_Donchian_SHORT" in reason:
@@ -2411,4 +2429,477 @@ def render_spatiotemporal_radar_banner_html(radar: Optional[SpatiotemporalRadarS
       {cal_strip_html}
     </div>
     """
+
+
+# ==============================================================================
+# 6. Dedicated Gold Dual-Channel Macro & Expectation Radar (M7_GOLD_DUAL_CH)
+# ==============================================================================
+
+@dataclass
+class GoldMacroRadarSnapshot:
+    daily_df: pd.DataFrame
+    ref_date_str: str
+    gold_score_lag1: float
+    gold_regime_lag1: str             # GOLD_BULL | GOLD_NEUTRAL | GOLD_BEAR
+    crypto_regime_lag1: str           # RISK_ON | NEUTRAL | RISK_OFF (for decoupling contrast)
+    real_yield_10y: float             # DFII10 (%)
+    real_yield_ma20: float
+    real_yield_ma60: float
+    real_yield_diff5: float
+    real_pts: float                   # [-2.5, +2.5]
+    dxy_close: float
+    dxy_ma20: float
+    dxy_ma50: float
+    dxy_roc5_pct: float
+    dxy_pts: float                    # [-2.5, +2.5]
+    t5yie_pct: float
+    t5yie_ma20: float
+    infl_pts: float                   # [-1.0, +1.0]
+    vix_close: float
+    hy_spread: float
+    flow_channel_code: str            # SAFE_HAVEN_BULL | USD_LIQUIDITY_DRAIN | LIQUIDITY_EXPANSION | NEUTRAL_ROTATION
+    flow_channel_zh: str
+    flow_pts: float                   # [-2.0, +2.0]
+    gold_close_lag1: float
+    gold_pos120: float
+    gold_ret20_pct: float
+    priced_in_top: bool
+    priced_in_bottom: bool
+    short_harvest_active: bool        # True when gold_score_lag1 > -4.5 (tactical 0.48R short harvest)
+    expectation_summary_zh: str
+    calendar_gold_note_zh: str
+
+
+def _fetch_yf_daily_cached(ticker: str, eff_ny_date: pd.Timestamp, max_cache_hours: float = 8.0) -> pd.Series:
+    """Fetch 3-year settled NY daily series from yfinance with local `.cache/candles_1d/` resilience."""
+    CANDLE_1D_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe_tk = re.sub(r"[^A-Za-z0-9_.-]", "_", ticker)
+    cpath = CANDLE_1D_CACHE_DIR / f"YF_{safe_tk}_1D.csv"
+
+    if cpath.exists():
+        try:
+            age_h = (time.time() - cpath.stat().st_mtime) / 3600.0
+            if age_h <= max_cache_hours:
+                cdf = pd.read_csv(cpath)
+                if len(cdf) >= 350:
+                    idx = pd.to_datetime(cdf.iloc[:, 0], errors="coerce").dt.normalize()
+                    vals = pd.to_numeric(cdf.iloc[:, 1], errors="coerce")
+                    s = pd.Series(vals.values, index=idx, name=ticker).dropna()
+                    s = s[~s.index.duplicated(keep="last")].sort_index()
+                    settled = s[s.index < eff_ny_date]
+                    return settled if len(settled) >= 300 else s
+        except Exception as exc:
+            logger.debug("YF 1D cache read skipped for %s: %s", ticker, exc)
+
+    last_err: Optional[Exception] = None
+    for attempt in range(1, 3):
+        try:
+            raw = yf.download(ticker, period="3y", interval="1d", progress=False, auto_adjust=False, threads=False)
+            if raw is not None and not raw.empty:
+                if isinstance(raw.columns, pd.MultiIndex):
+                    s = raw[("Close", ticker)] if ("Close", ticker) in raw.columns else raw["Close"].iloc[:, 0]
+                else:
+                    s = raw["Close"]
+                s = pd.to_numeric(s, errors="coerce").dropna()
+                idx = pd.to_datetime(s.index)
+                if idx.tz is not None:
+                    idx = idx.tz_convert(NY_TZ_NAME).tz_localize(None)
+                s.index = idx.normalize()
+                s = s[~s.index.duplicated(keep="last")].sort_index()
+                if len(s) >= 300:
+                    try:
+                        pd.DataFrame({"date": s.index, "close": s.values}).to_csv(cpath, index=False)
+                    except Exception:
+                        pass
+                    settled = s[s.index < eff_ny_date]
+                    return settled if len(settled) >= 250 else s
+        except Exception as exc:
+            last_err = exc
+            time.sleep(0.6 * attempt)
+
+    if cpath.exists():
+        logger.warning("operation=fetch_yf_daily_cached ticker=%s status=fallback_cache err=%s", ticker, last_err)
+        cdf = pd.read_csv(cpath)
+        idx = pd.to_datetime(cdf.iloc[:, 0], errors="coerce").dt.normalize()
+        vals = pd.to_numeric(cdf.iloc[:, 1], errors="coerce")
+        s = pd.Series(vals.values, index=idx, name=ticker).dropna()
+        return s[~s.index.duplicated(keep="last")].sort_index()
+
+    logger.warning("operation=fetch_yf_daily_cached ticker=%s status=unavailable err=%s", ticker, last_err)
+    return pd.Series(dtype=float, name=ticker)
+
+
+def summarize_gold_calendar_expectation(
+    calendar_items: Optional[List[CalendarItem]],
+    now_utc: datetime,
+    gold_ret20_pct: float = 0.0,
+    gold_pos120: float = 0.5,
+) -> str:
+    """Build Gold-specific (-72h actual vs forecast + next 72h catalyst) expectation interpretation."""
+    if not calendar_items:
+        return "近 72H 無重磅美元事件（黃金由 10Y 實質殖利率 DFII10 與美元 DXY 雙錨主導定價）"
+
+    recent_rel: List[CalendarItem] = []
+    upcoming_cat: List[CalendarItem] = []
+    for it in calendar_items:
+        if it.category not in ("fed", "macro"):
+            continue
+        dt_h = (it.event_utc - now_utc).total_seconds() / 3600.0
+        if -72.0 <= dt_h <= 0.0 and it.importance >= 2:
+            if _parse_numeric_prefix(it.actual_str) is not None and (
+                _parse_numeric_prefix(it.forecast_str) is not None or _parse_numeric_prefix(it.previous_str) is not None
+            ):
+                recent_rel.append(it)
+        elif 0.0 < dt_h <= 72.0 and (it.triggers_blackout or it.importance >= 3):
+            upcoming_cat.append(it)
+
+    parts: List[str] = []
+    if recent_rel:
+        recent_rel.sort(key=lambda x: (x.importance, x.event_utc), reverse=True)
+        r0 = recent_rel[0]
+        act_v = _parse_numeric_prefix(r0.actual_str)
+        ref_v = _parse_numeric_prefix(r0.forecast_str)
+        if ref_v is None:
+            ref_v = _parse_numeric_prefix(r0.previous_str)
+        _, _, pol, _, _ = _translate_and_enrich_usd_event(r0.title_en, "")
+        gold_angle = "中性觀察實質利率反應"
+        if act_v is not None and ref_v is not None:
+            diff = act_v - ref_v
+            tol = max(0.02, abs(ref_v) * 0.015)
+            if abs(diff) <= tol:
+                gold_angle = "符合預期（留意黃金是否已提前偷跑 Priced-in）"
+            elif pol == "INFLATION":
+                gold_angle = "通膨高於預期（若聯準會轉鷹推升實質利率則壓抑金價；若實質利率不升反為抗通膨支撐）" if diff > 0 else "通膨降溫（壓低實質殖利率與美元・利多黃金）"
+            elif pol == "UNEMP":
+                gold_angle = "失業率高於預期（衰退避險＋降息預期・雙重利多黃金）" if diff > 0 else "就業偏緊（降息預期降溫・短線壓抑零息黃金）"
+            elif pol == "GROWTH":
+                gold_angle = "景氣不及預期（避險買盤＋美債殖利率回落・利多黃金）" if diff < 0 else "景氣強勁超預期（資金棄金入股＋實質利率偏強・壓抑黃金）"
+            elif pol == "RATE":
+                gold_angle = "利率偏鷹（持有零息黃金機會成本上升・偏空）" if diff > 0 else "利率偏鴿（實質利率下行・強力利多黃金）"
+        parts.append(f"🥇 近72H黃金預期差：{r0.title_zh} 公布 {r0.actual_str} ➔ {gold_angle}")
+
+    if upcoming_cat:
+        upcoming_cat.sort(key=lambda x: (x.event_utc, -x.importance))
+        u0 = upcoming_cat[0]
+        fc_u = f"預期 {u0.forecast_str}" if u0.forecast_str and u0.forecast_str != "—" else f"前值 {u0.previous_str}"
+        warn = ""
+        if gold_pos120 >= 0.78 and gold_ret20_pct >= 4.5:
+            warn = " ⚠️ 黃金近20日已提前搶跑創高，慎防公布後實質利率反彈「買預期賣事實」"
+        elif gold_pos120 <= 0.25 and gold_ret20_pct <= -3.5:
+            warn = " ⚠️ 黃金近20日已提前回檔宣洩，留意利空出盡避險反抽"
+        parts.append(f"⏳ 黃金前瞻催化：{u0.date_tw_str[5:]} {u0.time_tw_str} {u0.title_zh}（{fc_u}）{warn}")
+
+    return " ｜ ".join(parts) if parts else "近 72H 無重磅美元事件（黃金由 10Y 實質殖利率 DFII10 與美元 DXY 雙錨主導定價）"
+
+
+def fetch_gold_macro_radar(
+    now_utc: datetime,
+    macro_daily_df: pd.DataFrame,
+    calendar_items: Optional[List[CalendarItem]] = None,
+) -> GoldMacroRadarSnapshot:
+    """
+    Build Zero-Lookahead Gold Dual-Channel Macro & Expectation Engine (`M7_GOLD_DUAL_CH`):
+      1) 10Y Real Yield `DFII10` Structural & Tactical Anchor (`MA20` + `MA60` + 5d slope: ±2.5 pts)
+      2) US Dollar `DXY` Structural & Tactical Anchor (`MA20` + `MA50` + 5d momentum: ±2.5 pts)
+      3) 5Y Breakeven Inflation `T5YIE` & Commodity Hedge (±1.0 pt)
+      4) Cross-Asset Dual-Channel Flow (-2.0 to +2.0 pts, decoupling Gold from Crypto/NQ100):
+         - Safe-Haven Flight (`+2.0`): Equities falling + VIX/HY fear rising + Real Yields not spiking & NOT a strong-USD squeeze
+         - Strong-USD Liquidity Drain (`-2.0`): Equities falling + Strong DXY (> MA20 & > MA50) -> cash dash sells Gold & Stocks
+         - Global Liquidity Expansion (`+1.5`): Equities above MA20 & MA50
+      5) Gold `GC=F` 120-Day Position Priced-In Divergence ("Buy Rumor, Sell News") & Asymmetric Short-Harvest Gear.
+    All columns merged onto 4H bars are STRICTLY `shift(1)` by NY-settled date (`01:00 ET` rollover).
+    """
+    eff_ny_date = pd.Timestamp(
+        (pd.Timestamp(now_utc).tz_convert(NY_TZ_NAME) - pd.Timedelta(hours=1)).date()
+    )
+    cal = macro_daily_df.index
+
+    gc_s = _fetch_yf_daily_cached("GC=F", eff_ny_date)
+    vix_s = _fetch_yf_daily_cached("^VIX", eff_ny_date)
+
+    fred_map: Dict[str, pd.Series] = {}
+    for sid in ("DFII10", "DGS2", "T5YIE", "T10YIE", "BAMLH0A0HYM2"):
+        fred_map[sid] = _fetch_single_fred_series(sid)
+
+    # Compute ticker-native rolling series on trading days before calendar union
+    gc_df = pd.DataFrame({"gc": gc_s}) if not gc_s.empty else pd.DataFrame(columns=["gc"])
+    if not gc_df.empty:
+        gh120 = gc_s.rolling(120, min_periods=40).max()
+        gl120 = gc_s.rolling(120, min_periods=40).min()
+        gc_df["gold_pos120"] = ((gc_s - gl120) / (gh120 - gl120).replace(0.0, np.nan)).fillna(0.5)
+        gc_df["gold_ret20"] = (gc_s.pct_change(20) * 100.0).fillna(0.0)
+    else:
+        gc_df["gold_pos120"] = pd.Series(dtype=float)
+        gc_df["gold_ret20"] = pd.Series(dtype=float)
+
+    vix_df = pd.DataFrame({"vix": vix_s}) if not vix_s.empty else pd.DataFrame(columns=["vix"])
+    if not vix_df.empty:
+        vix_df["vix_ma20"] = vix_s.rolling(20, min_periods=10).mean()
+
+    d = macro_daily_df[[
+        "NQ=F", "NQ=F_ma20", "NQ=F_ma50",
+        "DX-Y.NYB", "DX-Y.NYB_ma20", "DX-Y.NYB_ma50", "DX-Y.NYB_roc5",
+        "^TNX", "CL=F", "CL=F_ma20", "macro_regime",
+    ]].copy()
+    d = d.join(gc_df, how="left").join(vix_df, how="left")
+    for sid, ser in fred_map.items():
+        d[sid] = ser.reindex(cal) if not ser.empty else np.nan
+    d = d.ffill()
+
+    d["T10YIE"] = d["T10YIE"].fillna(2.25)
+    d["T5YIE"] = d["T5YIE"].fillna(d["T10YIE"]).fillna(2.25)
+    d["DFII10"] = d["DFII10"].fillna(d["^TNX"] - d["T10YIE"]).fillna(2.0)
+    d["DGS2"] = d["DGS2"].fillna(d["^TNX"]).fillna(4.2)
+    d["BAMLH0A0HYM2"] = d["BAMLH0A0HYM2"].fillna(3.2)
+    d["vix"] = d["vix"].fillna(18.0)
+    d["vix_ma20"] = d["vix_ma20"].fillna(d["vix"].rolling(20, min_periods=5).mean()).fillna(18.0)
+    d["gc"] = d["gc"].fillna(3500.0)
+    d["gold_pos120"] = d["gold_pos120"].fillna(0.5)
+    d["gold_ret20"] = d["gold_ret20"].fillna(0.0)
+
+    d["dfii10_ma20"] = d["DFII10"].rolling(20, min_periods=10).mean().bfill()
+    d["dfii10_ma60"] = d["DFII10"].rolling(60, min_periods=20).mean().bfill()
+    d["dfii10_diff5"] = d["DFII10"].diff(5).fillna(0.0)
+    d["t5yie_ma20"] = d["T5YIE"].rolling(20, min_periods=10).mean().bfill()
+    d["hy_ma60"] = d["BAMLH0A0HYM2"].rolling(60, min_periods=20).mean().bfill()
+
+    # 1) 10Y Real Yield DFII10 (±2.5)
+    real_pts = (
+        np.where(d["DFII10"] < d["dfii10_ma20"], 1.0, -1.0)
+        + np.where(d["DFII10"] < d["dfii10_ma60"], 0.75, -0.75)
+        + np.where(d["dfii10_diff5"] <= 0.0, 0.75, -0.75)
+    )
+    # 2) US Dollar DXY (±2.5)
+    dxy_pts = (
+        np.where(d["DX-Y.NYB"] < d["DX-Y.NYB_ma20"], 1.0, -1.0)
+        + np.where(d["DX-Y.NYB"] < d["DX-Y.NYB_ma50"], 0.75, -0.75)
+        + np.where(d["DX-Y.NYB_roc5"] <= 0.0, 0.75, -0.75)
+    )
+    # 3) Inflation Expectation & Commodity Tailwind (±1.0)
+    infl_pts = np.where(
+        (d["T5YIE"] >= d["t5yie_ma20"]) & (d["dfii10_diff5"] <= 0.04),
+        1.0,
+        np.where((d["T5YIE"] < d["t5yie_ma20"]) & (d["CL=F"] < d["CL=F_ma20"]), -1.0, 0.0),
+    )
+    # 4) Cross-Asset Dual-Channel Flow (-2.0 to +2.0)
+    eq_bull = (d["NQ=F"] > d["NQ=F_ma20"]) & (d["NQ=F"] > d["NQ=F_ma50"])
+    eq_bear = d["NQ=F"] < d["NQ=F_ma20"]
+    dxy_strong = (d["DX-Y.NYB"] > d["DX-Y.NYB_ma20"]) & (d["DX-Y.NYB"] > d["DX-Y.NYB_ma50"])
+    safe_haven_flight = (
+        eq_bear
+        & ((d["vix"] > d["vix_ma20"]) | ((d["BAMLH0A0HYM2"] - d["hy_ma60"]) >= 0.15))
+        & (~dxy_strong)
+        & (d["dfii10_diff5"] <= 0.02)
+    )
+    usd_liquidity_drain = eq_bear & dxy_strong
+    flow_pts = np.where(
+        safe_haven_flight,
+        2.0,
+        np.where(usd_liquidity_drain, -2.0, np.where(eq_bull, 1.5, -0.5)),
+    )
+    flow_code_arr = np.where(
+        safe_haven_flight,
+        "SAFE_HAVEN_BULL",
+        np.where(usd_liquidity_drain, "USD_LIQUIDITY_DRAIN", np.where(eq_bull, "LIQUIDITY_EXPANSION", "NEUTRAL_ROTATION")),
+    )
+
+    gold_score = real_pts + dxy_pts + infl_pts + flow_pts
+    priced_top = ((d["gold_pos120"] >= 0.75) | (d["gold_ret20"] >= 4.5)) & (d["dfii10_diff5"] >= 0.05) & (d["DX-Y.NYB_roc5"] > 0.0)
+    priced_bot = ((d["gold_pos120"] <= 0.25) | (d["gold_ret20"] <= -3.5)) & (d["dfii10_diff5"] <= -0.05) & (d["DX-Y.NYB_roc5"] < 0.0)
+
+    gold_reg = np.where(gold_score >= 2.0, "GOLD_BULL", np.where(gold_score <= -2.0, "GOLD_BEAR", "GOLD_NEUTRAL"))
+    gold_reg = np.where((gold_reg == "GOLD_BULL") & priced_top, "GOLD_NEUTRAL", gold_reg)
+    gold_reg = np.where((gold_reg == "GOLD_BEAR") & priced_bot, "GOLD_NEUTRAL", gold_reg)
+
+    d["real_pts"] = real_pts
+    d["dxy_pts"] = dxy_pts
+    d["infl_pts"] = infl_pts
+    d["flow_pts"] = flow_pts
+    d["flow_code"] = flow_code_arr
+    d["gold_score"] = gold_score
+    d["gold_regime"] = gold_reg
+    d["priced_top"] = priced_top
+    d["priced_bot"] = priced_bot
+
+    # STRICT ANTI-LOOKAHEAD: shift(1) every daily column!
+    lag_df = pd.DataFrame({
+        "gold_macro_score_lag1": d["gold_score"].shift(1).fillna(0.0),
+        "gold_macro_regime_lag1": d["gold_regime"].shift(1).fillna("GOLD_NEUTRAL"),
+        "gold_short_harvest_lag1": (d["gold_score"].shift(1).fillna(0.0) > -4.5),
+        "gold_priced_top_lag1": d["priced_top"].shift(1).fillna(False).astype(bool),
+        "gold_priced_bot_lag1": d["priced_bot"].shift(1).fillna(False).astype(bool),
+        "real_pts_lag1": d["real_pts"].shift(1).fillna(0.0),
+        "dxy_pts_lag1": d["dxy_pts"].shift(1).fillna(0.0),
+        "infl_pts_lag1": d["infl_pts"].shift(1).fillna(0.0),
+        "flow_pts_lag1": d["flow_pts"].shift(1).fillna(0.0),
+        "flow_code_lag1": d["flow_code"].shift(1).fillna("NEUTRAL_ROTATION"),
+        "dfii10_lag1": d["DFII10"].shift(1).ffill().bfill(),
+        "dfii10_ma20_lag1": d["dfii10_ma20"].shift(1).ffill().bfill(),
+        "dfii10_ma60_lag1": d["dfii10_ma60"].shift(1).ffill().bfill(),
+        "dfii10_diff5_lag1": d["dfii10_diff5"].shift(1).fillna(0.0),
+        "dxy_lag1": d["DX-Y.NYB"].shift(1).ffill().bfill(),
+        "dxy_ma20_lag1": d["DX-Y.NYB_ma20"].shift(1).ffill().bfill(),
+        "dxy_ma50_lag1": d["DX-Y.NYB_ma50"].shift(1).ffill().bfill(),
+        "dxy_roc5_lag1": (d["DX-Y.NYB_roc5"].shift(1).fillna(0.0) * 100.0),
+        "t5yie_lag1": d["T5YIE"].shift(1).ffill().bfill(),
+        "t5yie_ma20_lag1": d["t5yie_ma20"].shift(1).ffill().bfill(),
+        "vix_lag1": d["vix"].shift(1).ffill().bfill(),
+        "hy_lag1": d["BAMLH0A0HYM2"].shift(1).ffill().bfill(),
+        "gc_lag1": d["gc"].shift(1).ffill().bfill(),
+        "gold_pos120_lag1": d["gold_pos120"].shift(1).fillna(0.5),
+        "gold_ret20_lag1": d["gold_ret20"].shift(1).fillna(0.0),
+        "crypto_regime_lag1": d["macro_regime"].shift(1).fillna("NEUTRAL"),
+    }, index=cal)
+
+    ref_dt = eff_ny_date if eff_ny_date in lag_df.index else lag_df.index[-1]
+    r = lag_df.loc[ref_dt]
+
+    f_code = str(r["flow_code_lag1"])
+    f_zh_map = {
+        "SAFE_HAVEN_BULL": "🛡️ 純避險跌股買金（美股承壓＋VIX/利差升＋非強美元軋空 ➔ 與幣圈脫鉤翻多 +2.0分）",
+        "USD_LIQUIDITY_DRAIN": "💵 強美元抽乾流動性（美股下跌＋DXY站上MA20/MA50吸血 ➔ 股金齊殺換美元 -2.0分）",
+        "LIQUIDITY_EXPANSION": "🌊 全球流動性擴張順風（風險資產站穩均線＋法幣寬鬆 +1.5分）",
+        "NEUTRAL_ROTATION": "⚖️ 跨資產資金輪動過渡（無極端避險或美元軋空 -0.5分）",
+    }
+    f_zh = f_zh_map.get(f_code, f_zh_map["NEUTRAL_ROTATION"])
+
+    g_sc = float(r["gold_macro_score_lag1"])
+    g_reg = str(r["gold_macro_regime_lag1"])
+    c_reg = str(r["crypto_regime_lag1"])
+    p_top_b = bool(r["gold_priced_top_lag1"])
+    p_bot_b = bool(r["gold_priced_bot_lag1"])
+    sh_harv_b = bool(r["gold_short_harvest_lag1"])
+
+    decouple_note = ""
+    if c_reg == "RISK_OFF" and g_reg != "GOLD_BEAR":
+        decouple_note = "⚡ 幣金脫鉤生效中：幣圈處於避險防禦禁多，但黃金受實質利率回落／避險支撐「不封鎖多單」！"
+    elif c_reg == "RISK_ON" and g_reg != "GOLD_BULL":
+        decouple_note = "⚡ 幣金脫鉤生效中：幣圈處於風險開啟禁空，但黃金受實質利率／強美元壓制「不封鎖空單」！"
+
+    if p_top_b:
+        exp_sum = f"⚠️ 高檔買預期賣事實警戒（黃金120日位階 {float(r['gold_pos120_lag1'])*100:.0f}% 且實質利率/美元5日拐頭向上 ➔ 自動解鎖空單並防追高）"
+    elif p_bot_b:
+        exp_sum = f"🕊️ 低檔利空出盡鈍化（黃金120日位階 {float(r['gold_pos120_lag1'])*100:.0f}% 且實質利率/美元5日回落 ➔ 自動解鎖多單）"
+    elif sh_harv_b:
+        exp_sum = "🎯 多空非對稱檔位：多單享 2.5x ATR 大魚長抱；空單屬戰術回檔，啟用「0.48R 減半鎖盈＋4根停滯收割」防央行買盤 V 轉！"
+    else:
+        exp_sum = f"🐋 極端宏觀緊縮共振（黃金評分 {g_sc:+.1f} ≤ -4.5）➔ 空頭大魚檔啟動，空單亦放寬 2.5x ATR 長抱主跌段！"
+
+    if decouple_note:
+        exp_sum = f"{decouple_note} ｜ {exp_sum}"
+
+    cal_gold_zh = summarize_gold_calendar_expectation(
+        calendar_items, now_utc, gold_ret20_pct=float(r["gold_ret20_lag1"]), gold_pos120=float(r["gold_pos120_lag1"])
+    )
+
+    logger.info(
+        "Gold Dual-Channel Macro Radar (%s): %s (score %+.2f vs Crypto %s) | DFII10=%.2f%%(%+.2f) DXY=%.2f(%+.2f) T5YIE=%.2f%%(%+.1f) Flow=%s(%+.1f) | ShortHarvest=%s",
+        ref_dt.strftime("%Y-%m-%d"), g_reg, g_sc, c_reg,
+        float(r["dfii10_lag1"]), float(r["real_pts_lag1"]),
+        float(r["dxy_lag1"]), float(r["dxy_pts_lag1"]),
+        float(r["t5yie_lag1"]), float(r["infl_pts_lag1"]),
+        f_code, float(r["flow_pts_lag1"]), sh_harv_b,
+    )
+
+    return GoldMacroRadarSnapshot(
+        daily_df=lag_df,
+        ref_date_str=ref_dt.strftime("%Y-%m-%d"),
+        gold_score_lag1=g_sc,
+        gold_regime_lag1=g_reg,
+        crypto_regime_lag1=c_reg,
+        real_yield_10y=float(r["dfii10_lag1"]),
+        real_yield_ma20=float(r["dfii10_ma20_lag1"]),
+        real_yield_ma60=float(r["dfii10_ma60_lag1"]),
+        real_yield_diff5=float(r["dfii10_diff5_lag1"]),
+        real_pts=float(r["real_pts_lag1"]),
+        dxy_close=float(r["dxy_lag1"]),
+        dxy_ma20=float(r["dxy_ma20_lag1"]),
+        dxy_ma50=float(r["dxy_ma50_lag1"]),
+        dxy_roc5_pct=float(r["dxy_roc5_lag1"]),
+        dxy_pts=float(r["dxy_pts_lag1"]),
+        t5yie_pct=float(r["t5yie_lag1"]),
+        t5yie_ma20=float(r["t5yie_ma20_lag1"]),
+        infl_pts=float(r["infl_pts_lag1"]),
+        vix_close=float(r["vix_lag1"]),
+        hy_spread=float(r["hy_lag1"]),
+        flow_channel_code=f_code,
+        flow_channel_zh=f_zh,
+        flow_pts=float(r["flow_pts_lag1"]),
+        gold_close_lag1=float(r["gc_lag1"]),
+        gold_pos120=float(r["gold_pos120_lag1"]),
+        gold_ret20_pct=float(r["gold_ret20_lag1"]),
+        priced_in_top=p_top_b,
+        priced_in_bottom=p_bot_b,
+        short_harvest_active=sh_harv_b,
+        expectation_summary_zh=exp_sum,
+        calendar_gold_note_zh=cal_gold_zh,
+    )
+
+
+def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot]) -> str:
+    """Render dedicated Gold Dual-Channel Macro & Expectation Radar card in the War Room."""
+    if g_radar is None:
+        return ""
+    reg = g_radar.gold_regime_lag1
+    reg_cls = "badge-green" if reg == "GOLD_BULL" else ("badge-red" if reg == "GOLD_BEAR" else "badge-amber")
+    reg_zh = regime_zh_short(reg)
+    c_zh = regime_zh_short(g_radar.crypto_regime_lag1)
+
+    r_cls = "pos" if g_radar.real_pts > 0 else ("neg" if g_radar.real_pts < 0 else "neu")
+    u_cls = "pos" if g_radar.dxy_pts > 0 else ("neg" if g_radar.dxy_pts < 0 else "neu")
+    i_cls = "pos" if g_radar.infl_pts > 0 else ("neg" if g_radar.infl_pts < 0 else "neu")
+    f_cls = "pos" if g_radar.flow_pts > 0 else ("neg" if g_radar.flow_pts < 0 else "neu")
+
+    gear_pill = (
+        '<span class="badge badge-cyan" style="font-size:0.68rem;">🐟 戰術空單 0.48R 鎖盈檔｜🐋 多單大魚長抱</span>'
+        if g_radar.short_harvest_active
+        else '<span class="badge badge-amber" style="font-size:0.68rem;">🐋 深空頭大魚獵殺檔（空單放寬 2.5x ATR 長抱）</span>'
+    )
+    decouple_pill = (
+        f'<span class="badge badge-slate" style="font-size:0.68rem;">對照幣圈總經：{html.escape(c_zh)}</span>'
+    )
+
+    return f"""
+    <div class="card" style="margin-bottom:14px;border-left:3px solid #eab308;border-color:rgba(234,179,8,0.38);background:rgba(234,179,8,0.045);">
+      <div class="sec-head" style="margin-bottom:6px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 style="font-size:0.96rem;">🥇 黃金專屬雙通道宏觀預期雷達（10Y實質利率 × 美元結構 × 避險/抽乾流動性分流 × 黃金位階鈍化）</h2>
+          <span class="badge {reg_cls}">{html.escape(reg_zh)} ({g_radar.gold_score_lag1:+.2f} / ±8.0)</span>
+          {gear_pill}
+          {decouple_pill}
+        </div>
+        <span class="muted" style="font-size:0.72rem;">已與加密貨幣 NQ100/BTC 雷達正式脫鉤（生效日線 {html.escape(g_radar.ref_date_str)}）</span>
+      </div>
+      <div style="font-size:0.80rem;color:#e2e8f0;line-height:1.50;margin-bottom:8px;">
+        {html.escape(g_radar.flow_channel_zh)}<br>
+        <span style="color:#fde68a;">{html.escape(g_radar.expectation_summary_zh)}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:7px;font-size:0.75rem;">
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">① 10Y 實質殖利率 DFII10 (機會成本錨)</span><br>
+          <strong class="{r_cls}">{g_radar.real_yield_10y:.2f}%（貢獻 {g_radar.real_pts:+.2f} / ±2.5）</strong><br>
+          <span class="muted">MA20 <b>{g_radar.real_yield_ma20:.2f}%</b> · MA60 <b>{g_radar.real_yield_ma60:.2f}%</b> · 5日 <b>{g_radar.real_yield_diff5:+.2f}%</b></span>
+        </div>
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">② 美元指數 DXY 長短結構</span><br>
+          <strong class="{u_cls}">{g_radar.dxy_close:.2f}（貢獻 {g_radar.dxy_pts:+.2f} / ±2.5）</strong><br>
+          <span class="muted">MA20 <b>{g_radar.dxy_ma20:.2f}</b> · MA50 <b>{g_radar.dxy_ma50:.2f}</b> · 5日 <b>{g_radar.dxy_roc5_pct:+.2f}%</b></span>
+        </div>
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">③ 5Y 通膨預期 T5YIE (抗通膨順風)</span><br>
+          <strong class="{i_cls}">{g_radar.t5yie_pct:.2f}%（貢獻 {g_radar.infl_pts:+.1f} / ±1.0）</strong><br>
+          <span class="muted">20日均 <b>{g_radar.t5yie_ma20:.2f}%</b>（通膨黏著且實質利率不升＝利多黃金）</span>
+        </div>
+        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+          <span class="muted">④ 跨資產避險 vs 美元流動性抽乾</span><br>
+          <strong class="{f_cls}">VIX {g_radar.vix_close:.1f} · HY利差 {g_radar.hy_spread:.2f}%（{g_radar.flow_pts:+.1f}分）</strong><br>
+          <span class="muted">黃金120日位階 <b>{g_radar.gold_pos120*100:.0f}%</b> · 20日漲跌 <b>{g_radar.gold_ret20_pct:+.1f}%</b></span>
+        </div>
+      </div>
+      <div style="margin-top:7px;padding:6px 10px;border-radius:7px;background:var(--panel-2);border:1px dashed rgba(234,179,8,0.35);font-size:0.74rem;color:#cbd5e1;">
+        📡 <b>黃金專屬事件預期差：</b>{html.escape(g_radar.calendar_gold_note_zh)}
+      </div>
+    </div>
+    """
+
 

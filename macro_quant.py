@@ -7,7 +7,7 @@ Frozen Production Architecture (based on 2-Year Blind IS/OOS Strategy Tournament
 - Unified Execution & Exit: 4H Confirmed Close (confirm == "1", Zero-Repaint) +
   Market Confirmation Entry + 2.5x ATR Chandelier Trailing Stop (uncapped trend capture)
 - Four-Asset Production Pool:
-  1. GOLD (auto-resolved XAU-USDT-SWAP): ACTIVE | A_Donchian(20)+EMA100 + 2.5x ATR Trail | Macro Filter ON (RISK_OFF blocks LONG, RISK_ON blocks SHORT)
+  1. GOLD (auto-resolved XAU-USDT-SWAP): ACTIVE | H_DC20_SQZ (Donchian20 + VolSqueeze60Q25) + Asymmetric Tactical Short Harvest | Dedicated Gold Dual-Channel Macro Radar ON
   2. SOL  (SOL-USDT-SWAP)              : ACTIVE | B_RightPullback(EMA21) + 2.5x ATR Trail | Macro + Funding Filter ON
   3. ETH  (ETH-USDT-SWAP)              : ACTIVE | A_Donchian(20)+EMA100 + 2.5x ATR Trail | Macro + Funding Filter ON
   4. BTC  (BTC-USDT-SWAP)              : WATCH_ONLY (market reference only, never generates trades or portfolio risk)
@@ -74,11 +74,10 @@ STAGNATION_DECAY_BARS = 18                        # 18 confirmed 4H bars (72h) d
 STAGNATION_MIN_PEAK_R = 0.45                      # Tighten SL if peak MFE < +0.45R after 18 bars
 STAGNATION_ATR_MULT = 1.65                        # Tightened ATR stop multiplier on stagnant trades
 
-# Spatiotemporal Dual-Gear Exit (FRED Macro Pressure x BTC Accumulation Radar)
-# CHOP_HARVEST gear applies to OKX crypto perps only (GOLD & Binance Spot keep v2.1 exits, validated separately)
-CHOP_TP1_R = 0.80                                 # Balanced harvest: bank 50% at +0.80R (ledger settlement)
-CHOP_TP2_R = 1.60                                 # Chop-regime tail full exit: close remaining 50% at +1.60R (OOS-verified)
-CHOP_QUICK_TP_R = 0.65                            # Quick harvest reference price shown on cards
+# Spatiotemporal Dual-Gear Exit (Crypto: FRED x BTC Radar | Gold: Asymmetric Tactical Short Harvest)
+CHOP_TP1_R = 0.80                                 # Crypto balanced harvest: bank 50% at +0.80R (ledger settlement)
+CHOP_TP2_R = 1.60                                 # Crypto chop-regime tail full exit: close remaining 50% at +1.60R (OOS-verified)
+CHOP_QUICK_TP_R = 0.65                            # Crypto quick harvest reference price shown on cards
 CHOP_TP1_FRAC = 0.50                              # Close 50% at CHOP_TP1_R
 CHOP_POST_TP1_ATR_MULT = 2.0                      # Trail remaining half at 2.0x ATR after harvest
 CHOP_POST_TP1_FLOOR_R = -0.50                     # Remaining-half floor => whole trade stays net-positive (~+0.12R)
@@ -86,6 +85,18 @@ CHOP_STALL_MIN_R = 0.60                           # Stall harvest: peak MFE >= +
 CHOP_STALL_MAX_R = 2.0                            # ... and < +2.0R (not yet a runner)
 CHOP_STALL_BARS = 6                               # ... with no new extreme for 6 confirmed 4H bars (24h)
 CHOP_STALL_MIN_CLOSE_R = 0.12                     # ... while bar close still >= +0.12R in profit
+
+# Gold Asymmetric Tactical Harvest (Longs ride BIG_FISH; Tactical Shorts harvest at +0.48R before central-bank V-reversals)
+GOLD_TACTICAL_QUICK_R = 0.35                      # Gold quick harvest reference price shown on cards
+GOLD_TACTICAL_TP1_R = 0.48                        # Gold tactical harvest: bank 50% at +0.48R (turns $55-$70 drops into locked wins)
+GOLD_TACTICAL_TP2_R = 1.45                        # Gold tactical tail full exit at +1.45R
+GOLD_TACTICAL_TP1_FRAC = 0.50                     # Close 50% at GOLD_TACTICAL_TP1_R
+GOLD_TACTICAL_POST_TP1_ATR = 1.75                 # Tightened 1.75x ATR trail after 50% harvest
+GOLD_TACTICAL_POST_TP1_FLOOR_R = -0.10            # Remaining-half floor => net trade stays strictly profitable
+GOLD_TACTICAL_STALL_MIN_R = 0.42                  # Gold tactical stall harvest: peak MFE >= +0.42R ...
+GOLD_TACTICAL_STALL_MAX_R = 1.45                  # ... and < +1.45R
+GOLD_TACTICAL_STALL_BARS = 4                      # ... with no new extreme for 4 confirmed 4H bars (16h)
+GOLD_TACTICAL_STALL_MIN_CLOSE_R = 0.08            # ... while bar close still >= +0.08R in profit
 
 # Data Depth & IS/OOS Split
 TARGET_4H_BARS_ACTIVE = 4380                      # 2 full years of confirmed 4H bars
@@ -186,8 +197,8 @@ ASSETS: List[AssetConfig] = [
         name="Gold Perpetual",
         requested_inst_id="XAUT-USDT-SWAP",
         candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
-        strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        strategy="H_DC20_SQZ",
+        strategy_label="突破(20)+低波蓄力(60Q25)+EMA100｜多單大魚・戰術空單0.48R鎖盈｜黃金雙通道預期濾網",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=True,
@@ -404,7 +415,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     {
         "code": "A",
         "name": "方案 A｜現行趨勢組",
-        "desc": "GOLD 唐奇安 + SOL 右側回踩 + ETH 唐奇安",
+        "desc": "GOLD 雙引擎(突破+蓄力) + SOL 右側回踩 + ETH 唐奇安",
         "risk_pct": 0.02,
         "slots": [("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH")],
         "tag": "現行主帳本",
@@ -787,6 +798,7 @@ class LiveSignal:
     exit_gear_mode: str = "BIG_FISH"
     chop_fast_tp_price: Optional[float] = None
     chop_bal_tp_price: Optional[float] = None
+    tactical_hint_zh: str = ""
 
 
 # ==============================================================================
@@ -1329,8 +1341,9 @@ class OKXClient:
 # 4. Indicators, Signal Rules (Frozen v2) & Macro/Funding Filters
 # ==============================================================================
 
-# Module-level spatiotemporal gear map (set once per run in main(); None => v2.1 always-big-fish behavior)
+# Module-level spatiotemporal gear & Gold macro maps (set once per run in main(); None => v2.1 defaults)
 _RADAR_GEAR_DAILY: Optional[pd.DataFrame] = None
+_GOLD_RADAR_DAILY: Optional[pd.DataFrame] = None
 _RADAR_OVERRIDE: str = "AUTO"
 
 
@@ -1349,17 +1362,54 @@ def set_spatiotemporal_gear_map(radar: Optional["qx.SpatiotemporalRadarSnapshot"
     _RADAR_OVERRIDE = radar.override_mode
 
 
+def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) -> None:
+    """Register decoupled Gold Dual-Channel Macro & Asymmetric Tactical Harvest daily map (strict shift(1))."""
+    global _GOLD_RADAR_DAILY
+    if gold_radar is None:
+        _GOLD_RADAR_DAILY = None
+        return
+    gdf = gold_radar.daily_df[[
+        "gold_macro_score_lag1",
+        "gold_macro_regime_lag1",
+        "gold_short_harvest_lag1",
+        "gold_priced_top_lag1",
+    ]].copy()
+    gdf["gold_bf_long"] = ~gdf["gold_priced_top_lag1"].astype(bool)
+    gdf["gold_bf_short"] = ~gdf["gold_short_harvest_lag1"].astype(bool)
+    gdf = gdf[["gold_macro_score_lag1", "gold_macro_regime_lag1", "gold_bf_long", "gold_bf_short"]]
+    gdf.index = pd.to_datetime(gdf.index).astype("datetime64[ns]")
+    gdf.index.name = "bar_ny_date"
+    _GOLD_RADAR_DAILY = gdf.reset_index().sort_values("bar_ny_date")
+
+
 def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
-    if _RADAR_GEAR_DAILY is None or "bar_ny_date" not in df.columns:
-        df["big_fish_long"] = True
-        df["big_fish_short"] = True
-        return df
-    base = df.drop(columns=[c for c in ("big_fish_long", "big_fish_short") if c in df.columns])
-    out = pd.merge_asof(
-        base.sort_values("bar_ny_date"), _RADAR_GEAR_DAILY, on="bar_ny_date", direction="backward"
-    ).sort_values("ts_ms").reset_index(drop=True)
-    out["big_fish_long"] = out["big_fish_long"].fillna(False).astype(bool)
-    out["big_fish_short"] = out["big_fish_short"].fillna(False).astype(bool)
+    out = df.copy()
+    if _RADAR_GEAR_DAILY is None or "bar_ny_date" not in out.columns:
+        out["big_fish_long"] = True
+        out["big_fish_short"] = True
+    else:
+        base = out.drop(columns=[c for c in ("big_fish_long", "big_fish_short") if c in out.columns])
+        out = pd.merge_asof(
+            base.sort_values("bar_ny_date"), _RADAR_GEAR_DAILY, on="bar_ny_date", direction="backward"
+        ).sort_values("ts_ms").reset_index(drop=True)
+        out["big_fish_long"] = out["big_fish_long"].fillna(False).astype(bool)
+        out["big_fish_short"] = out["big_fish_short"].fillna(False).astype(bool)
+
+    if _GOLD_RADAR_DAILY is None or "bar_ny_date" not in out.columns:
+        out["gold_macro_score_lag1"] = out.get("macro_score_lag1", 0.0)
+        out["gold_macro_regime_lag1"] = "GOLD_NEUTRAL"
+        out["gold_bf_long"] = True
+        out["gold_bf_short"] = False
+    else:
+        g_cols = ("gold_macro_score_lag1", "gold_macro_regime_lag1", "gold_bf_long", "gold_bf_short")
+        base_g = out.drop(columns=[c for c in g_cols if c in out.columns])
+        out = pd.merge_asof(
+            base_g.sort_values("bar_ny_date"), _GOLD_RADAR_DAILY, on="bar_ny_date", direction="backward"
+        ).sort_values("ts_ms").reset_index(drop=True)
+        out["gold_macro_score_lag1"] = out["gold_macro_score_lag1"].fillna(0.0)
+        out["gold_macro_regime_lag1"] = out["gold_macro_regime_lag1"].fillna("GOLD_NEUTRAL")
+        out["gold_bf_long"] = out["gold_bf_long"].fillna(True).astype(bool)
+        out["gold_bf_short"] = out["gold_bf_short"].fillna(False).astype(bool)
     return out
 
 
@@ -1378,17 +1428,30 @@ def live_big_fish(direction: int, bf_long: bool, bf_short: bool) -> bool:
 
 
 def chop_gear_applies(is_gold: bool, venue: str) -> bool:
-    return (not is_gold) and venue == "OKX_SWAP"
+    _ = is_gold
+    return venue == "OKX_SWAP"
 
 
 def chop_stall_harvest_hit(
-    direction: int, entry_price: float, stop_dist: float, ext_price: float, c_i: float, stall_bars: int
+    direction: int,
+    entry_price: float,
+    stop_dist: float,
+    ext_price: float,
+    c_i: float,
+    stall_bars: int,
+    is_gold: bool = False,
 ) -> bool:
-    """CHOP gear: price pushed +0.60R..+2.0R then failed to extend for 6 bars while still green -> bank it."""
+    """Stall-in-profit auto-harvest: Crypto (6 bars >= +0.60R) | Gold tactical short/chop (4 bars >= +0.42R)."""
     if stop_dist <= 0:
         return False
     pr = ((ext_price - entry_price) if direction == 1 else (entry_price - ext_price)) / stop_dist
     cr = ((c_i - entry_price) if direction == 1 else (entry_price - c_i)) / stop_dist
+    if is_gold:
+        return (
+            (GOLD_TACTICAL_STALL_MIN_R <= pr < GOLD_TACTICAL_STALL_MAX_R)
+            and stall_bars >= GOLD_TACTICAL_STALL_BARS
+            and cr >= GOLD_TACTICAL_STALL_MIN_CLOSE_R
+        )
     return (CHOP_STALL_MIN_R <= pr < CHOP_STALL_MAX_R) and stall_bars >= CHOP_STALL_BARS and cr >= CHOP_STALL_MIN_CLOSE_R
 
 
@@ -1539,6 +1602,23 @@ def compute_strategy_signals(
         sq = pbw <= q25
         sig[sq & (close > bu) & (close > ema100)] = 1
         sig[sq & (close < bl) & (close < ema100)] = -1
+
+    elif strategy == "H_DC20_SQZ":
+        dc_h = df["dc_high20"].to_numpy()
+        dc_l = df["dc_low20"].to_numpy()
+        pbw = df["prev_bb_width"].to_numpy()
+        q25 = df["bb_width_q25_prev"].to_numpy()
+        bu = df["bb_u20"].to_numpy()
+        bl = df["bb_l20"].to_numpy()
+        sq = pbw <= q25
+        long_dc = (close > dc_h) & (close > ema100)
+        short_dc = (close < dc_l) & (close < ema100)
+        long_sq = sq & (close > bu) & (close > ema100)
+        short_sq = sq & (close < bl) & (close < ema100)
+        sig[long_sq] = 1
+        sig[short_sq] = -1
+        sig[long_dc] = 1
+        sig[short_dc] = -1
     else:
         raise ValueError(f"Unsupported strategy: {strategy}")
 
@@ -1550,6 +1630,50 @@ def compute_strategy_signals(
     return sig
 
 
+def compute_gold_tactical_pullback_hint(
+    df: pd.DataFrame,
+    gold_regime: str,
+    blackout: BlackoutStatus,
+) -> str:
+    """
+    Non-auto-trading tactical radar on the GOLD card:
+    Detects EMA100-aligned Right-Side EMA21 Pullback setups (e.g., secondary lower-high breakdown before 20-bar Donchian resets)
+    and displays reference entry, 2.5x ATR stop, and 0.48R harvest price for <=1% half-risk discretionary reference.
+    """
+    if df is None or len(df) < WARMUP_BARS or blackout.is_blackout:
+        return ""
+    pb_sigs = compute_strategy_signals(df, "B_RightPullback")
+    raw_pb = int(pb_sigs[-1])
+    if raw_pb == 0:
+        return ""
+    lat = df.iloc[-1]
+    c_p = float(lat["close"])
+    e50 = float(lat["ema50"])
+    e100 = float(lat["ema100"])
+    atr = float(lat["atr14"])
+    if atr <= 0 or math.isnan(atr):
+        return ""
+    if raw_pb == 1 and not (c_p > e100 and e50 > e100):
+        return ""
+    if raw_pb == -1 and not (c_p < e100):
+        return ""
+    if raw_pb == 1 and gold_regime == "GOLD_BEAR":
+        return ""
+    if raw_pb == -1 and gold_regime == "GOLD_BULL":
+        return ""
+
+    ep = c_p * (1.0 + SLIPPAGE_PCT) if raw_pb == 1 else c_p * (1.0 - SLIPPAGE_PCT)
+    sd = CHANDELIER_ATR_MULT * atr
+    sl = ep - sd if raw_pb == 1 else ep + sd
+    tp1 = compute_chop_quick_tp(raw_pb, ep, sl, GOLD_TACTICAL_TP1_R)
+    dir_lbl = "順 EMA100 回踩 EMA21 轉強做多" if raw_pb == 1 else "順 EMA100 反彈觸 EMA21 破位做空"
+    tp_txt = f" · 0.48R減半鎖盈 ${tp1:,.2f}" if tp1 is not None else ""
+    return (
+        f"🎯 戰術回踩觀察提示（不佔 2% 主帳本・建議 ≤1% 半倉參考）：{dir_lbl}｜"
+        f"參考價 ${ep:,.2f} · 2.5xATR止損 ${sl:,.2f}{tp_txt}"
+    )
+
+
 def check_macro_and_funding_gate(
     direction: int,
     asset: AssetConfig,
@@ -1558,14 +1682,20 @@ def check_macro_and_funding_gate(
 ) -> Tuple[bool, str]:
     """
     Filter check:
-    - GOLD: use_macro_filter=True (RISK_OFF blocks LONG; RISK_ON blocks SHORT), use_funding_filter=False.
-    - SOL & ETH: RISK_OFF blocks LONG; RISK_ON blocks SHORT; extreme funding blocks crowded side.
+    - GOLD (`asset.is_gold=True`): Decoupled Gold Dual-Channel Macro Radar (`GOLD_BEAR` blocks LONG; `GOLD_BULL` blocks SHORT).
+    - Crypto / bStocks: Wall Street `RISK_OFF` blocks LONG; `RISK_ON` blocks SHORT; extreme funding blocks crowded side.
     """
     if asset.use_macro_filter:
-        if direction == 1 and macro_regime == "RISK_OFF":
-            return (False, "BLOCKED: MACRO_RISK_OFF_NO_LONG")
-        if direction == -1 and macro_regime == "RISK_ON":
-            return (False, "BLOCKED: MACRO_RISK_ON_NO_SHORT")
+        if asset.is_gold:
+            if direction == 1 and macro_regime == "GOLD_BEAR":
+                return (False, "BLOCKED: GOLD_MACRO_BEAR_NO_LONG")
+            if direction == -1 and macro_regime == "GOLD_BULL":
+                return (False, "BLOCKED: GOLD_MACRO_BULL_NO_SHORT")
+        else:
+            if direction == 1 and macro_regime == "RISK_OFF":
+                return (False, "BLOCKED: MACRO_RISK_OFF_NO_LONG")
+            if direction == -1 and macro_regime == "RISK_ON":
+                return (False, "BLOCKED: MACRO_RISK_ON_NO_SHORT")
 
     if asset.use_funding_filter and funding_rate is not None and not math.isnan(funding_rate):
         if direction == 1 and funding_rate >= FUNDING_CROWDED_LONG:
@@ -1573,7 +1703,12 @@ def check_macro_and_funding_gate(
         if direction == -1 and funding_rate <= FUNDING_CROWDED_SHORT:
             return (False, f"BLOCKED: FUNDING_CROWDED_SHORT ({funding_rate*100:+.3f}%)")
 
-    tag = f"MACRO_{macro_regime}_PASS" if asset.use_macro_filter else "INDEPENDENT_PASS"
+    if not asset.use_macro_filter:
+        tag = "INDEPENDENT_PASS"
+    elif asset.is_gold:
+        tag = f"GOLD_{macro_regime}_PASS"
+    else:
+        tag = f"MACRO_{macro_regime}_PASS"
     return (True, tag)
 
 
@@ -1689,29 +1824,54 @@ def compute_dynamic_exit_targets(
     else:
         tp2_price = min(entry_price / (1.0 + r2 * pct_1r), ema21_i / (1.0 + a2 * pct_atr), (tp1_price or c_i) * 0.995)
 
-    # CHOP_HARVEST gear (no spatiotemporal big-fish setup): bank 50% at +0.80R, full tail exit at +1.60R, lock net-positive floor
+    # Dual-Gear Harvest mode:
+    # - Gold (`is_gold=True`): Tactical Short / Priced-In Top Harvest (0.48R partial 50%, 1.45R full, 1.75x ATR + net-positive lock)
+    # - Crypto Perps: Chop Harvest (0.80R partial 50%, 1.60R full, 2.0x ATR + net-positive lock)
     if (not is_big_fish) and chop_gear_applies(is_gold, venue):
-        tp1_frac = CHOP_TP1_FRAC
-        if not tp1_done:
-            tp1_price = (
-                max(entry_price * (1.0 + CHOP_TP1_R * pct_1r), c_i * 1.0015)
+        if is_gold:
+            tp1_frac = GOLD_TACTICAL_TP1_FRAC
+            if not tp1_done:
+                tp1_price = (
+                    max(entry_price * (1.0 + GOLD_TACTICAL_TP1_R * pct_1r), c_i * 1.0012)
+                    if direction == 1
+                    else min(entry_price / (1.0 + GOLD_TACTICAL_TP1_R * pct_1r), c_i * 0.9988)
+                )
+                if not sl_stage.startswith("停滯"):
+                    sl_stage = "🐟黃金戰術收割檔"
+            else:
+                tp1_price = None
+                cand_g = (ext_price - GOLD_TACTICAL_POST_TP1_ATR * atr_i) if direction == 1 else (ext_price + GOLD_TACTICAL_POST_TP1_ATR * atr_i)
+                fl_g = (entry_price + GOLD_TACTICAL_POST_TP1_FLOOR_R * stop_dist) if direction == 1 else (entry_price - GOLD_TACTICAL_POST_TP1_FLOOR_R * stop_dist)
+                cand_g = max(cand_g, fl_g) if direction == 1 else min(cand_g, fl_g)
+                new_sl = max(new_sl, cand_g) if direction == 1 else min(new_sl, cand_g)
+                sl_stage = "🐟黃金已收半倉鎖盈"
+            tp2_price = (
+                max(entry_price * (1.0 + GOLD_TACTICAL_TP2_R * pct_1r), (tp1_price or c_i) * 1.003)
                 if direction == 1
-                else min(entry_price / (1.0 + CHOP_TP1_R * pct_1r), c_i * 0.9985)
+                else min(entry_price / (1.0 + GOLD_TACTICAL_TP2_R * pct_1r), (tp1_price or c_i) * 0.997)
             )
-            if not sl_stage.startswith("停滯"):
-                sl_stage = "🐟震盪檔 2.5x ATR"
         else:
-            tp1_price = None
-            cand_c = (ext_price - CHOP_POST_TP1_ATR_MULT * atr_i) if direction == 1 else (ext_price + CHOP_POST_TP1_ATR_MULT * atr_i)
-            fl_c = (entry_price + CHOP_POST_TP1_FLOOR_R * stop_dist) if direction == 1 else (entry_price - CHOP_POST_TP1_FLOOR_R * stop_dist)
-            cand_c = max(cand_c, fl_c) if direction == 1 else min(cand_c, fl_c)
-            new_sl = max(new_sl, cand_c) if direction == 1 else min(new_sl, cand_c)
-            sl_stage = "🐟已減半鎖淨賺"
-        tp2_price = (
-            max(entry_price * (1.0 + CHOP_TP2_R * pct_1r), (tp1_price or c_i) * 1.005)
-            if direction == 1
-            else min(entry_price / (1.0 + CHOP_TP2_R * pct_1r), (tp1_price or c_i) * 0.995)
-        )
+            tp1_frac = CHOP_TP1_FRAC
+            if not tp1_done:
+                tp1_price = (
+                    max(entry_price * (1.0 + CHOP_TP1_R * pct_1r), c_i * 1.0015)
+                    if direction == 1
+                    else min(entry_price / (1.0 + CHOP_TP1_R * pct_1r), c_i * 0.9985)
+                )
+                if not sl_stage.startswith("停滯"):
+                    sl_stage = "🐟震盪檔 2.5x ATR"
+            else:
+                tp1_price = None
+                cand_c = (ext_price - CHOP_POST_TP1_ATR_MULT * atr_i) if direction == 1 else (ext_price + CHOP_POST_TP1_ATR_MULT * atr_i)
+                fl_c = (entry_price + CHOP_POST_TP1_FLOOR_R * stop_dist) if direction == 1 else (entry_price - CHOP_POST_TP1_FLOOR_R * stop_dist)
+                cand_c = max(cand_c, fl_c) if direction == 1 else min(cand_c, fl_c)
+                new_sl = max(new_sl, cand_c) if direction == 1 else min(new_sl, cand_c)
+                sl_stage = "🐟已減半鎖淨賺"
+            tp2_price = (
+                max(entry_price * (1.0 + CHOP_TP2_R * pct_1r), (tp1_price or c_i) * 1.005)
+                if direction == 1
+                else min(entry_price / (1.0 + CHOP_TP2_R * pct_1r), (tp1_price or c_i) * 0.995)
+            )
 
     return (new_sl, tp1_price, tp2_price, tp1_frac, sl_stage)
 
@@ -1782,9 +1942,12 @@ def run_single_asset_segment(
     closes = df["close"].to_numpy()
     atrs = df["atr14"].to_numpy()
     ema21s = df["ema21"].to_numpy()
-    regimes = df["macro_regime_lag1"].to_numpy()
-    bf_longs = (df["big_fish_long"] if "big_fish_long" in df.columns else pd.Series(True, index=df.index)).to_numpy()
-    bf_shorts = (df["big_fish_short"] if "big_fish_short" in df.columns else pd.Series(True, index=df.index)).to_numpy()
+    reg_col = "gold_macro_regime_lag1" if (asset.is_gold and "gold_macro_regime_lag1" in df.columns) else "macro_regime_lag1"
+    bfl_col = "gold_bf_long" if (asset.is_gold and "gold_bf_long" in df.columns) else "big_fish_long"
+    bfs_col = "gold_bf_short" if (asset.is_gold and "gold_bf_short" in df.columns) else "big_fish_short"
+    regimes = df[reg_col].to_numpy()
+    bf_longs = (df[bfl_col] if bfl_col in df.columns else pd.Series(True, index=df.index)).to_numpy()
+    bf_shorts = (df[bfs_col] if bfs_col in df.columns else pd.Series(True, index=df.index)).to_numpy()
     use_chop = chop_gear_applies(asset.is_gold, asset.venue)
 
     period_str = (
@@ -1920,7 +2083,7 @@ def run_single_asset_segment(
                     is_gold=asset.is_gold, venue=asset.venue, is_big_fish=is_bf,
                 )
                 stall_exit = use_chop and (not is_bf) and chop_stall_harvest_hit(
-                    direction, entry_price, stop_dist, extreme_price, c_i, stall_bars
+                    direction, entry_price, stop_dist, extreme_price, c_i, stall_bars, is_gold=asset.is_gold
                 )
                 if stall_exit or (direction == 1 and c_i <= sl_price) or (direction == -1 and c_i >= sl_price):
                     fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
@@ -2004,8 +2167,11 @@ def run_combined_portfolio_backtest(
     for asset in active_assets:
         df = asset_frames[asset.symbol]
         sigs = asset_signals[asset.symbol]
-        has_bf_l = "big_fish_long" in df.columns
-        has_bf_s = "big_fish_short" in df.columns
+        reg_col = "gold_macro_regime_lag1" if (asset.is_gold and "gold_macro_regime_lag1" in df.columns) else "macro_regime_lag1"
+        bfl_col = "gold_bf_long" if (asset.is_gold and "gold_bf_long" in df.columns) else "big_fish_long"
+        bfs_col = "gold_bf_short" if (asset.is_gold and "gold_bf_short" in df.columns) else "big_fish_short"
+        has_bf_l = bfl_col in df.columns
+        has_bf_s = bfs_col in df.columns
         lookup: Dict[int, Dict[str, Any]] = {}
         for idx in range(WARMUP_BARS, len(df)):
             ts = int(df["ts_ms"].iloc[idx])
@@ -2018,12 +2184,12 @@ def run_combined_portfolio_backtest(
                 "atr": float(df["atr14"].iloc[idx]),
                 "prev_atr": float(df["atr14"].iloc[idx - 1]),
                 "ema21": float(df["ema21"].iloc[idx]),
-                "regime": str(df["macro_regime_lag1"].iloc[idx]),
+                "regime": str(df[reg_col].iloc[idx]),
                 "sig": int(sigs[idx]),
-                "bf_l": bool(df["big_fish_long"].iloc[idx]) if has_bf_l else True,
-                "bf_s": bool(df["big_fish_short"].iloc[idx]) if has_bf_s else True,
-                "prev_bf_l": bool(df["big_fish_long"].iloc[idx - 1]) if has_bf_l else True,
-                "prev_bf_s": bool(df["big_fish_short"].iloc[idx - 1]) if has_bf_s else True,
+                "bf_l": bool(df[bfl_col].iloc[idx]) if has_bf_l else True,
+                "bf_s": bool(df[bfs_col].iloc[idx]) if has_bf_s else True,
+                "prev_bf_l": bool(df[bfl_col].iloc[idx - 1]) if has_bf_l else True,
+                "prev_bf_s": bool(df[bfs_col].iloc[idx - 1]) if has_bf_s else True,
                 "open_utc": df["open_time_utc"].iloc[idx],
                 "close_utc": df["close_time_utc"].iloc[idx],
             }
@@ -2183,7 +2349,7 @@ def run_combined_portfolio_backtest(
                             is_gold=asset.is_gold, venue=asset.venue, is_big_fish=pos["is_bf"],
                         )
                         stall_hit = chop_gear_applies(asset.is_gold, asset.venue) and (not pos["is_bf"]) and chop_stall_harvest_hit(
-                            direction, pos["entry"], pos["stop_dist"], pos["ext"], c_i, pos["stall_bars"]
+                            direction, pos["entry"], pos["stop_dist"], pos["ext"], c_i, pos["stall_bars"], is_gold=asset.is_gold
                         )
                         if stall_hit or (direction == 1 and c_i <= pos["sl"]) or (direction == -1 and c_i >= pos["sl"]):
                             fill_c = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
@@ -2273,8 +2439,11 @@ def run_arena_portfolio_backtest(
 
     for slot_id, asset, sigs in slot_specs:
         df = asset_frames[asset.symbol]
-        has_bf_l = "big_fish_long" in df.columns
-        has_bf_s = "big_fish_short" in df.columns
+        reg_col = "gold_macro_regime_lag1" if (asset.is_gold and "gold_macro_regime_lag1" in df.columns) else "macro_regime_lag1"
+        bfl_col = "gold_bf_long" if (asset.is_gold and "gold_bf_long" in df.columns) else "big_fish_long"
+        bfs_col = "gold_bf_short" if (asset.is_gold and "gold_bf_short" in df.columns) else "big_fish_short"
+        has_bf_l = bfl_col in df.columns
+        has_bf_s = bfs_col in df.columns
         lu: Dict[int, Dict[str, Any]] = {}
         for idx in range(WARMUP_BARS, len(df)):
             ts = int(df["ts_ms"].iloc[idx])
@@ -2287,12 +2456,12 @@ def run_arena_portfolio_backtest(
                 "atr": float(df["atr14"].iloc[idx]),
                 "prev_atr": float(df["atr14"].iloc[idx - 1]),
                 "ema21": float(df["ema21"].iloc[idx]),
-                "regime": str(df["macro_regime_lag1"].iloc[idx]),
+                "regime": str(df[reg_col].iloc[idx]),
                 "sig": int(sigs[idx]),
-                "bf_l": bool(df["big_fish_long"].iloc[idx]) if has_bf_l else True,
-                "bf_s": bool(df["big_fish_short"].iloc[idx]) if has_bf_s else True,
-                "prev_bf_l": bool(df["big_fish_long"].iloc[idx - 1]) if has_bf_l else True,
-                "prev_bf_s": bool(df["big_fish_short"].iloc[idx - 1]) if has_bf_s else True,
+                "bf_l": bool(df[bfl_col].iloc[idx]) if has_bf_l else True,
+                "bf_s": bool(df[bfs_col].iloc[idx]) if has_bf_s else True,
+                "prev_bf_l": bool(df[bfl_col].iloc[idx - 1]) if has_bf_l else True,
+                "prev_bf_s": bool(df[bfs_col].iloc[idx - 1]) if has_bf_s else True,
             }
         bar_lookup[slot_id] = lu
 
@@ -2453,7 +2622,7 @@ def run_arena_portfolio_backtest(
                             is_gold=asset.is_gold, venue=asset.venue, is_big_fish=pos["is_bf"],
                         )
                         stall_hit = chop_gear_applies(asset.is_gold, asset.venue) and (not pos["is_bf"]) and chop_stall_harvest_hit(
-                            d, pos["entry"], pos["stop_dist"], pos["ext"], c_i, pos["stall_bars"]
+                            d, pos["entry"], pos["stop_dist"], pos["ext"], c_i, pos["stall_bars"], is_gold=asset.is_gold
                         )
                         if stall_hit or (d == 1 and c_i <= pos["sl"]) or (d == -1 and c_i >= pos["sl"]):
                             fill_c = c_i * (1.0 - SLIPPAGE_PCT) if d == 1 else c_i * (1.0 + SLIPPAGE_PCT)
@@ -2720,10 +2889,12 @@ def reconcile_open_positions(
 
         # Seed initial dynamic TP1 & TP2 from entry bar (with Spatiotemporal Dual-Gear state)
         use_chop = chop_gear_applies(is_gold, venue)
+        bfl_col = "gold_bf_long" if is_gold else "big_fish_long"
+        bfs_col = "gold_bf_short" if is_gold else "big_fish_short"
         eb_sub = df[df["ts_ms"] <= entry_ts_ms]
         eb = eb_sub.iloc[-1] if not eb_sub.empty else df.iloc[0]
-        eb_bfl = bool(eb["big_fish_long"]) if "big_fish_long" in eb else True
-        eb_bfs = bool(eb["big_fish_short"]) if "big_fish_short" in eb else True
+        eb_bfl = bool(eb[bfl_col]) if bfl_col in eb else True
+        eb_bfs = bool(eb[bfs_col]) if bfs_col in eb else (not is_gold)
         is_bf_pos = live_big_fish(direction, eb_bfl, eb_bfs) if use_chop else True
         _, tp1_cur, tp2_cur, tp1_frac, sl_stage = compute_dynamic_exit_targets(
             direction, entry_price, stop_dist, init_sl, entry_price,
@@ -2779,8 +2950,8 @@ def reconcile_open_positions(
         for _, bar in sub.iterrows():
             bars_held += 1
             if use_chop:
-                b_bfl = bool(bar["big_fish_long"]) if "big_fish_long" in bar else True
-                b_bfs = bool(bar["big_fish_short"]) if "big_fish_short" in bar else True
+                b_bfl = bool(bar[bfl_col]) if bfl_col in bar else True
+                b_bfs = bool(bar[bfs_col]) if bfs_col in bar else (not is_gold)
                 if _RADAR_OVERRIDE != "AUTO":
                     is_bf_pos = live_big_fish(direction, b_bfl, b_bfs)
                 elif (direction == 1 and b_bfl) or (direction == -1 and b_bfs):
@@ -2853,12 +3024,13 @@ def reconcile_open_positions(
                     is_gold=is_gold, venue=venue, is_big_fish=is_bf_pos,
                 )
 
-                # Chop-Gear Stall-in-Profit Auto-Harvest: bank profit if pushed >= +0.60R then stalled 6 bars while green
+                # Stall-in-Profit Auto-Harvest (Crypto 6 bars >= +0.60R | Gold tactical 4 bars >= +0.42R)
                 if use_chop and (not is_bf_pos) and chop_stall_harvest_hit(
-                    direction, entry_price, stop_dist, ext_price, c_i, stall_bars
+                    direction, entry_price, stop_dist, ext_price, c_i, stall_bars, is_gold=is_gold
                 ):
                     fill_exit = c_i * (1.0 - SLIPPAGE_PCT) if direction == 1 else c_i * (1.0 + SLIPPAGE_PCT)
-                    _finalize_close(fmt_tw(bar["close_time_utc"]), fill_exit, fee_rate, "CHOP_STALL_TAKE_PROFIT")
+                    stall_reason = "GOLD_TACTICAL_STALL_TP" if is_gold else "CHOP_STALL_TAKE_PROFIT"
+                    _finalize_close(fmt_tw(bar["close_time_utc"]), fill_exit, fee_rate, stall_reason)
                     closed_hit = True
                     break
 
@@ -2915,7 +3087,11 @@ def reconcile_open_positions(
                     qty_rem -= q_close
                     tp1_done = True
                     tp1_cur = None
-                    if is_gold:
+                    if is_gold and (not is_bf_pos):
+                        fl_g = (entry_price + GOLD_TACTICAL_POST_TP1_FLOOR_R * stop_dist) if direction == 1 else (entry_price - GOLD_TACTICAL_POST_TP1_FLOOR_R * stop_dist)
+                        trail_sl = max(trail_sl, fl_g) if direction == 1 else min(trail_sl, fl_g)
+                        sl_stage = "🐟黃金已收半倉鎖盈"
+                    elif is_gold:
                         fl = (entry_price + 0.15 * stop_dist) if direction == 1 else (entry_price - 0.15 * stop_dist)
                         trail_sl = max(trail_sl, fl) if direction == 1 else min(trail_sl, fl)
                         sl_stage = "已減倉35%保本鎖利"
@@ -3140,22 +3316,35 @@ def compute_signal_confidence(
             p2 = 23
             tags.append("乖離健康")
         elif ext_atr <= 2.60:
-            p2 = 17 if asset.strategy == "A_Donchian" else 13
+            p2 = 17 if asset.strategy in ("A_Donchian", "H_DC20_SQZ") else 13
             tags.append(f"乖離偏大({ext_atr:.1f}ATR)")
         else:
-            p2 = 14 if asset.strategy == "A_Donchian" else 4
-            tags.append(f"乖離擴大({ext_atr:.1f}ATR)" if asset.strategy == "A_Donchian" else f"追價風險({ext_atr:.1f}ATR)")
+            p2 = 14 if asset.strategy in ("A_Donchian", "H_DC20_SQZ") else 4
+            tags.append(f"乖離擴大({ext_atr:.1f}ATR)" if asset.strategy in ("A_Donchian", "H_DC20_SQZ") else f"追價風險({ext_atr:.1f}ATR)")
 
-    is_with_macro = (direction == 1 and macro_regime == "RISK_ON") or (direction == -1 and macro_regime == "RISK_OFF")
-    if is_with_macro:
-        macro_pts = 15
-        tags.append("順總經")
-    elif macro_regime == "NEUTRAL":
-        macro_pts = 11
-        tags.append("總經中性")
+    if asset.is_gold:
+        is_with_macro = (direction == 1 and macro_regime == "GOLD_BULL") or (direction == -1 and macro_regime == "GOLD_BEAR")
+        is_neutral_macro = (macro_regime == "GOLD_NEUTRAL")
+        if is_with_macro:
+            macro_pts = 15
+            tags.append("順黃金宏觀")
+        elif is_neutral_macro:
+            macro_pts = 11
+            tags.append("黃金宏觀中性")
+        else:
+            macro_pts = 6
+            tags.append("逆黃金宏觀")
     else:
-        macro_pts = 6
-        tags.append("獨立逆總經")
+        is_with_macro = (direction == 1 and macro_regime == "RISK_ON") or (direction == -1 and macro_regime == "RISK_OFF")
+        if is_with_macro:
+            macro_pts = 15
+            tags.append("順總經")
+        elif macro_regime == "NEUTRAL":
+            macro_pts = 11
+            tags.append("總經中性")
+        else:
+            macro_pts = 6
+            tags.append("獨立逆總經")
 
     if asset.is_gold or live_funding is None or math.isnan(live_funding):
         fund_pts = 10
@@ -3211,8 +3400,13 @@ def build_live_signal(
     ema100 = float(latest["ema100"])
     rsi14 = float(latest["rsi14"])
     open_ts_ms = int(latest["ts_ms"])
-    bar_macro_regime = str(latest.get("macro_regime_lag1") or macro_snap.lag1_regime)
-    bar_macro_score = float(latest.get("macro_score_lag1", macro_snap.lag1_score))
+    if asset.is_gold and "gold_macro_regime_lag1" in latest:
+        bar_macro_regime = str(latest.get("gold_macro_regime_lag1") or "GOLD_NEUTRAL")
+        bar_macro_score = float(latest.get("gold_macro_score_lag1", 0.0))
+    else:
+        bar_macro_regime = str(latest.get("macro_regime_lag1") or macro_snap.lag1_regime)
+        bar_macro_score = float(latest.get("macro_score_lag1", macro_snap.lag1_score))
+    gold_tactical_hint = compute_gold_tactical_pullback_hint(df, bar_macro_regime, blackout) if asset.is_gold else ""
 
     hist_wr = float(backtest_pair.oos_metrics.win_rate_pct) if backtest_pair is not None else None
     hist_pf = float(backtest_pair.oos_metrics.profit_factor) if backtest_pair is not None else None
@@ -3280,17 +3474,21 @@ def build_live_signal(
         ep_hold = float(open_ledger_row["entry_price"])
         isl_hold = float(open_ledger_row["initial_sl"])
         use_chop_h = chop_gear_applies(asset.is_gold, asset.venue)
-        q_tp_h = compute_chop_quick_tp(hold_dir, ep_hold, isl_hold, CHOP_QUICK_TP_R) if use_chop_h else None
-        b_tp_h = compute_chop_quick_tp(hold_dir, ep_hold, isl_hold, CHOP_TP1_R) if use_chop_h else None
-        lat_bfl = bool(latest.get("big_fish_long", True))
-        lat_bfs = bool(latest.get("big_fish_short", True))
+        q_r_h = GOLD_TACTICAL_QUICK_R if asset.is_gold else CHOP_QUICK_TP_R
+        b_r_h = GOLD_TACTICAL_TP1_R if asset.is_gold else CHOP_TP1_R
+        q_tp_h = compute_chop_quick_tp(hold_dir, ep_hold, isl_hold, q_r_h) if use_chop_h else None
+        b_tp_h = compute_chop_quick_tp(hold_dir, ep_hold, isl_hold, b_r_h) if use_chop_h else None
+        bfl_key = "gold_bf_long" if asset.is_gold else "big_fish_long"
+        bfs_key = "gold_bf_short" if asset.is_gold else "big_fish_short"
+        lat_bfl = bool(latest.get(bfl_key, True))
+        lat_bfs = bool(latest.get(bfs_key, not asset.is_gold))
         is_chop_hold = use_chop_h and (
             sl_stg_s.startswith("🐟")
             or (not live_big_fish(hold_dir, lat_bfl, lat_bfs))
         )
         hold_gear_mode = "CHOP_HARVEST" if is_chop_hold else "BIG_FISH"
         tp1_pct_i = (
-            int(round(CHOP_TP1_FRAC * 100))
+            int(round((GOLD_TACTICAL_TP1_FRAC if asset.is_gold else CHOP_TP1_FRAC) * 100))
             if is_chop_hold
             else (35 if asset.is_gold else (30 if asset.venue == "BINANCE_SPOT" else 25))
         )
@@ -3347,6 +3545,7 @@ def build_live_signal(
             exit_gear_mode=hold_gear_mode,
             chop_fast_tp_price=q_tp_h,
             chop_bal_tp_price=b_tp_h,
+            tactical_hint_zh="",
         )
 
     # Guard against stale-bar re-entry right after an intraday stop-loss settlement
@@ -3393,6 +3592,7 @@ def build_live_signal(
             venue=asset.venue,
             spread_bps=spread_bps,
             next_earnings_str=next_earnings_str,
+            tactical_hint_zh=gold_tactical_hint,
         )
 
     raw_dir = int(signals_arr[-1])
@@ -3481,19 +3681,23 @@ def build_live_signal(
                 sig_dir, latest, asset, bar_macro_regime, live_funding, backtest_pair
             )
             use_chop_n = chop_gear_applies(asset.is_gold, asset.venue)
+            bfl_key_n = "gold_bf_long" if asset.is_gold else "big_fish_long"
+            bfs_key_n = "gold_bf_short" if asset.is_gold else "big_fish_short"
             is_bf_new = (
                 live_big_fish(
                     sig_dir,
-                    bool(latest.get("big_fish_long", True)),
-                    bool(latest.get("big_fish_short", True)),
+                    bool(latest.get(bfl_key_n, True)),
+                    bool(latest.get(bfs_key_n, not asset.is_gold)),
                 )
                 if use_chop_n
                 else True
             )
             new_gear_mode = "BIG_FISH" if is_bf_new else "CHOP_HARVEST"
             if use_chop_n:
-                new_chop_fast_tp = compute_chop_quick_tp(sig_dir, entry_p, init_sl, CHOP_QUICK_TP_R)
-                new_chop_bal_tp = compute_chop_quick_tp(sig_dir, entry_p, init_sl, CHOP_TP1_R)
+                q_r_n = GOLD_TACTICAL_QUICK_R if asset.is_gold else CHOP_QUICK_TP_R
+                b_r_n = GOLD_TACTICAL_TP1_R if asset.is_gold else CHOP_TP1_R
+                new_chop_fast_tp = compute_chop_quick_tp(sig_dir, entry_p, init_sl, q_r_n)
+                new_chop_bal_tp = compute_chop_quick_tp(sig_dir, entry_p, init_sl, b_r_n)
             _, new_tp1, new_tp2, tp1_fr, new_sl_stage = compute_dynamic_exit_targets(
                 sig_dir, entry_p, stop_dist, init_sl, entry_p,
                 float(latest["open"]), float(latest["high"]), float(latest["low"]), close_p,
@@ -3555,6 +3759,7 @@ def build_live_signal(
         exit_gear_mode=new_gear_mode,
         chop_fast_tp_price=new_chop_fast_tp,
         chop_bal_tp_price=new_chop_bal_tp,
+        tactical_hint_zh="" if action in ("LONG", "SHORT") else gold_tactical_hint,
     )
 
 
@@ -3635,6 +3840,7 @@ def build_discord_embed_payload(
     bs_newly_closed: Optional[List[Dict[str, str]]] = None,
     vix_snap: Optional[qx.VixSnapshot] = None,
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
+    gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
 ) -> Dict[str, Any]:
     """
     Build 100% Traditional Chinese Discord Rich Embed payload across all 4 sleeves
@@ -3677,8 +3883,14 @@ def build_discord_embed_payload(
     if radar_snap is not None:
         exp_note = f"｜{radar_snap.expectation_phase_zh}" if radar_snap.expectation_phase_zh else ""
         macro_val += (
-            f"\n🧭 **時空檔位：{radar_snap.active_gear_label_zh}**"
+            f"\n🧭 **幣圈時空檔位：{radar_snap.active_gear_label_zh}**"
             f"（2Y利差 `{radar_snap.fed_hike_spread:+.2f}%`[15d `{radar_snap.hike_spd_chg15:+.2f}%`] · 10Y實質 `{radar_snap.us10y_real_yield:.2f}%` · 5Y通膨預期 `{radar_snap.t5yie_pct:.2f}%` · DXY `{radar_snap.dxy_close:.1f}` · HY利差 `{radar_snap.hy_credit_spread:.2f}%` · BTC位階 `{radar_snap.btc_pos120*100:.0f}%`{exp_note}）"
+        )
+    if gold_radar_snap is not None:
+        g_reg_zh = qx.regime_zh_short(gold_radar_snap.gold_regime_lag1)
+        macro_val += (
+            f"\n🥇 **黃金專屬雷達：{g_reg_zh} (`{gold_radar_snap.gold_score_lag1:+.2f}`分)**"
+            f"（實質利率 `{gold_radar_snap.real_yield_10y:.2f}%`[{gold_radar_snap.real_pts:+.2f}] · DXY `{gold_radar_snap.dxy_close:.1f}`[{gold_radar_snap.dxy_pts:+.2f}] · 5Y通膨 `{gold_radar_snap.t5yie_pct:.2f}%` · 黃金位階 `{gold_radar_snap.gold_pos120*100:.0f}%`）"
         )
 
     if blackout.is_blackout and blackout.active_event:
@@ -3712,9 +3924,12 @@ def build_discord_embed_payload(
                 wr_txt = f"｜盲測勝率 `{s.hist_oos_wr_pct:.0f}%` 獲利因子 `{fmt_pf(s.hist_oos_pf)}`" if s.hist_oos_wr_pct is not None else ""
                 conf_line = f"\n  • 信心指數：**`{s.confidence_score}分 ({s.confidence_grade}級)`**{wr_txt}（{s.confidence_summary}）"
             if s.exit_gear_mode == "CHOP_HARVEST" and s.chop_fast_tp_price is not None and s.tp1_price is not None:
+                q_r_d = GOLD_TACTICAL_QUICK_R if s.symbol == "GOLD" else CHOP_QUICK_TP_R
+                b_r_d = GOLD_TACTICAL_TP1_R if s.symbol == "GOLD" else CHOP_TP1_R
+                t2_r_d = GOLD_TACTICAL_TP2_R if s.symbol == "GOLD" else CHOP_TP2_R
                 tp_line = (
-                    f"\n  • 🐟 震盪收割止盈：⚡0.65R快收 **`${fmt_price(s.chop_fast_tp_price, d)}`**｜"
-                    f"🎯0.80R均衡減 `{s.tp1_pct}%` **`${fmt_price(s.tp1_price, d)}`**（鎖整筆必賺）｜尾倉{CHOP_TP2_R:.2f}R全平 `${fmt_price(s.tp2_price, d)}`"
+                    f"\n  • 🐟 {'黃金戰術收割' if s.symbol == 'GOLD' else '震盪收割'}止盈：⚡{q_r_d:.2f}R快收 **`${fmt_price(s.chop_fast_tp_price, d)}`**｜"
+                    f"🎯{b_r_d:.2f}R減 `{s.tp1_pct}%` **`${fmt_price(s.tp1_price, d)}`**（鎖盈）｜尾倉{t2_r_d:.2f}R全平 `${fmt_price(s.tp2_price, d)}`"
                 )
             else:
                 tp_line = (
@@ -3743,8 +3958,9 @@ def build_discord_embed_payload(
                 f"🔵 **{s.symbol} → 持倉續抱 ({dir_zh})**｜現價 `${fmt_price(s.close_price, d)}`｜進場 `${fmt_price(s.entry_price, d)}`｜動態止損 `${fmt_price(s.trailing_sl, d)}` ({s.sl_stage}){tp_hold_txt}"
             )
         else:
+            tac_suf = f"\n  ↳ {s.tactical_hint_zh}" if s.tactical_hint_zh else ""
             sig_lines.append(
-                f"⚪ **{s.symbol} → 觀望等待**｜收盤 `${fmt_price(s.close_price, d)}`｜{qx.translate_reason_zh(s.reason)}"
+                f"⚪ **{s.symbol} → 觀望等待**｜收盤 `${fmt_price(s.close_price, d)}`｜{qx.translate_reason_zh(s.reason)}{tac_suf}"
             )
 
     fields = [
@@ -3895,6 +4111,7 @@ def send_notifications(
     bs_newly_closed: Optional[List[Dict[str, str]]] = None,
     vix_snap: Optional[qx.VixSnapshot] = None,
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
+    gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
 ) -> bool:
     """
     Send Discord Rich Embed & optional Telegram alerts across ALL 4 sleeves (Main, Squeeze, Expansion, Binance bStocks).
@@ -3955,6 +4172,7 @@ def send_notifications(
             bs_newly_closed=bs_newly_closed,
             vix_snap=vix_snap,
             radar_snap=radar_snap,
+            gold_radar_snap=gold_radar_snap,
         )
         try:
             resp = session.post(discord_webhook, json=payload, timeout=12)
@@ -4107,6 +4325,7 @@ def generate_html_report(
     bstocks_backtests: Optional[Dict[str, AssetBacktestPair]] = None,
     vix_snap: Optional[qx.VixSnapshot] = None,
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
+    gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
 ) -> None:
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     updated_tw = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8")
@@ -4164,11 +4383,17 @@ def generate_html_report(
 
     def _render_dynamic_tp_bar(s: LiveSignal) -> str:
         d_loc = s.price_decimals
+        is_g = (s.symbol == "GOLD")
+        q_rl = GOLD_TACTICAL_QUICK_R if is_g else CHOP_QUICK_TP_R
+        b_rl = GOLD_TACTICAL_TP1_R if is_g else CHOP_TP1_R
+        t2_rl = GOLD_TACTICAL_TP2_R if is_g else CHOP_TP2_R
+        stall_n = GOLD_TACTICAL_STALL_BARS if is_g else CHOP_STALL_BARS
+        atr_p = GOLD_TACTICAL_POST_TP1_ATR if is_g else CHOP_POST_TP1_ATR_MULT
         if s.tp1_hit:
             t2_s = f"${fmt_price(s.tp2_price, d_loc)}" if s.tp2_price is not None else "無上限追蹤"
-            gear_tag = "🐟 震盪檔已減半鎖淨賺" if s.exit_gear_mode == "CHOP_HARVEST" else "🎯 動態止盈"
+            gear_tag = ("🐟 黃金戰術檔已收半倉鎖盈" if is_g else "🐟 震盪檔已減半鎖淨賺") if s.exit_gear_mode == "CHOP_HARVEST" else "🎯 動態止盈"
             tail_txt = (
-                f'尾倉 {CHOP_TP2_R:.2f}R 全平 <b>{t2_s}</b>（2.0x ATR 追蹤＋橫盤 6 根收割）'
+                f'尾倉 {t2_rl:.2f}R 全平 <b>{t2_s}</b>（{atr_p:.2f}x ATR 追蹤＋橫盤 {stall_n} 根收割）'
                 if s.exit_gear_mode == "CHOP_HARVEST"
                 else f'尾倉極值全平 <b>{t2_s}</b>（每 4H 隨波段推遠）'
             )
@@ -4180,14 +4405,15 @@ def generate_html_report(
         if s.tp1_price is not None:
             t2_s = f"${fmt_price(s.tp2_price, d_loc)}" if s.tp2_price is not None else "無上限"
             if s.exit_gear_mode == "CHOP_HARVEST" and s.chop_fast_tp_price is not None:
+                g_title = "🐟 黃金戰術收割檔" if is_g else "🐟 震盪收割檔"
                 return (
                     f'<div class="milestone-line">'
-                    f'🐟 震盪收割檔：⚡ 0.65R 快收參考 <b class="cyan">${fmt_price(s.chop_fast_tp_price, d_loc)}</b> ｜ '
-                    f'🎯 0.80R 均衡減 {s.tp1_pct}% <b class="pos">${fmt_price(s.tp1_price, d_loc)}</b>（帳本結算＋鎖必賺）｜ '
-                    f'尾倉 {CHOP_TP2_R:.2f}R 全平 <b>{t2_s}</b></div>'
+                    f'{g_title}：⚡ {q_rl:.2f}R 快收參考 <b class="cyan">${fmt_price(s.chop_fast_tp_price, d_loc)}</b> ｜ '
+                    f'🎯 {b_rl:.2f}R 減 {s.tp1_pct}% <b class="pos">${fmt_price(s.tp1_price, d_loc)}</b>（帳本結算＋鎖必賺）｜ '
+                    f'尾倉 {t2_rl:.2f}R 全平 <b>{t2_s}</b></div>'
                 )
             chop_ref = (
-                f' <span class="muted">（短打參考 0.65R ${fmt_price(s.chop_fast_tp_price, d_loc)} / 0.80R ${fmt_price(s.chop_bal_tp_price, d_loc)}）</span>'
+                f' <span class="muted">（短打參考 {q_rl:.2f}R ${fmt_price(s.chop_fast_tp_price, d_loc)} / {b_rl:.2f}R ${fmt_price(s.chop_bal_tp_price, d_loc)}）</span>'
                 if (s.chop_fast_tp_price is not None and s.chop_bal_tp_price is not None)
                 else ""
             )
@@ -4423,10 +4649,26 @@ def generate_html_report(
             """
         else:
             friendly_reason = _friendly_wait_reason(s.reason)
+            gold_reg_line = ""
+            if s.symbol == "GOLD":
+                g_b_cls = "badge-green" if s.macro_regime == "GOLD_BULL" else ("badge-red" if s.macro_regime == "GOLD_BEAR" else "badge-amber")
+                gold_reg_line = (
+                    f'<div style="margin-top:5px;font-size:0.74rem;">'
+                    f'🥇 黃金專屬風向：<span class="badge {g_b_cls}" style="font-size:0.68rem;padding:1px 6px;">'
+                    f'{html.escape(qx.regime_zh_short(s.macro_regime))} ({s.macro_score:+.2f}分)</span></div>'
+                )
+            tac_box_html = (
+                f'<div style="margin-top:7px;padding:7px 9px;border-radius:8px;background:rgba(245,158,11,0.10);'
+                f'border:1px dashed rgba(245,158,11,0.45);font-size:0.75rem;color:#fde68a;line-height:1.45;">'
+                f'{html.escape(s.tactical_hint_zh)}</div>'
+                if s.tactical_hint_zh else ""
+            )
             plan_html = f"""
             <div class="focus-panel focus-wait">
               <div class="wait-main">{html.escape(friendly_reason)}</div>
               <div class="wait-sub">策略：{html.escape(s.strategy_label)}</div>
+              {gold_reg_line}
+              {tac_box_html}
               {_render_confidence_bar(s)}
             </div>
             """
@@ -5556,18 +5798,21 @@ def generate_html_report(
                 (r_op.get("initial_sl") if (r_op and r_op.get("initial_sl")) else None)
                 or (sig_op.initial_sl if (sig_op and sig_op.initial_sl) else tsl_op)
             )
-            op_is_chop_eligible = (sym_op != "GOLD") and (grp_lbl != "美股現貨")
+            op_is_chop_eligible = (grp_lbl != "美股現貨")
+            op_q_r = GOLD_TACTICAL_QUICK_R if sym_op == "GOLD" else CHOP_QUICK_TP_R
+            op_b_r = GOLD_TACTICAL_TP1_R if sym_op == "GOLD" else CHOP_TP1_R
+            op_t2_r = GOLD_TACTICAL_TP2_R if sym_op == "GOLD" else CHOP_TP2_R
             op_chop_fast = (
                 sig_op.chop_fast_tp_price
                 if (sig_op and sig_op.chop_fast_tp_price is not None)
-                else (compute_chop_quick_tp(1 if is_long_op else -1, ep_op, isl_op, CHOP_QUICK_TP_R) if op_is_chop_eligible else None)
+                else (compute_chop_quick_tp(1 if is_long_op else -1, ep_op, isl_op, op_q_r) if op_is_chop_eligible else None)
             )
             op_is_chop_gear = bool(
                 (sig_op and sig_op.exit_gear_mode == "CHOP_HARVEST")
                 or sl_stg_op.startswith("🐟")
             )
             if op_is_chop_gear:
-                tp1_pct_op = int(round(CHOP_TP1_FRAC * 100))
+                tp1_pct_op = int(round((GOLD_TACTICAL_TP1_FRAC if sym_op == "GOLD" else CHOP_TP1_FRAC) * 100))
 
             if tp1_hit_op:
                 tp_cell_html = (
@@ -5579,9 +5824,9 @@ def generate_html_report(
             elif tp1_op is not None and op_is_chop_gear and op_chop_fast is not None:
                 tp_cell_html = (
                     f'<div style="margin-top:4px;font-size:0.74rem;">'
-                    f'🐟 ⚡0.65R快收 <b class="cyan">${fmt_price(op_chop_fast, d_op)}</b> ｜ '
-                    f'🎯0.80R減{tp1_pct_op}% <b class="pos">${fmt_price(tp1_op, d_op)}</b>'
-                    + (f' · {CHOP_TP2_R:.2f}R全平 <b>${fmt_price(tp2_op, d_op)}</b>' if tp2_op else '')
+                    f'🐟 ⚡{op_q_r:.2f}R快收 <b class="cyan">${fmt_price(op_chop_fast, d_op)}</b> ｜ '
+                    f'🎯{op_b_r:.2f}R減{tp1_pct_op}% <b class="pos">${fmt_price(tp1_op, d_op)}</b>'
+                    + (f' · {op_t2_r:.2f}R全平 <b>${fmt_price(tp2_op, d_op)}</b>' if tp2_op else '')
                     + '</div>'
                 )
             elif tp1_op is not None:
@@ -5748,6 +5993,7 @@ def generate_html_report(
     all_pool_upnl_str = f"${all_pool_init_upnl:+.2f}" if total_all_open > 0 else "$0.00"
 
     radar_banner_html = qx.render_spatiotemporal_radar_banner_html(radar_snap)
+    gold_radar_banner_html = qx.render_gold_macro_radar_banner_html(gold_radar_snap)
 
     html_doc = f"""<!DOCTYPE html>
 <html lang="zh-Hant">
@@ -6011,6 +6257,8 @@ def generate_html_report(
     <div class="callout {action_banner_cls}">{action_banner_html}</div>
 
     {radar_banner_html}
+
+    {gold_radar_banner_html}
 
     {open_positions_board_html}
 
@@ -7002,6 +7250,7 @@ def print_terminal_summary(
     ledger_rows: List[Dict[str, str]],
     bstocks_signals: Optional[List[LiveSignal]] = None,
     vix_snap: Optional[qx.VixSnapshot] = None,
+    gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
 ) -> None:
     reg_zh = qx.regime_zh_short(macro_snap.lag1_regime)
     vix_txt = f" ｜ VIX恐慌指數: {vix_snap.close:.2f} ({vix_snap.level_zh})" if vix_snap is not None else ""
@@ -7009,9 +7258,16 @@ def print_terminal_summary(
     print(f" 華爾街總經 × 幣圈・黃金・幣安美股現貨 4H 量化實戰系統 v2（單筆風險={RISK_PCT*100:.0f}%｜2.5倍ATR吊燈移動止損）")
     print("=" * 116)
     print(
-        f"總經環境 (隔日生效基準日 {macro_snap.lag1_date_str}): "
+        f"幣股總經環境 (隔日生效基準日 {macro_snap.lag1_date_str}): "
         f"{reg_zh} (評分: {macro_snap.lag1_score:+.1f} / ±8.0){vix_txt}"
     )
+    if gold_radar_snap is not None:
+        g_zh = qx.regime_zh_short(gold_radar_snap.gold_regime_lag1)
+        print(
+            f"黃金專屬雷達 (隔日生效基準日 {gold_radar_snap.ref_date_str}): "
+            f"{g_zh} (評分: {gold_radar_snap.gold_score_lag1:+.2f} / ±8.0) ｜ "
+            f"10Y實質利率={gold_radar_snap.real_yield_10y:.2f}% · DXY={gold_radar_snap.dxy_close:.2f} · 5Y通膨預期={gold_radar_snap.t5yie_pct:.2f}%"
+        )
     if blackout.is_blackout and blackout.active_event:
         print(f"財經數據鎖倉: [生效中] {blackout.active_event.display_title} @ {blackout.active_event.event_tw_str}")
     else:
@@ -7029,6 +7285,8 @@ def print_terminal_summary(
             f"{fmt_price(s.atr14, s.price_decimals):>8} {fr_s:>9} {fmt_oi_usd(s.oi_usd):>11} "
             f"{act_zh:<12} {qx.translate_reason_zh(s.reason)}"
         )
+        if s.tactical_hint_zh:
+            print(f"        ↳ {s.tactical_hint_zh}")
 
     if bstocks_signals:
         print("\n[🇺🇸 幣安美股現貨池 (bStocks｜純現貨 1x 僅做多) 最新 4H 狀態]")
@@ -7086,7 +7344,13 @@ def main() -> int:
         okx_base_urls=OKX_BASE_URLS,
         calendar_items=blackout.calendar_items,
     )
+    gold_radar_snap = qx.fetch_gold_macro_radar(
+        now_utc=now_utc,
+        macro_daily_df=macro_snap.daily_df,
+        calendar_items=blackout.calendar_items,
+    )
     set_spatiotemporal_gear_map(radar_snap)
+    set_gold_macro_radar_map(gold_radar_snap)
 
     # Map next upcoming stock earnings date string per bStock symbol for card display
     next_earn_by_bstock: Dict[str, str] = {}
@@ -7630,6 +7894,7 @@ def main() -> int:
         bstocks_backtests=bs_backtests,
         vix_snap=vix_snap,
         radar_snap=radar_snap,
+        gold_radar_snap=gold_radar_snap,
     )
 
     # 9. Discord Rich Embed & Optional Telegram Push (covering ALL 4 sleeves!)
@@ -7653,12 +7918,13 @@ def main() -> int:
         bs_newly_closed=bs_newly_closed,
         vix_snap=vix_snap,
         radar_snap=radar_snap,
+        gold_radar_snap=gold_radar_snap,
     )
 
     # 10. Print Terminal Acceptance Report
     print_terminal_summary(
         macro_snap, blackout, signals, asset_backtests, portfolio_is, portfolio_oos, ledger_rows,
-        bstocks_signals=bstocks_live_signals, vix_snap=vix_snap,
+        bstocks_signals=bstocks_live_signals, vix_snap=vix_snap, gold_radar_snap=gold_radar_snap,
     )
     print("\n[🏆 多策略跨市場平行賽場 (A ~ N 共 12 套方案) 2年盲測 vs 實盤成績]")
     for item in arena_results:
