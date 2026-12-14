@@ -77,6 +77,7 @@ STAGNATION_ATR_MULT = 1.65                        # Tightened ATR stop multiplie
 # Spatiotemporal Dual-Gear Exit (FRED Macro Pressure x BTC Accumulation Radar)
 # CHOP_HARVEST gear applies to OKX crypto perps only (GOLD & Binance Spot keep v2.1 exits, validated separately)
 CHOP_TP1_R = 0.80                                 # Balanced harvest: bank 50% at +0.80R (ledger settlement)
+CHOP_TP2_R = 1.60                                 # Chop-regime tail full exit: close remaining 50% at +1.60R (OOS-verified)
 CHOP_QUICK_TP_R = 0.65                            # Quick harvest reference price shown on cards
 CHOP_TP1_FRAC = 0.50                              # Close 50% at CHOP_TP1_R
 CHOP_POST_TP1_ATR_MULT = 2.0                      # Trail remaining half at 2.0x ATR after harvest
@@ -1688,7 +1689,7 @@ def compute_dynamic_exit_targets(
     else:
         tp2_price = min(entry_price / (1.0 + r2 * pct_1r), ema21_i / (1.0 + a2 * pct_atr), (tp1_price or c_i) * 0.995)
 
-    # CHOP_HARVEST gear (no spatiotemporal big-fish setup): bank 50% at +0.80R, then lock a net-positive floor
+    # CHOP_HARVEST gear (no spatiotemporal big-fish setup): bank 50% at +0.80R, full tail exit at +1.60R, lock net-positive floor
     if (not is_big_fish) and chop_gear_applies(is_gold, venue):
         tp1_frac = CHOP_TP1_FRAC
         if not tp1_done:
@@ -1706,6 +1707,11 @@ def compute_dynamic_exit_targets(
             cand_c = max(cand_c, fl_c) if direction == 1 else min(cand_c, fl_c)
             new_sl = max(new_sl, cand_c) if direction == 1 else min(new_sl, cand_c)
             sl_stage = "🐟已減半鎖淨賺"
+        tp2_price = (
+            max(entry_price * (1.0 + CHOP_TP2_R * pct_1r), (tp1_price or c_i) * 1.005)
+            if direction == 1
+            else min(entry_price / (1.0 + CHOP_TP2_R * pct_1r), (tp1_price or c_i) * 0.995)
+        )
 
     return (new_sl, tp1_price, tp2_price, tp1_frac, sl_stage)
 
@@ -3708,7 +3714,7 @@ def build_discord_embed_payload(
             if s.exit_gear_mode == "CHOP_HARVEST" and s.chop_fast_tp_price is not None and s.tp1_price is not None:
                 tp_line = (
                     f"\n  • 🐟 震盪收割止盈：⚡0.65R快收 **`${fmt_price(s.chop_fast_tp_price, d)}`**｜"
-                    f"🎯0.80R均衡減 `{s.tp1_pct}%` **`${fmt_price(s.tp1_price, d)}`**（鎖整筆必賺）｜尾倉全平 `${fmt_price(s.tp2_price, d)}`"
+                    f"🎯0.80R均衡減 `{s.tp1_pct}%` **`${fmt_price(s.tp1_price, d)}`**（鎖整筆必賺）｜尾倉{CHOP_TP2_R:.2f}R全平 `${fmt_price(s.tp2_price, d)}`"
                 )
             else:
                 tp_line = (
@@ -4161,10 +4167,15 @@ def generate_html_report(
         if s.tp1_hit:
             t2_s = f"${fmt_price(s.tp2_price, d_loc)}" if s.tp2_price is not None else "無上限追蹤"
             gear_tag = "🐟 震盪檔已減半鎖淨賺" if s.exit_gear_mode == "CHOP_HARVEST" else "🎯 動態止盈"
+            tail_txt = (
+                f'尾倉 {CHOP_TP2_R:.2f}R 全平 <b>{t2_s}</b>（2.0x ATR 追蹤＋橫盤 6 根收割）'
+                if s.exit_gear_mode == "CHOP_HARVEST"
+                else f'尾倉極值全平 <b>{t2_s}</b>（每 4H 隨波段推遠）'
+            )
             return (
                 f'<div class="milestone-line">'
                 f'{gear_tag}：<b class="pos">✅ 已落袋 ${s.partial_pnl_usd:+.2f}</b> ｜ '
-                f'尾倉極值全平 <b>{t2_s}</b>（每 4H 隨波段推遠）</div>'
+                f'{tail_txt}</div>'
             )
         if s.tp1_price is not None:
             t2_s = f"${fmt_price(s.tp2_price, d_loc)}" if s.tp2_price is not None else "無上限"
@@ -4173,7 +4184,7 @@ def generate_html_report(
                     f'<div class="milestone-line">'
                     f'🐟 震盪收割檔：⚡ 0.65R 快收參考 <b class="cyan">${fmt_price(s.chop_fast_tp_price, d_loc)}</b> ｜ '
                     f'🎯 0.80R 均衡減 {s.tp1_pct}% <b class="pos">${fmt_price(s.tp1_price, d_loc)}</b>（帳本結算＋鎖必賺）｜ '
-                    f'尾倉全平 <b>{t2_s}</b></div>'
+                    f'尾倉 {CHOP_TP2_R:.2f}R 全平 <b>{t2_s}</b></div>'
                 )
             chop_ref = (
                 f' <span class="muted">（短打參考 0.65R ${fmt_price(s.chop_fast_tp_price, d_loc)} / 0.80R ${fmt_price(s.chop_bal_tp_price, d_loc)}）</span>'
@@ -5570,7 +5581,7 @@ def generate_html_report(
                     f'<div style="margin-top:4px;font-size:0.74rem;">'
                     f'🐟 ⚡0.65R快收 <b class="cyan">${fmt_price(op_chop_fast, d_op)}</b> ｜ '
                     f'🎯0.80R減{tp1_pct_op}% <b class="pos">${fmt_price(tp1_op, d_op)}</b>'
-                    + (f' · 全平 <b>${fmt_price(tp2_op, d_op)}</b>' if tp2_op else '')
+                    + (f' · {CHOP_TP2_R:.2f}R全平 <b>${fmt_price(tp2_op, d_op)}</b>' if tp2_op else '')
                     + '</div>'
                 )
             elif tp1_op is not None:
