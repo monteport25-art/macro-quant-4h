@@ -3881,6 +3881,14 @@ def build_discord_embed_payload(
         + " ｜ ".join(comp_parts)
     )
     if radar_snap is not None:
+        bias_info = qx._compute_macro_bias_and_delta(radar_snap, macro_snap, vix_snap, persist=False)
+        fw_txt = f"📊 CME加息預期：`{radar_snap.fed_watch.label_zh}`" if radar_snap.fed_watch else ""
+        fs_txt = f"🗣️ Fed官員：`{radar_snap.fed_speak.stance_label_zh}` (`{radar_snap.fed_speak.stance_score:+.2f}`)" if radar_snap.fed_speak else ""
+        extra_bits = " ｜ ".join([x for x in (fw_txt, fs_txt) if x])
+        macro_val += (
+            f"\n🎯 **多空速判：{bias_info['dir_lbl']}** ｜ **{bias_info['trend_lbl']}**（綜合力道 `{bias_info['bias_score']:+.1f}/±10`）"
+            + (f"\n{extra_bits}" if extra_bits else "")
+        )
         exp_note = f"｜{radar_snap.expectation_phase_zh}" if radar_snap.expectation_phase_zh else ""
         macro_val += (
             f"\n🧭 **幣圈時空檔位：{radar_snap.active_gear_label_zh}**"
@@ -4191,6 +4199,13 @@ def send_notifications(
             f"📊 華爾街總經 × 幣股金 4H 量化戰報 ({tw_now})",
             f"🌐 總經：{reg_zh} ({macro_snap.lag1_score:+.1f}/±8.0) ｜ 單筆風險：{RISK_PCT*100:.0f}%",
         ]
+        if radar_snap is not None:
+            tg_bias = qx._compute_macro_bias_and_delta(radar_snap, macro_snap, vix_snap, persist=False)
+            tg_lines.append(f"🎯 多空速判：{tg_bias['dir_lbl']} ｜ {tg_bias['trend_lbl']}")
+            fw_s = f"CME {radar_snap.fed_watch.label_zh}" if radar_snap.fed_watch else ""
+            fs_s = f"Fed語氣 {radar_snap.fed_speak.stance_label_zh}" if radar_snap.fed_speak else ""
+            if fw_s or fs_s:
+                tg_lines.append(" ｜ ".join([x for x in (fw_s, fs_s) if x]))
         for grp_lbl, s_list in (
             ("主力", signals),
             ("美股現貨", bstocks_signals or []),
@@ -5992,7 +6007,11 @@ def generate_html_report(
     total_upnl_str = f"${total_init_upnl:+.2f}" if holding_count > 0 else "$0.00"
     all_pool_upnl_str = f"${all_pool_init_upnl:+.2f}" if total_all_open > 0 else "$0.00"
 
-    radar_banner_html = qx.render_spatiotemporal_radar_banner_html(radar_snap)
+    radar_banner_html = qx.render_spatiotemporal_radar_banner_html(
+        radar_snap,
+        macro_snap=macro_snap,
+        vix_snap=vix_snap,
+    )
     gold_radar_banner_html = qx.render_gold_macro_radar_banner_html(gold_radar_snap)
 
     html_doc = f"""<!DOCTYPE html>

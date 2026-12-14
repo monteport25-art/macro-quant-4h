@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import datetime as dt
+from email.utils import parsedate_to_datetime
 import html
 import io
 import json
@@ -23,7 +24,8 @@ import math
 import os
 import re
 import time
-from dataclasses import dataclass
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -1534,6 +1536,434 @@ def normalize_exit_gear_override(raw_val: Optional[str] = None) -> str:
 
 
 @dataclass
+class FedSpeakItem:
+    published_utc: datetime
+    published_tw_str: str
+    speaker: str
+    title: str
+    source: str
+    url: str
+    tone_score: float       # >0 hawkish, <0 dovish
+    tone_label_zh: str      # 🦅 偏鷹 | 🕊️ 偏鴿 | ⚪ 中性
+    tone_cls: str           # badge-red | badge-green | badge-slate
+
+
+@dataclass
+class FedSpeakSnapshot:
+    stance_score: float     # -3.0 (very dovish) .. +3.0 (very hawkish)
+    stance_code: str        # HAWKISH | SLIGHT_HAWK | NEUTRAL | SLIGHT_DOVE | DOVISH
+    stance_label_zh: str
+    badge_cls: str
+    summary_zh: str
+    recent_48h_count: int
+    hawk_hits: int
+    dove_hits: int
+    items: List[FedSpeakItem] = field(default_factory=list)
+    fetched_source: str = "live"
+
+
+_FED_SPEAKER_PATTERNS: List[Tuple[str, str]] = [
+    (r"\bwarsh\b", "Chair Warsh"),
+    (r"\bpowell\b", "Chair Powell"),
+    (r"\bwaller\b", "Gov. Waller"),
+    (r"\bcook\b", "Gov. Cook"),
+    (r"\bbowman\b", "Gov. Bowman"),
+    (r"\bjefferson\b", "Vice Chair Jefferson"),
+    (r"\bbarr\b", "Gov. Barr"),
+    (r"\bwilliams\b", "NY Fed Williams"),
+    (r"\bkashkari\b", "Kashkari"),
+    (r"\bbostic\b", "Bostic"),
+    (r"\bgoolsbee\b", "Goolsbee"),
+    (r"\bdaly\b", "Daly"),
+    (r"\bbarkin\b", "Barkin"),
+    (r"\bhammack\b", "Hammack"),
+    (r"\bmusalem\b", "Musalem"),
+    (r"\bschmid\b", "Schmid"),
+    (r"\bfomc\b", "FOMC 委員會"),
+    (r"\bfederal reserve\b|\bfed\b", "Federal Reserve"),
+]
+
+_HAWKISH_KW: List[Tuple[str, float]] = [
+    ("hawkish", 1.8),
+    ("rate hike", 1.8),
+    ("raises interest rate", 2.0),
+    ("raise interest rate", 1.7),
+    ("raises rate", 1.8),
+    ("further hike", 1.6),
+    ("more hike", 1.5),
+    ("higher for longer", 1.6),
+    ("combat inflation", 1.4),
+    ("inflation remains elevated", 1.5),
+    ("inflation persistent", 1.4),
+    ("sticky inflation", 1.4),
+    ("upside inflation", 1.3),
+    ("tighten", 1.2),
+    ("tightening", 1.2),
+    ("restrictive", 1.0),
+    ("no rush to cut", 1.3),
+    ("delay rate cut", 1.3),
+    ("dot plot", 0.6),
+]
+
+_DOVISH_KW: List[Tuple[str, float]] = [
+    ("dovish", -1.8),
+    ("rate cut", -1.6),
+    ("cuts interest rate", -2.0),
+    ("lower interest rate", -1.5),
+    ("lower rate", -1.2),
+    ("easing", -1.2),
+    ("accommodative", -1.2),
+    ("disinflation", -1.2),
+    ("cooling inflation", -1.3),
+    ("inflation cooling", -1.3),
+    ("labor market cooling", -1.2),
+    ("slowing growth", -1.0),
+    ("recession risk", -1.2),
+    ("pause hike", -1.3),
+    ("end tightening", -1.4),
+]
+
+
+def _tag_fed_headline_zh(title: str) -> str:
+    low = title.lower()
+    tags: List[str] = []
+    if "raise" in low or "rate hike" in low:
+        tags.append("升息")
+    elif "rate cut" in low or "lower rate" in low:
+        tags.append("降息")
+    if "hawkish" in low:
+        tags.append("偏鷹意外")
+    elif "dovish" in low:
+        tags.append("偏鴿安撫")
+    if "dot plot" in low or "projections" in low:
+        tags.append("點陣圖")
+    if "inflation" in low or "cpi" in low or "buying power" in low:
+        tags.append("抗通膨")
+    if "fomc" in low or "statement" in low or "meeting" in low:
+        tags.append("FOMC決議")
+    if "financial stability" in low or "supervision" in low:
+        tags.append("金融監管")
+    if "2027" in low or "headed" in low or "path" in low or "outlook" in low:
+        tags.append("利率路徑")
+    if not tags:
+        tags.append("官員談話")
+    return "·".join(tags[:2])
+
+
+def _score_fed_headline(title: str, desc: str = "") -> Tuple[float, str, str, str]:
+    blob = f"{title} {desc}".lower()
+    score = 0.0
+    for kw, w in _HAWKISH_KW:
+        if kw in blob:
+            score += w
+    for kw, w in _DOVISH_KW:
+        if kw in blob:
+            score += w
+    # Ignore pure political noise demanding cuts unless Fed itself is acting
+    if ("trump" in blob or "aide" in blob or "senator" in blob) and "fomc" not in blob and "raises" not in blob:
+        score *= 0.25
+    score = max(-3.0, min(3.0, score))
+
+    speaker = "Federal Reserve"
+    for pat, label in _FED_SPEAKER_PATTERNS:
+        if re.search(pat, blob):
+            speaker = label
+            break
+
+    if score >= 0.75:
+        return score, speaker, "🦅 偏鷹", "badge-red"
+    if score <= -0.75:
+        return score, speaker, "🕊️ 偏鴿", "badge-green"
+    return score, speaker, "⚪ 中性", "badge-slate"
+
+
+def fetch_fed_speak_radar(
+    session: Optional[requests.Session],
+    now_utc: datetime,
+) -> FedSpeakSnapshot:
+    """
+    Live Federal Reserve Officials Speech & FOMC Hawkish/Dovish Tone Radar.
+    Aggregates official Federal Reserve RSS (speeches + monetary press) and Google News RSS
+    over the last 7 days with local JSON fallback cache. Purely live telemetry (zero backtest lookahead).
+    """
+    cache_path = BASE_DIR / ".cache" / "fred" / "fed_speak_cache.json"
+    sess = session or requests.Session()
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; MacroQuantBot/2.4)"}
+    feeds = [
+        ("Fed 官網演說", "https://www.federalreserve.gov/feeds/speeches.xml", 1.25),
+        ("FOMC 政策聲明", "https://www.federalreserve.gov/feeds/press_monetary.xml", 1.45),
+        (
+            "華爾街財經快訊",
+            "https://news.google.com/rss/search?q=%22Federal+Reserve%22+OR+%22Fed+Chair%22+OR+%22Fed+official%22+OR+%22FOMC%22+hawkish+OR+dovish+OR+speech+OR+%22rate+hike%22+OR+%22rate+cut%22+when:7d&hl=en-US&gl=US&ceid=US:en",
+            1.0,
+        ),
+    ]
+
+    raw_entries: List[Dict[str, Any]] = []
+    seen_keys: set = set()
+    cutoff_utc = now_utc - timedelta(days=10)
+
+    for src_name, url, src_weight in feeds:
+        try:
+            resp = sess.get(url, timeout=8, headers=headers)
+            if resp.status_code != 200 or not resp.text:
+                continue
+            txt = resp.content.decode("utf-8-sig", errors="ignore").strip()
+            root = ET.fromstring(txt)
+            for it in root.findall(".//item")[:14]:
+                title = (it.findtext("title") or "").strip()
+                link = (it.findtext("link") or "").strip()
+                desc = re.sub(r"<[^>]+>", " ", (it.findtext("description") or "")).strip()
+                pub_raw = (it.findtext("pubDate") or "").strip()
+                if not title:
+                    continue
+                try:
+                    pub_dt = parsedate_to_datetime(pub_raw)
+                    if pub_dt.tzinfo is None:
+                        pub_dt = pub_dt.replace(tzinfo=UTC_TZ)
+                    else:
+                        pub_dt = pub_dt.astimezone(UTC_TZ)
+                except Exception:
+                    pub_dt = now_utc
+                if pub_dt < cutoff_utc:
+                    continue
+                dedup = re.sub(r"[^a-z0-9]", "", title.lower())[:42]
+                if dedup in seen_keys:
+                    continue
+                seen_keys.add(dedup)
+                raw_entries.append({
+                    "published_iso": pub_dt.isoformat(),
+                    "title": title,
+                    "desc": desc[:260],
+                    "url": link,
+                    "source": src_name,
+                    "weight": src_weight,
+                })
+        except Exception as exc:
+            logger.debug("Fed speak RSS fetch skipped (%s): %s", src_name, exc)
+
+    fetched_source = "live"
+    if raw_entries:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps({"fetched_at": now_utc.isoformat(), "entries": raw_entries}, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+    elif cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            raw_entries = cached.get("entries", [])
+            fetched_source = "cache"
+        except Exception:
+            raw_entries = []
+
+    items: List[FedSpeakItem] = []
+    weighted_sum = 0.0
+    weight_total = 0.0
+    recent_48h = 0
+    hawk_hits = 0
+    dove_hits = 0
+
+    for entry in raw_entries:
+        try:
+            pub_dt = datetime.fromisoformat(entry["published_iso"]).astimezone(UTC_TZ)
+        except Exception:
+            pub_dt = now_utc
+        age_h = max(0.0, (now_utc - pub_dt).total_seconds() / 3600.0)
+        if age_h <= 48.0:
+            recent_48h += 1
+        recency_w = 1.5 if age_h <= 48.0 else (1.1 if age_h <= 120.0 else 0.75)
+
+        t_score, speaker, tone_lbl, tone_cls = _score_fed_headline(entry["title"], entry.get("desc", ""))
+        if t_score >= 0.75:
+            hawk_hits += 1
+        elif t_score <= -0.75:
+            dove_hits += 1
+
+        if abs(t_score) >= 0.4:
+            w = recency_w * float(entry.get("weight", 1.0))
+            weighted_sum += t_score * w
+            weight_total += w
+
+        pub_tw = pub_dt.astimezone(TW_TZ).strftime("%m-%d %H:%M")
+        items.append(FedSpeakItem(
+            published_utc=pub_dt,
+            published_tw_str=pub_tw,
+            speaker=speaker,
+            title=entry["title"],
+            source=entry["source"],
+            url=entry["url"],
+            tone_score=t_score,
+            tone_label_zh=tone_lbl,
+            tone_cls=tone_cls,
+        ))
+
+    # Sort: prioritize high-signal tone + recency
+    items.sort(key=lambda x: (abs(x.tone_score) >= 0.75, x.published_utc), reverse=True)
+    top_items = items[:5]
+
+    stance_score = round(max(-3.0, min(3.0, weighted_sum / weight_total)), 2) if weight_total > 0 else 0.0
+    if stance_score >= 1.15:
+        stance_code, stance_lbl, b_cls = "HAWKISH", "🦅 聯準會明顯偏鷹（緊縮施壓）", "badge-red"
+    elif stance_score >= 0.40:
+        stance_code, stance_lbl, b_cls = "SLIGHT_HAWK", "🦅 聯準會略偏鷹派（防利率預期抬頭）", "badge-amber"
+    elif stance_score <= -1.15:
+        stance_code, stance_lbl, b_cls = "DOVISH", "🕊️ 聯準會明顯偏鴿（寬鬆降息預期）", "badge-green"
+    elif stance_score <= -0.40:
+        stance_code, stance_lbl, b_cls = "SLIGHT_DOVE", "🕊️ 聯準會略偏鴿派（安撫市場）", "badge-cyan"
+    else:
+        stance_code, stance_lbl, b_cls = "NEUTRAL", "⚖️ 聯準會官員語氣中性／觀望", "badge-slate"
+
+    if top_items:
+        lead = top_items[0]
+        summary_zh = (
+            f"近 7 日偵測 {len(items)} 則聯準會動態（偏鷹 {hawk_hits} / 偏鴿 {dove_hits}），"
+            f"焦點：{lead.speaker}（{lead.published_tw_str} UTC+8）「{lead.title[:68]}」"
+        )
+    else:
+        summary_zh = "近 7 日無新增聯準會官員談話或政策聲明（目前以債市 2Y 利率預期斜率為主導）。"
+
+    logger.info(
+        "Fed Speak Radar (%s): %s (score=%+.2f | hawk=%d dove=%d | 48h=%d)",
+        fetched_source, stance_code, stance_score, hawk_hits, dove_hits, recent_48h,
+    )
+    return FedSpeakSnapshot(
+        stance_score=stance_score,
+        stance_code=stance_code,
+        stance_label_zh=stance_lbl,
+        badge_cls=b_cls,
+        summary_zh=summary_zh,
+        recent_48h_count=recent_48h,
+        hawk_hits=hawk_hits,
+        dove_hits=dove_hits,
+        items=top_items,
+        fetched_source=fetched_source,
+    )
+
+
+@dataclass
+class FedWatchSnapshot:
+    current_ffr: float
+    next_fomc_implied: float
+    next_fomc_delta_bps: float
+    next_hike_prob_pct: float       # 0..100 probability of >= +25bps hike at next meeting
+    next_cut_prob_pct: float        # 0..100 probability of >= -25bps cut at next meeting
+    six_m_implied: float
+    six_m_hikes_priced: float       # e.g. +2.04 means +2.04 quarter-point hikes priced in 6M
+    five_d_chg_bps: float           # 5-day change in 6M implied rate (bps)
+    curve_summary_zh: str           # e.g. "27-02: 4.35% → 27-04: 4.52% → 27-06: 4.65%"
+    label_zh: str                   # e.g. "加息機率 84% · 半年 +2.0碼"
+    source: str = "CME ZQ Futures"
+
+
+_CME_MONTH_CODES = {
+    1: "F", 2: "G", 3: "H", 4: "J", 5: "K", 6: "M",
+    7: "N", 8: "Q", 9: "U", 10: "V", 11: "X", 12: "Z",
+}
+
+
+def fetch_cme_fedwatch_futures(
+    now_utc: datetime,
+    current_ffr: float,
+) -> Optional[FedWatchSnapshot]:
+    """
+    Derive live CME FedWatch implied rate-hike/cut probabilities directly from
+    CBOT/CME 30-Day Federal Funds Futures (ZQ*.CBT) via yfinance (100 - price = implied FFR).
+    Purely live display & expectation telemetry (zero backtest lookahead).
+    """
+    cache_path = BASE_DIR / ".cache" / "fred" / "fedwatch_zq_cache.json"
+    # Build contract months: +2M (clean post-next-FOMC full month), +4M, +6M
+    offsets = [2, 4, 6]
+    targets: List[Tuple[int, str, str]] = []
+    for off in offsets:
+        m_total = (now_utc.year * 12 + (now_utc.month - 1)) + off
+        yy = m_total // 12
+        mm = (m_total % 12) + 1
+        code = _CME_MONTH_CODES[mm]
+        ticker = f"ZQ{code}{str(yy)[-2:]}.CBT"
+        ym_lbl = f"{str(yy)[-2:]}-{mm:02d}"
+        targets.append((off, ticker, ym_lbl))
+
+    results: Dict[int, Dict[str, Any]] = {}
+    for off, ticker, ym_lbl in targets:
+        try:
+            df = yf.Ticker(ticker).history(period="12d", auto_adjust=False)
+            if df is not None and not df.empty and "Close" in df.columns:
+                closes = df["Close"].dropna()
+                if len(closes) >= 1:
+                    last_px = float(closes.iloc[-1])
+                    prev5_px = float(closes.iloc[max(0, len(closes) - 6)])
+                    implied = round(100.0 - last_px, 3)
+                    chg5_bps = round(((100.0 - last_px) - (100.0 - prev5_px)) * 100.0, 1)
+                    results[off] = {
+                        "ticker": ticker,
+                        "ym": ym_lbl,
+                        "implied": implied,
+                        "chg5_bps": chg5_bps,
+                    }
+        except Exception as exc:
+            logger.debug("CME ZQ fetch skipped (%s): %s", ticker, exc)
+
+    src_lbl = "CME ZQ Futures (live)"
+    if 2 in results and 6 in results:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps({"fetched_at": now_utc.isoformat(), "results": results}, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+    elif cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            results = {int(k): v for k, v in cached.get("results", {}).items()}
+            src_lbl = "CME ZQ Futures (cache)"
+        except Exception:
+            results = {}
+
+    if 2 not in results:
+        return None
+
+    r2 = results[2]
+    r6 = results.get(6, r2)
+    next_imp = float(r2["implied"])
+    six_imp = float(r6["implied"])
+    delta_next_bps = round((next_imp - current_ffr) * 100.0, 1)
+    delta_6m_bps = round((six_imp - current_ffr) * 100.0, 1)
+
+    next_hike_prob = round(max(0.0, min(100.0, (delta_next_bps / 25.0) * 100.0)), 0)
+    next_cut_prob = round(max(0.0, min(100.0, (-delta_next_bps / 25.0) * 100.0)), 0)
+    six_m_hikes = round(delta_6m_bps / 25.0, 2)
+    chg5_bps = float(r6.get("chg5_bps", 0.0))
+
+    curve_parts = [f"{results[o]['ym']}: {results[o]['implied']:.2f}%" for o in offsets if o in results]
+    curve_zh = " → ".join(curve_parts)
+
+    if next_hike_prob >= 15:
+        lbl_zh = f"加息機率 {next_hike_prob:.0f}% · 半年 {six_m_hikes:+.1f}碼"
+    elif next_cut_prob >= 15:
+        lbl_zh = f"降息機率 {next_cut_prob:.0f}% · 半年 {six_m_hikes:+.1f}碼"
+    else:
+        lbl_zh = f"按兵不動 · 半年 {six_m_hikes:+.1f}碼"
+
+    logger.info(
+        "CME FedWatch (%s): FFR=%.2f%% | Next=%+.1fbps (Hike %.0f%% / Cut %.0f%%) | 6M=%+.2f hikes (5d=%+.1fbps) | %s",
+        src_lbl, current_ffr, delta_next_bps, next_hike_prob, next_cut_prob, six_m_hikes, chg5_bps, curve_zh,
+    )
+    return FedWatchSnapshot(
+        current_ffr=round(current_ffr, 2),
+        next_fomc_implied=round(next_imp, 2),
+        next_fomc_delta_bps=delta_next_bps,
+        next_hike_prob_pct=next_hike_prob,
+        next_cut_prob_pct=next_cut_prob,
+        six_m_implied=round(six_imp, 2),
+        six_m_hikes_priced=six_m_hikes,
+        five_d_chg_bps=chg5_bps,
+        curve_summary_zh=curve_zh,
+        label_zh=lbl_zh,
+        source=src_lbl,
+    )
+
+
+@dataclass
 class SpatiotemporalRadarSnapshot:
     daily_df: pd.DataFrame
     ref_date_str: str
@@ -1589,6 +2019,8 @@ class SpatiotemporalRadarSnapshot:
     sell_news_short_active: bool = False
     expectation_phase_zh: str = ""
     calendar_surprise_zh: str = ""
+    fed_speak: Optional[FedSpeakSnapshot] = None
+    fed_watch: Optional[FedWatchSnapshot] = None
 
     def resolve_live_big_fish(self, direction: int) -> bool:
         return self.eff_big_fish_long if direction == 1 else self.eff_big_fish_short
@@ -2253,6 +2685,9 @@ def fetch_spatiotemporal_radar(
         spd_v, hike_chg15_v, t5yie_v, dxy_v, dxy_p_v * 100.0, hy_v, float(ref_row["close"]), pos_pct, ret20_p,
     )
 
+    fed_speak_snap = fetch_fed_speak_radar(session=session, now_utc=now_utc)
+    fed_watch_snap = fetch_cme_fedwatch_futures(now_utc=now_utc, current_ffr=float(ref_row["DFF"]))
+
     return SpatiotemporalRadarSnapshot(
         daily_df=st,
         ref_date_str=ref_dt.strftime("%Y-%m-%d"),
@@ -2308,16 +2743,187 @@ def fetch_spatiotemporal_radar(
         sell_news_short_active=sn_short_b,
         expectation_phase_zh=exp_phase_zh,
         calendar_surprise_zh=cal_surprise_zh,
+        fed_speak=fed_speak_snap,
+        fed_watch=fed_watch_snap,
     )
 
 
-def render_spatiotemporal_radar_banner_html(radar: Optional[SpatiotemporalRadarSnapshot]) -> str:
+def _compute_macro_bias_and_delta(
+    radar: SpatiotemporalRadarSnapshot,
+    macro_snap: Any,
+    vix_snap: Any,
+    persist: bool = True,
+) -> Dict[str, Any]:
+    """
+    Compute an at-a-glance Bullish/Bearish verdict and compare against the previous
+    saved run (docs/last_macro_state.json) so the trader immediately sees:
+      1) Is the current environment 利多 or 利空?
+      2) Compared to last update, is it 更空 / 更利多 / 緩和 / 持平?
+    """
+    state_path = BASE_DIR / "docs" / "last_macro_state.json"
+    macro_score = float(getattr(macro_snap, "lag1_score", 0.0)) if macro_snap is not None else 0.0
+    fs_score = float(radar.fed_speak.stance_score) if radar.fed_speak else 0.0
+    fw_hike = float(radar.fed_watch.next_hike_prob_pct) if radar.fed_watch else 0.0
+    fw_6m = float(radar.fed_watch.six_m_hikes_priced) if radar.fed_watch else (radar.fed_hike_spread / 0.25)
+    fw_5d_bps = float(radar.fed_watch.five_d_chg_bps) if radar.fed_watch else 0.0
+    vix_val = float(getattr(vix_snap, "close", 18.0)) if vix_snap is not None else 18.0
+
+    # Unified signed bias score: negative = 利空 (bearish), positive = 利多 (bullish), range -10..+10
+    radar_net = float(radar.bull_macro_pts - radar.bear_macro_pts)  # e.g. 0.85 - 4.35 = -3.50
+    unified_bias = round(
+        max(-10.0, min(10.0, macro_score * 0.55 + radar_net * 0.95 - fs_score * 0.55 - fw_6m * 0.45)),
+        2,
+    )
+
+    curr_state = {
+        "updated_tw": datetime.now(TW_TZ).strftime("%Y-%m-%d %H:%M"),
+        "bias_score": unified_bias,
+        "macro_score": round(macro_score, 1),
+        "bear_pts": round(radar.bear_macro_pts, 2),
+        "bull_pts": round(radar.bull_macro_pts, 2),
+        "cpi": round(radar.cpi_yoy_pct, 2),
+        "fed_speak": round(fs_score, 2),
+        "fw_hike_prob": round(fw_hike, 0),
+        "fw_6m_hikes": round(fw_6m, 2),
+        "real10": round(radar.us10y_real_yield, 2),
+        "dxy": round(radar.dxy_close, 2),
+        "hy_oas": round(radar.hy_credit_spread, 2),
+        "vix": round(vix_val, 2),
+        "btc_pos120": round(radar.btc_pos120 * 100.0, 1),
+    }
+
+    prev_state: Optional[Dict[str, Any]] = None
+    if state_path.exists():
+        try:
+            loaded = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and "bias_score" in loaded:
+                prev_state = loaded
+        except Exception:
+            prev_state = None
+
+    # Save current state for the next 4H run (preserve previous in prev_snapshot if same minute re-run)
+    if persist:
+        try:
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            to_save = dict(curr_state)
+            if prev_state and prev_state.get("updated_tw") != curr_state["updated_tw"]:
+                to_save["prev_updated_tw"] = prev_state.get("updated_tw")
+            state_path.write_text(json.dumps(to_save, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    # Determine overall direction (利空 / 利多 / 中性)
+    if unified_bias <= -1.5:
+        dir_code, dir_lbl, dir_cls = "BEAR", "🔴 偏空（利空主導）", "badge-red"
+    elif unified_bias >= 1.5:
+        dir_code, dir_lbl, dir_cls = "BULL", "🟢 偏多（利多主導）", "badge-green"
+    else:
+        dir_code, dir_lbl, dir_cls = "NEUTRAL", "🟡 中性拉鋸（多空互抵）", "badge-amber"
+
+    # Compute vs-last-update delta (fallback to 5d/15d momentum if first run or no change)
+    used_prev = False
+    delta_bias = 0.0
+    prev_label_ref = "近 5~15 日動能"
+    if prev_state is not None:
+        delta_bias = round(unified_bias - float(prev_state.get("bias_score", unified_bias)), 2)
+        prev_label_ref = f"上次更新 ({prev_state.get('updated_tw', '')})"
+        used_prev = True
+
+    if not used_prev:
+        # Use real short-term slope (CME 5d bps + 2Y 15d slope + VIX 5d) as initial momentum reference
+        mom_delta = -(fw_5d_bps / 25.0) * 0.5 - radar.hike_spd_chg15 * 1.2 - (float(getattr(vix_snap, "roc5_pct", 0.0)) / 20.0 if vix_snap else 0.0)
+        delta_bias = round(mom_delta, 2)
+
+    if dir_code == "BEAR":
+        if delta_bias <= -0.20:
+            trend_lbl, trend_cls = f"⬇️ 比{prev_label_ref}更空（壓力擴大）", "badge-red"
+        elif delta_bias >= 0.20:
+            trend_lbl, trend_cls = f"↗️ 仍是利空，但比{prev_label_ref}緩和", "badge-cyan"
+        else:
+            trend_lbl, trend_cls = f"➡️ 與{prev_label_ref}持平（維持偏空）", "badge-amber"
+    elif dir_code == "BULL":
+        if delta_bias >= 0.20:
+            trend_lbl, trend_cls = f"⬆️ 比{prev_label_ref}更利多（順風增強）", "badge-green"
+        elif delta_bias <= -0.20:
+            trend_lbl, trend_cls = f"↘️ 仍是利多，但比{prev_label_ref}轉弱", "badge-amber"
+        else:
+            trend_lbl, trend_cls = f"➡️ 與{prev_label_ref}持平（維持偏多）", "badge-cyan"
+    else:
+        if delta_bias <= -0.20:
+            trend_lbl, trend_cls = f"⬇️ 較{prev_label_ref}轉偏空", "badge-red"
+        elif delta_bias >= 0.20:
+            trend_lbl, trend_cls = f"⬆️ 較{prev_label_ref}轉偏多", "badge-green"
+        else:
+            trend_lbl, trend_cls = f"➡️ 與{prev_label_ref}持平", "badge-slate"
+
+    def _tag_delta(curr_v: float, prev_v: Optional[float], higher_is_bear: bool, eps: float = 0.05) -> str:
+        if prev_v is None:
+            return "＝持平"
+        d = curr_v - prev_v
+        if abs(d) < eps:
+            return "＝持平"
+        more_bear = (d > 0) if higher_is_bear else (d < 0)
+        return "▲更空" if more_bear else "↘緩和"
+
+    p = prev_state or {}
+    node_deltas = {
+        "cpi": _tag_delta(curr_state["cpi"], p.get("cpi"), True, 0.05),
+        "fedspeak": _tag_delta(curr_state["fed_speak"], p.get("fed_speak"), True, 0.15) if prev_state else ("▲偏鷹" if fs_score >= 0.75 else ("↘偏鴿" if fs_score <= -0.75 else "＝持平")),
+        "rate_exp": _tag_delta(curr_state["fw_hike_prob"], p.get("fw_hike_prob"), True, 3.0) if prev_state else ("▲升溫" if fw_5d_bps >= 3 else ("↘降溫" if fw_5d_bps <= -3 else "＝持平")),
+        "real10": _tag_delta(curr_state["real10"], p.get("real10"), True, 0.03) if prev_state else ("▲走高" if radar.real10_chg5 >= 0.05 else ("↘回落" if radar.real10_chg5 <= -0.05 else "＝持平")),
+        "dxy": _tag_delta(curr_state["dxy"], p.get("dxy"), True, 0.2),
+        "credit": _tag_delta(curr_state["vix"], p.get("vix"), True, 0.5) if prev_state else ("▲恐慌升" if (vix_snap and vix_snap.roc5_pct >= 5) else "＝持平"),
+        "nq": _tag_delta(curr_state["macro_score"], p.get("macro_score"), False, 0.5),
+    }
+
+    diff_chips: List[str] = []
+    if prev_state:
+        checks = [
+            ("CME加息機率", curr_state["fw_hike_prob"], p.get("fw_hike_prob"), "%", True, 2.0),
+            ("Fed官員語氣", curr_state["fed_speak"], p.get("fed_speak"), "", True, 0.15),
+            ("10Y實質利率", curr_state["real10"], p.get("real10"), "%", True, 0.03),
+            ("DXY美元", curr_state["dxy"], p.get("dxy"), "", True, 0.20),
+            ("VIX恐慌", curr_state["vix"], p.get("vix"), "", True, 0.50),
+        ]
+        for lbl, cv, pv, unit, hi_bear, eps in checks:
+            if pv is None:
+                continue
+            d = cv - float(pv)
+            if abs(d) >= eps:
+                cls = "neg" if ((d > 0) == hi_bear) else "pos"
+                diff_chips.append(f'{lbl} <b class="{cls}">{d:+.2f}{unit}</b>')
+    if not diff_chips:
+        diff_chips = [
+            f'CME 5日 <b class="{"neg" if fw_5d_bps > 0 else "pos"}">{fw_5d_bps:+.1f}bps</b>',
+            f'2Y利差 15日 <b class="{"neg" if radar.hike_spd_chg15 > 0 else "pos"}">{radar.hike_spd_chg15:+.2f}%</b>',
+            f'VIX 5日 <b class="{"neg" if (vix_snap and vix_snap.roc5_pct > 0) else "pos"}">{(vix_snap.roc5_pct if vix_snap else 0.0):+.1f}%</b>',
+        ]
+
+    return {
+        "bias_score": unified_bias,
+        "delta_bias": delta_bias,
+        "dir_code": dir_code,
+        "dir_lbl": dir_lbl,
+        "dir_cls": dir_cls,
+        "trend_lbl": trend_lbl,
+        "trend_cls": trend_cls,
+        "diff_summary_html": " ｜ ".join(diff_chips),
+        "node_deltas": node_deltas,
+        "used_prev": used_prev,
+    }
+
+
+def render_spatiotemporal_radar_banner_html(
+    radar: Optional[SpatiotemporalRadarSnapshot],
+    macro_snap: Any = None,
+    vix_snap: Any = None,
+) -> str:
     if radar is None:
         return ""
     is_bf = radar.active_gear_code != "CHOP_HARVEST"
     badge_cls = "badge-amber" if radar.active_gear_code == "BIG_FISH_SHORT" else ("badge-green" if is_bf else "badge-cyan")
     border_col = "rgba(245, 158, 11, 0.45)" if is_bf else "rgba(56, 189, 248, 0.35)"
-    bg_col = "rgba(245, 158, 11, 0.06)" if is_bf else "rgba(56, 189, 248, 0.04)"
+    bg_col = "rgba(245, 158, 11, 0.05)" if is_bf else "rgba(56, 189, 248, 0.04)"
 
     ov_badge = (
         '<span class="badge badge-slate" style="font-size:0.68rem;">自動雷達 AUTO</span>'
@@ -2325,7 +2931,6 @@ def render_spatiotemporal_radar_banner_html(radar: Optional[SpatiotemporalRadarS
         else f'<span class="badge badge-amber" style="font-size:0.68rem;">手動開關 {html.escape(radar.override_mode)}</span>'
     )
     spd = radar.fed_hike_spread
-    fed_tag = "定價加息緊縮" if spd >= 0.15 else ("定價降息寬鬆" if spd <= -0.30 else "利率按兵觀望")
     fed_cls = "neg" if spd >= 0.15 else ("pos" if spd <= -0.30 else "neu")
 
     cpi_cls = "neg" if radar.cpi_yoy_pct >= 3.2 else ("pos" if radar.cpi_yoy_pct <= 2.75 else "neu")
@@ -2337,10 +2942,13 @@ def render_spatiotemporal_radar_banner_html(radar: Optional[SpatiotemporalRadarS
     pos_pct = radar.btc_pos120 * 100.0
     if pos_pct >= 65.0:
         btc_zone = f"高位區 {pos_pct:.0f}%（近21日高位 {radar.btc_hi_days21}天）"
+        btc_short_lbl = f"高位 {pos_pct:.0f}%"
     elif pos_pct <= 35.0:
         btc_zone = f"低位區 {pos_pct:.0f}%（近21日低位 {radar.btc_lo_days21}天）"
+        btc_short_lbl = f"低位 {pos_pct:.0f}%"
     else:
         btc_zone = f"中段區 {pos_pct:.0f}%（無極值蓄積）"
+        btc_short_lbl = f"中段 {pos_pct:.0f}%"
 
     dxy_p = radar.dxy_pos120 * 100.0
     dxy_cls = "neg" if dxy_p >= 72.0 else ("pos" if dxy_p <= 30.0 else "neu")
@@ -2372,6 +2980,47 @@ def render_spatiotemporal_radar_banner_html(radar: Optional[SpatiotemporalRadarS
         if (radar.sell_news_long_active or radar.sell_news_short_active or radar.hawk_priced_in_rollover or radar.dove_priced_in_rollover)
         else ("neg" if radar.hike_spd_chg15 >= 0.16 else ("pos" if radar.hike_spd_chg15 <= -0.16 else "cyan"))
     )
+
+    # Fed Speak & CME FedWatch Telemetry
+    fs = radar.fed_speak
+    fs_score = float(fs.stance_score) if fs else 0.0
+    fw = radar.fed_watch
+    fw_badge_html = (
+        f'<span class="badge {"badge-red" if fw.six_m_hikes_priced >= 0.5 else ("badge-green" if fw.six_m_hikes_priced <= -0.5 else "badge-amber")}" style="font-size:0.68rem;">📊 CME FedWatch：{html.escape(fw.label_zh)}</span>'
+        if fw else ""
+    )
+    fs_badge_html = (
+        f'<span class="badge {fs.badge_cls}" style="font-size:0.68rem;">{html.escape(fs.stance_label_zh)}</span>'
+        if fs else ""
+    )
+    fs_items_html = ""
+    if fs and fs.items:
+        rows = []
+        for it in fs.items[:4]:
+            link_open = f'<a href="{html.escape(it.url)}" target="_blank" rel="noopener noreferrer" style="color:#e2e8f0;text-decoration:none;">' if it.url else ""
+            link_close = "</a>" if it.url else ""
+            zh_tag = _tag_fed_headline_zh(it.title)
+            rows.append(
+                f'<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;">'
+                f'<div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
+                f'<span class="badge {it.tone_cls}" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">{html.escape(it.tone_label_zh)}</span>'
+                f'<span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">{html.escape(zh_tag)}</span>'
+                f'<b style="color:#38bdf8;margin-right:5px;">{html.escape(it.speaker)}</b>'
+                f'{link_open}{html.escape(it.title)}{link_close}'
+                f'</div>'
+                f'<span class="muted" style="font-size:0.70rem;white-space:nowrap;">{html.escape(it.published_tw_str)} · {html.escape(it.source)}</span>'
+                f'</div>'
+            )
+        fs_items_html = (
+            '<div style="margin-top:8px;padding:8px 11px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border);">'
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;font-size:0.75rem;">'
+            f'<span>🗣️ <b>聯準會官員談話與政策語氣雷達</b>（近 7 日偏鷹 <b class="neg">{fs.hawk_hits}</b> / 偏鴿 <b class="pos">{fs.dove_hits}</b> · 語氣分數 <b>{fs_score:+.2f}</b>）</span>'
+            '<span class="muted" style="font-size:0.70rem;">來源：Fed 官網演說 / FOMC 聲明 / 華爾街快訊</span>'
+            '</div>'
+            + "".join(rows)
+            + '</div>'
+        )
+
     cal_strip_html = (
         f'<div style="margin-top:7px;padding:6px 10px;border-radius:7px;background:var(--panel-2);border:1px dashed var(--border);font-size:0.74rem;color:#cbd5e1;">'
         f'📡 <b>預期差與事件前瞻（Actual vs Forecast）：</b>{html.escape(radar.calendar_surprise_zh)}</div>'
@@ -2379,55 +3028,519 @@ def render_spatiotemporal_radar_banner_html(radar: Optional[SpatiotemporalRadarS
         else ""
     )
 
+    # Extract cross-asset snapshot for the causal bubble map
+    macro_score = float(getattr(macro_snap, "lag1_score", 0.0)) if macro_snap is not None else 0.0
+    comps = getattr(macro_snap, "components", {}) if macro_snap is not None else {}
+    nq_comp = comps.get("NQ=F", {})
+    tnx_comp = comps.get("^TNX", {})
+    oil_comp = comps.get("CL=F", {})
+    nq_score = float(nq_comp.get("score", 0.0))
+    nq_roc5 = float(nq_comp.get("roc5_pct", 0.0))
+    tnx_close = float(tnx_comp.get("close", radar.us2y_yield + radar.us10y_2y_spread))
+    tnx_roc5 = float(tnx_comp.get("roc5_pct", 0.0))
+    oil_roc5 = float(oil_comp.get("roc5_pct", 0.0))
+    vix_close = float(getattr(vix_snap, "close", 18.0)) if vix_snap is not None else 18.0
+    vix_roc5 = float(getattr(vix_snap, "roc5_pct", 0.0)) if vix_snap is not None else 0.0
+    bias_info = _compute_macro_bias_and_delta(radar, macro_snap, vix_snap)
+    bias_banner_border = "rgba(239, 68, 68, 0.45)" if bias_info["dir_code"] == "BEAR" else ("rgba(16, 185, 129, 0.45)" if bias_info["dir_code"] == "BULL" else "rgba(245, 158, 11, 0.45)")
+    bias_banner_bg = "rgba(239, 68, 68, 0.10)" if bias_info["dir_code"] == "BEAR" else ("rgba(16, 185, 129, 0.10)" if bias_info["dir_code"] == "BULL" else "rgba(245, 158, 11, 0.08)")
+
+    # Build live JSON payload for the Interactive Expectation Causal Bubble Map
+    map_payload = {
+        "cpi": round(radar.cpi_yoy_pct, 2),
+        "coreCpi": round(radar.core_cpi_yoy_pct, 2),
+        "cpiCooling": bool(radar.cpi_cooling),
+        "fedSpeakScore": round(fs_score, 2),
+        "fedSpeakLabel": fs.stance_label_zh if fs else "語氣中性",
+        "fedSpeakSummary": fs.summary_zh if fs else "近 7 日無新增聯準會官員談話。",
+        "fwNextHikeProb": round(fw.next_hike_prob_pct, 0) if fw else None,
+        "fwNextCutProb": round(fw.next_cut_prob_pct, 0) if fw else None,
+        "fwSixMHikes": round(fw.six_m_hikes_priced, 2) if fw else None,
+        "fwFiveDChgBps": round(fw.five_d_chg_bps, 1) if fw else 0.0,
+        "fwCurve": fw.curve_summary_zh if fw else "",
+        "fwCurrentFfr": round(fw.current_ffr, 2) if fw else round(radar.fed_funds_rate, 2),
+        "oilUsd": round(radar.wti_oil_usd, 1),
+        "oilRoc5": round(oil_roc5, 2),
+        "nfp3m": round(radar.nfp_3m_avg_k, 0),
+        "unrate": round(radar.unrate_pct, 1),
+        "hikeSpread": round(radar.fed_hike_spread, 2),
+        "hikeChg15": round(radar.hike_spd_chg15, 2),
+        "hikePeakDelta": round(radar.hike_spd_peak_delta25, 2),
+        "t5yie": round(radar.t5yie_pct, 2),
+        "t5yieChg20": round(radar.t5yie_chg20, 2),
+        "real10": round(radar.us10y_real_yield, 2),
+        "tnx": round(tnx_close, 2),
+        "tnxRoc5": round(tnx_roc5, 2),
+        "dxy": round(radar.dxy_close, 2),
+        "dxyPos120": round(dxy_p, 1),
+        "hyOas": round(radar.hy_credit_spread, 2),
+        "hyVsMa60": round(radar.hy_vs_ma60, 2),
+        "vix": round(vix_close, 2),
+        "vixRoc5": round(vix_roc5, 2),
+        "nqScore": round(nq_score, 1),
+        "nqRoc5": round(nq_roc5, 2),
+        "btcPos120": round(pos_pct, 1),
+        "btcRet20": round(radar.btc_ret20_pct, 1),
+        "btcShortLbl": btc_short_lbl,
+        "macroScore": round(macro_score, 1),
+        "bearPts": round(radar.bear_macro_pts, 1),
+        "bullPts": round(radar.bull_macro_pts, 1),
+        "gearCode": radar.active_gear_code,
+        "gearLabel": radar.active_gear_label_zh,
+        "verdict": radar.verdict_reason_zh,
+        "shortExhausted": bool(radar.short_exhausted),
+        "longExhausted": bool(radar.long_exhausted),
+        "vetoLong": bool(radar.veto_long_active),
+        "vetoShort": bool(radar.veto_short_active),
+        "hawkRollover": bool(radar.hawk_priced_in_rollover),
+        "doveRollover": bool(radar.dove_priced_in_rollover),
+        "nodeDeltas": bias_info["node_deltas"],
+    }
+    payload_json = json.dumps(map_payload, ensure_ascii=False).replace("</", "<\\/")
+
     return f"""
-    <div class="card" style="margin-bottom:14px;border-left:3px solid {'var(--amber)' if is_bf else 'var(--cyan)'};border-color:{border_col};background:{bg_col};">
+    <style>
+      @keyframes mqFlowDash {{ from {{ stroke-dashoffset: 28; }} to {{ stroke-dashoffset: 0; }} }}
+      .mq-flow {{ stroke-dasharray: 6 6; animation: mqFlowDash 1.2s linear infinite; transition: stroke 0.25s, stroke-width 0.25s, opacity 0.25s; }}
+      .mq-brake {{ stroke-dasharray: 4 5; animation: mqFlowDash 1.6s linear infinite; transition: stroke 0.25s, opacity 0.25s; }}
+      .mq-node {{ cursor: pointer; transition: opacity 0.2s ease; }}
+      .mq-bubble {{ transition: r 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), fill-opacity 0.25s ease, stroke 0.25s ease, stroke-width 0.25s ease; }}
+      .mq-sim-bar {{ display:none; margin-top:8px; padding:9px 12px; border-radius:9px; background:rgba(15,23,42,0.85); border:1px solid rgba(56,189,248,0.32); }}
+      .mq-sim-bar.open {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; align-items:center; }}
+      .mq-sim-item {{ display:flex; flex-direction:column; gap:3px; font-size:0.74rem; color:#cbd5e1; }}
+      .mq-sim-item input[type="range"] {{ width:100%; accent-color:#38bdf8; cursor:pointer; }}
+    </style>
+
+    <div class="card mq-causal-widget" style="margin-bottom:14px;border-left:3px solid {'var(--amber)' if is_bf else 'var(--cyan)'};border-color:{border_col};background:{bg_col};">
       <div class="sec-head" style="margin-bottom:6px;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h2 style="font-size:0.98rem;">🧭 時空背景大魚雷達（四維去重連動 × 交叉制衡否決 × 預期斜率鈍化 × BTC 位階蓄積）</h2>
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+          <h2 style="font-size:1.0rem;">🫧 華爾街預期傳導泡泡圖（先炒預期 × 聯準會鷹鴿語氣 × 資金制衡 × 大魚檔位）</h2>
           <span class="badge {badge_cls}">{html.escape(radar.active_gear_label_zh)}</span>
+          {fw_badge_html}
+          {fs_badge_html}
           {ov_badge}
           {veto_pill}
           {priced_pill}
         </div>
-        <span class="muted" style="font-size:0.72rem;">手動覆蓋：GitHub Actions <code>exit_gear</code> 下拉選單或變數 <code>EXIT_GEAR_OVERRIDE</code></span>
-      </div>
-      <div style="font-size:0.81rem;color:#e2e8f0;line-height:1.52;margin-bottom:9px;">
-        {html.escape(radar.verdict_reason_zh)}
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:7px;font-size:0.75rem;">
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">① 通膨→利率傳導鏈 (去重計分)</span><br>
-          <strong class="{fed_cls}">2Y利差 {spd:+.2f}% · 10Y實質 {radar.us10y_real_yield:.2f}%</strong><br>
-          <span class="muted">CPI <b class="{cpi_cls}">{radar.cpi_yoy_pct:.2f}%</b> ({cpi_tag}) · WTI <b class="{oil_cls}">${radar.wti_oil_usd:.1f}</b></span>
-        </div>
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">② 先炒預期斜率 vs Priced-In 鈍化</span><br>
-          <strong class="{exp_cls}">2Y利差15日 {radar.hike_spd_chg15:+.2f}% · 離極值 {radar.hike_spd_peak_delta25:+.2f}%</strong><br>
-          <span class="muted">5Y通膨預期 <b>{radar.t5yie_pct:.2f}%</b> (20日 <b>{radar.t5yie_chg20:+.2f}%</b>)</span>
-        </div>
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">③ 就業 × 通膨交叉制衡</span><br>
-          <strong class="{nfp_cls}">非農3月均 {radar.nfp_3m_avg_k:+.0f}k · 失業率 {radar.unrate_pct:.1f}%</strong><br>
-          <span class="muted">10Y-2Y 殖利率曲線 <b>{radar.us10y_2y_spread:+.2f}%</b></span>
-        </div>
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">④ 美元指數 DXY 獨立制衡</span><br>
-          <strong class="{dxy_cls}">{radar.dxy_close:.2f} ({dxy_tag})</strong><br>
-          <span class="muted">120日位階 <b>{dxy_p:.0f}%</b>（≥85% 急升否決多頭大魚）</span>
-        </div>
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">⑤ 華爾街高收益債信用利差</span><br>
-          <strong class="{hy_cls}">HY OAS {radar.hy_credit_spread:.2f}% ({hy_tag})</strong><br>
-          <span class="muted">離60日均線 <b>{radar.hy_vs_ma60:+.2f}%</b>（飆升一票否決假反彈）</span>
-        </div>
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">⑥ BTC 位階與防利多／利空出盡</span><br>
-          <strong class="cyan">{html.escape(btc_zone)}</strong><br>
-          <span class="muted">14日振幅 <b>{radar.btc_range14_pct:.1f}%</b> · 20日漲跌 <b>{radar.btc_ret20_pct:+.1f}%</b></span>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn active mq-btn-live">📡 實盤現況</button>
+          <button type="button" class="btn mq-btn-sim">🧪 預期情境推演</button>
         </div>
       </div>
+
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;padding:9px 12px;border-radius:10px;background:{bias_banner_bg};border:1px solid {bias_banner_border};">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="badge {bias_info['dir_cls']}" style="font-size:0.86rem;padding:4px 10px;">{html.escape(bias_info['dir_lbl'])}</span>
+          <span class="badge {bias_info['trend_cls']}" style="font-size:0.78rem;padding:3px 9px;">{html.escape(bias_info['trend_lbl'])}</span>
+          <span style="font-size:0.78rem;color:#e2e8f0;">綜合力道 <b class="cyan">{bias_info['bias_score']:+.1f}</b> <span class="muted">/ ±10</span></span>
+        </div>
+        <div style="font-size:0.74rem;color:#cbd5e1;">
+          變動追蹤：{bias_info['diff_summary_html']}
+        </div>
+      </div>
+
+      <div class="mq-sim-bar">
+        <div class="mq-sim-item">
+          <div style="display:flex;justify-content:space-between;"><span>🌡️ CPI 通膨意外衝擊</span><b class="cyan mq-sim-cpi-val">0.0%</b></div>
+          <input class="mq-sim-cpi" type="range" min="-1.2" max="1.2" step="0.1" value="0" />
+        </div>
+        <div class="mq-sim-item">
+          <div style="display:flex;justify-content:space-between;"><span>🗣️ Fed 官員鷹鴿語氣</span><b class="cyan mq-sim-fed-val">實盤</b></div>
+          <input class="mq-sim-fed" type="range" min="-2.5" max="2.5" step="0.25" value="0" />
+        </div>
+        <div class="mq-sim-item">
+          <div style="display:flex;justify-content:space-between;"><span>₿ BTC 120日位階</span><b class="cyan mq-sim-btc-val">{pos_pct:.0f}%</b></div>
+          <input class="mq-sim-btc" type="range" min="5" max="95" step="5" value="{int(round(pos_pct / 5.0) * 5)}" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;align-items:center;gap:6px;">
+          <button type="button" class="btn mq-btn-reset">↺ 還原實盤</button>
+        </div>
+      </div>
+
+      <div style="width:100%;overflow-x:auto;margin-top:8px;background:rgba(8,12,20,0.62);border:1px solid var(--border);border-radius:11px;padding:8px 6px 4px;">
+        <svg class="mq-causal-svg" viewBox="0 0 980 415" style="width:100%;min-width:740px;height:auto;display:block;user-select:none;" role="img" aria-label="華爾街總經預期因果傳導泡泡圖">
+          <g fill="#94a3b8" font-size="12" font-weight="700" text-anchor="middle">
+            <text x="115" y="20">1. 催化源頭（數據 &amp; 官員）</text>
+            <text x="360" y="20">2. 華爾街先炒預期</text>
+            <text x="615" y="20">3. 資金定價與制衡煞車</text>
+            <text x="860" y="20">4. 量化系統決策</text>
+          </g>
+          <g stroke="#1e293b" stroke-width="1" stroke-dasharray="3 4" opacity="0.8">
+            <line x1="235" y1="30" x2="235" y2="404" />
+            <line x1="485" y1="30" x2="485" y2="404" />
+            <line x1="740" y1="30" x2="740" y2="404" />
+          </g>
+          <g class="mq-edges"></g>
+          <g class="mq-edge-labels"></g>
+          <g class="mq-nodes"></g>
+        </svg>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:8px 11px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border);font-size:0.79rem;">
+        <div class="mq-insight-line" style="color:#e2e8f0;line-height:1.5;flex:1;min-width:240px;">{html.escape(radar.verdict_reason_zh)}</div>
+        <div style="display:flex;align-items:center;gap:10px;font-size:0.72rem;color:var(--muted);white-space:nowrap;">
+          <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#ef4444;margin-right:4px;"></span>偏鷹／緊縮壓力</span>
+          <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#10b981;margin-right:4px;"></span>偏鴿／寬鬆順風</span>
+          <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#38bdf8;margin-right:4px;"></span>Priced-In／煞車</span>
+          <span>👆 點泡泡鎖定傳導鏈</span>
+        </div>
+      </div>
+
+      {fs_items_html}
       {cal_strip_html}
+
+      <details class="guide-drawer" style="margin-top:9px;">
+        <summary>📊 展開大魚雷達六維原始數值明細（手動覆蓋：GitHub Actions <code>exit_gear</code>）</summary>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:7px;font-size:0.75rem;margin-top:8px;">
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">① 通膨→利率傳導鏈 (去重計分)</span><br>
+            <strong class="{fed_cls}">2Y利差 {spd:+.2f}% · 10Y實質 {radar.us10y_real_yield:.2f}%</strong><br>
+            <span class="muted">CPI <b class="{cpi_cls}">{radar.cpi_yoy_pct:.2f}%</b> ({cpi_tag}) · WTI <b class="{oil_cls}">${radar.wti_oil_usd:.1f}</b></span>
+          </div>
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">② 先炒預期斜率 vs Priced-In 鈍化</span><br>
+            <strong class="{exp_cls}">2Y利差15日 {radar.hike_spd_chg15:+.2f}% · 離極值 {radar.hike_spd_peak_delta25:+.2f}%</strong><br>
+            <span class="muted">5Y通膨預期 <b>{radar.t5yie_pct:.2f}%</b> (20日 <b>{radar.t5yie_chg20:+.2f}%</b>)</span>
+          </div>
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">③ 就業 × 通膨交叉制衡</span><br>
+            <strong class="{nfp_cls}">非農3月均 {radar.nfp_3m_avg_k:+.0f}k · 失業率 {radar.unrate_pct:.1f}%</strong><br>
+            <span class="muted">10Y-2Y 殖利率曲線 <b>{radar.us10y_2y_spread:+.2f}%</b></span>
+          </div>
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">④ 美元指數 DXY 獨立制衡</span><br>
+            <strong class="{dxy_cls}">{radar.dxy_close:.2f} ({dxy_tag})</strong><br>
+            <span class="muted">120日位階 <b>{dxy_p:.0f}%</b>（≥85% 急升否決多頭大魚）</span>
+          </div>
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">⑤ 華爾街高收益債信用利差</span><br>
+            <strong class="{hy_cls}">HY OAS {radar.hy_credit_spread:.2f}% ({hy_tag})</strong><br>
+            <span class="muted">離60日均線 <b>{radar.hy_vs_ma60:+.2f}%</b>（飆升一票否決假反彈）</span>
+          </div>
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">⑥ BTC 位階與防利多／利空出盡</span><br>
+            <strong class="cyan">{html.escape(btc_zone)}</strong><br>
+            <span class="muted">14日振幅 <b>{radar.btc_range14_pct:.1f}%</b> · 20日漲跌 <b>{radar.btc_ret20_pct:+.1f}%</b></span>
+          </div>
+        </div>
+      </details>
     </div>
+
+    <script>
+    (function initAllMacroCausalBubbleMaps() {{
+      const LIVE = {payload_json};
+      document.querySelectorAll('.mq-causal-widget').forEach((root) => {{
+        if (root.dataset.mqInit === '1') return;
+        root.dataset.mqInit = '1';
+        const svg = root.querySelector('.mq-causal-svg');
+        if (!svg) return;
+        const edgesLayer = root.querySelector('.mq-edges');
+        const labelsLayer = root.querySelector('.mq-edge-labels');
+        const nodesLayer = root.querySelector('.mq-nodes');
+        const insightEl = root.querySelector('.mq-insight-line');
+        const simBar = root.querySelector('.mq-sim-bar');
+        const slCpi = root.querySelector('.mq-sim-cpi');
+        const slFed = root.querySelector('.mq-sim-fed');
+        const slBtc = root.querySelector('.mq-sim-btc');
+        const lbCpi = root.querySelector('.mq-sim-cpi-val');
+        const lbFed = root.querySelector('.mq-sim-fed-val');
+        const lbBtc = root.querySelector('.mq-sim-btc-val');
+        const btnLive = root.querySelector('.mq-btn-live');
+        const btnSim = root.querySelector('.mq-btn-sim');
+        const btnReset = root.querySelector('.mq-btn-reset');
+
+      let simMode = false;
+      let selectedId = null;
+
+      const BASE_NODES = [
+        {{ id: 'cpi',       x: 115, y: 88,  title: 'CPI 通膨' }},
+        {{ id: 'fedspeak',  x: 115, y: 196, title: '🗣️ Fed 官員' }},
+        {{ id: 'oil',       x: 115, y: 292, title: 'WTI 原油' }},
+        {{ id: 'jobs',      x: 115, y: 364, title: '就業 / 非農' }},
+
+        {{ id: 'rate_exp',  x: 360, y: 108, title: 'CME 加息預期' }},
+        {{ id: 'real10',    x: 360, y: 230, title: '10Y 實質利率' }},
+        {{ id: 't5yie',     x: 360, y: 344, title: '5Y 通膨預期' }},
+
+        {{ id: 'dxy',       x: 615, y: 88,  title: '美元 DXY' }},
+        {{ id: 'credit',    x: 615, y: 192, title: 'HY利差 / VIX' }},
+        {{ id: 'nq',        x: 615, y: 282, title: '那指 NQ=F' }},
+        {{ id: 'btc_brake', x: 615, y: 362, title: 'BTC 位階煞車' }},
+
+        {{ id: 'macro_gate', x: 860, y: 146, title: '總經濾網' }},
+        {{ id: 'fish_gear',  x: 860, y: 292, title: '大魚雷達' }}
+      ];
+
+      const EDGES = [
+        {{ from: 'cpi',      to: 'rate_exp',  kind: 'flow',  lbl: '推升預期' }},
+        {{ from: 'cpi',      to: 't5yie',     kind: 'flow',  lbl: '' }},
+        {{ from: 'fedspeak', to: 'rate_exp',  kind: 'flow',  lbl: '鷹鴿定價' }},
+        {{ from: 'fedspeak', to: 'real10',    kind: 'flow',  lbl: '' }},
+        {{ from: 'oil',      to: 't5yie',     kind: 'flow',  lbl: '' }},
+        {{ from: 'jobs',     to: 'rate_exp',  kind: 'flow',  lbl: '' }},
+
+        {{ from: 'rate_exp', to: 'dxy',       kind: 'flow',  lbl: '利差吸金' }},
+        {{ from: 'real10',   to: 'nq',        kind: 'flow',  lbl: '估值折現' }},
+        {{ from: 'real10',   to: 'credit',    kind: 'flow',  lbl: '' }},
+        {{ from: 't5yie',    to: 'real10',    kind: 'flow',  lbl: '' }},
+
+        {{ from: 'dxy',       to: 'macro_gate', kind: 'flow',  lbl: '' }},
+        {{ from: 'nq',        to: 'macro_gate', kind: 'flow',  lbl: '' }},
+        {{ from: 'credit',    to: 'fish_gear',  kind: 'flow',  lbl: '否決/加壓' }},
+        {{ from: 'dxy',       to: 'fish_gear',  kind: 'flow',  lbl: '' }},
+        {{ from: 'btc_brake', to: 'fish_gear',  kind: 'brake', lbl: 'Priced-In 煞車' }}
+      ];
+
+      const nodePos = Object.fromEntries(BASE_NODES.map(n => [n.id, n]));
+      function mkEl(tag, attrs) {{
+        const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [k, v] of Object.entries(attrs || {{}})) el.setAttribute(k, v);
+        return el;
+      }}
+
+      const edgeRefs = EDGES.map(e => {{
+        const a = nodePos[e.from], b = nodePos[e.to];
+        const mx = (a.x + b.x) / 2;
+        const d = `M ${{a.x}} ${{a.y}} C ${{mx}} ${{a.y}}, ${{mx}} ${{b.y}}, ${{b.x}} ${{b.y}}`;
+        const path = mkEl('path', {{ d, fill: 'none', class: e.kind === 'brake' ? 'mq-brake' : 'mq-flow', 'stroke-linecap': 'round' }});
+        edgesLayer.appendChild(path);
+        let txt = null;
+        if (e.lbl) {{
+          txt = mkEl('text', {{ x: mx, y: (a.y + b.y) / 2 - 7, 'text-anchor': 'middle', 'font-size': '11', fill: '#94a3b8' }});
+          txt.textContent = e.lbl;
+          labelsLayer.appendChild(txt);
+        }}
+        return {{ e, path, txt }};
+      }});
+
+      const nodeRefs = BASE_NODES.map(n => {{
+        const g = mkEl('g', {{ class: 'mq-node' }});
+        const ring = mkEl('circle', {{ cx: n.x, cy: n.y, r: 34, fill: 'none', 'stroke-width': '1.6', opacity: '0' }});
+        const circle = mkEl('circle', {{ cx: n.x, cy: n.y, r: 28, class: 'mq-bubble', 'stroke-width': '2' }});
+        const t1 = mkEl('text', {{ x: n.x, y: n.y - 6, 'text-anchor': 'middle', 'font-size': '12', 'font-weight': '700', fill: '#f8fafc' }});
+        t1.textContent = n.title;
+        const t2 = mkEl('text', {{ x: n.x, y: n.y + 10, 'text-anchor': 'middle', 'font-size': '12', 'font-weight': '700', 'font-family': 'ui-monospace,monospace' }});
+        const t3 = mkEl('text', {{ x: n.x, y: n.y + 23, 'text-anchor': 'middle', 'font-size': '10', fill: '#94a3b8' }});
+        g.appendChild(ring); g.appendChild(circle); g.appendChild(t1); g.appendChild(t2); g.appendChild(t3);
+        g.addEventListener('click', (ev) => {{
+          ev.stopPropagation();
+          selectedId = (selectedId === n.id) ? null : n.id;
+          render();
+        }});
+        nodesLayer.appendChild(g);
+        return {{ n, g, ring, circle, t1, t2, t3 }};
+      }});
+
+      svg.addEventListener('click', () => {{
+        if (selectedId) {{ selectedId = null; render(); }}
+      }});
+
+      function toneColor(tone) {{
+        if (tone === 'bear') return '#ef4444';
+        if (tone === 'bull') return '#10b981';
+        if (tone === 'warn') return '#f59e0b';
+        return '#38bdf8';
+      }}
+
+      function computeState() {{
+        const dCpi = simMode ? parseFloat(slCpi.value) : 0;
+        const dFed = simMode ? parseFloat(slFed.value) : 0;
+        const btcPos = simMode ? parseFloat(slBtc.value) : LIVE.btcPos120;
+
+        const cpi = Math.max(0.5, LIVE.cpi + dCpi);
+        const fedSpeak = simMode ? Math.max(-3, Math.min(3, dFed)) : LIVE.fedSpeakScore;
+        const shock = dCpi * 0.55 + (simMode ? (dFed - LIVE.fedSpeakScore) * 0.18 : 0);
+
+        const hikeSpread = LIVE.hikeSpread + shock * 0.65;
+        const hikeChg15 = LIVE.hikeChg15 + shock * 0.45;
+        const t5yie = LIVE.t5yie + dCpi * 0.35;
+        const real10 = LIVE.real10 + shock * 0.50;
+        const dxy = LIVE.dxy + shock * 2.4;
+        const dxyPos = Math.max(0, Math.min(100, LIVE.dxyPos120 + shock * 18));
+        const hyOas = Math.max(2.2, LIVE.hyOas + shock * 0.35);
+        const vix = Math.max(11, LIVE.vix + shock * 4.0);
+        const nqScore = Math.max(-3, Math.min(3, LIVE.nqScore - shock * 1.8));
+        const macroScore = Math.max(-8, Math.min(8, LIVE.macroScore - shock * 3.5));
+
+        const bearPts = Math.max(0, LIVE.bearPts + Math.max(0, shock * 2.4) - Math.max(0, -shock * 2.0));
+        const bullPts = Math.max(0, LIVE.bullPts + Math.max(0, -shock * 2.4) - Math.max(0, shock * 2.0));
+        const shortExh = simMode ? (btcPos <= 22) : LIVE.shortExhausted;
+        const longExh = simMode ? (btcPos >= 78) : LIVE.longExhausted;
+
+        let gearShort = '震盪收割檔';
+        let gearTone = 'cyan';
+        let gearSub = '有賺先收・防雙巴';
+        if (!simMode) {{
+          if (LIVE.gearCode === 'BIG_FISH_SHORT') {{ gearShort = '空頭大魚檔'; gearTone = 'bear'; gearSub = '順勢抱空・高壓趨勢'; }}
+          else if (LIVE.gearCode === 'BIG_FISH_LONG') {{ gearShort = '多頭大魚檔'; gearTone = 'bull'; gearSub = '寬鬆順風・抱多波段'; }}
+          else {{ gearShort = '震盪收割檔'; gearTone = 'cyan'; gearSub = shortExh ? 'BTC低位煞車熄燈' : '多空拉鋸・0.8R先收'; }}
+        }} else {{
+          if (bearPts >= 3.2 && !shortExh && btcPos >= 35) {{ gearShort = '空頭大魚檔'; gearTone = 'bear'; gearSub = '模擬觸發：空頭趨勢'; }}
+          else if (bullPts >= 3.2 && !longExh && btcPos <= 65 && dxyPos < 85) {{ gearShort = '多頭大魚檔'; gearTone = 'bull'; gearSub = '模擬觸發：多頭趨勢'; }}
+          else {{ gearShort = '震盪收割檔'; gearTone = 'cyan'; gearSub = shortExh ? 'BTC低位煞車擋住' : '未達大魚開燈門檻'; }}
+        }}
+
+        const gateTone = macroScore <= -2 ? 'bear' : (macroScore >= 2 ? 'bull' : 'warn');
+        const gateSub = macroScore <= -2 ? '避險防禦・禁追多' : (macroScore >= 2 ? '風險開啟・禁逆空' : '中性震盪・雙向可');
+
+        const cpiTone = cpi >= 3.2 ? 'bear' : (cpi <= 2.6 ? 'bull' : 'warn');
+        const fsTone = fedSpeak >= 0.75 ? 'bear' : (fedSpeak <= -0.75 ? 'bull' : (Math.abs(fedSpeak) >= 0.35 ? 'warn' : 'cyan'));
+        const oilTone = LIVE.oilUsd >= 80 ? 'bear' : (LIVE.oilUsd <= 72 ? 'bull' : 'cyan');
+        const jobsTone = LIVE.nfp3m < 0 ? 'bear' : (LIVE.unrate <= 4.3 ? 'bull' : 'warn');
+        const rateTone = hikeSpread >= 0.15 ? 'bear' : (hikeSpread <= -0.30 ? 'bull' : 'warn');
+        const t5Tone = t5yie >= 2.45 ? 'bear' : (t5yie <= 2.15 ? 'bull' : 'cyan');
+        const r10Tone = real10 >= 2.1 ? 'bear' : (real10 <= 1.5 ? 'bull' : 'warn');
+        const dxyTone = dxyPos >= 75 ? 'bear' : (dxyPos <= 30 ? 'bull' : 'warn');
+        const credTone = (hyOas >= 3.65 || vix >= 22) ? 'bear' : (hyOas <= 3.1 && vix < 17 ? 'bull' : 'warn');
+        const nqTone = nqScore <= -1 ? 'bear' : (nqScore >= 1 ? 'bull' : 'warn');
+        const btcTone = (shortExh || longExh) ? 'cyan' : (btcPos >= 70 ? 'warn' : 'cyan');
+
+        const impactR = (imp) => 14 + Math.pow(Math.max(0, Math.min(1, imp)), 1.35) * 38;
+        const cpiImp = Math.max(0, Math.min(1, (Math.abs(cpi - 2.3) - 0.1) / 1.8));
+        const fsImp = Math.max(0, Math.min(1, Math.abs(fedSpeak) / 1.9));
+        const oilImp = Math.max(0, Math.min(1, Math.abs(LIVE.oilUsd - 76) / 22));
+        const jobsImp = LIVE.nfp3m < 0 ? 0.85 : Math.max(0.05, Math.min(0.45, Math.abs(LIVE.unrate - 4.0) / 1.5));
+        const hasFw = LIVE.fwSixMHikes !== null && LIVE.fwSixMHikes !== undefined;
+        const simSixMHikes = hasFw ? (LIVE.fwSixMHikes + shock * 2.2) : (hikeSpread / 0.25);
+        const simNextHikeProb = hasFw ? Math.max(0, Math.min(100, Math.round(LIVE.fwNextHikeProb + shock * 65))) : Math.max(0, Math.min(100, Math.round((hikeSpread / 0.25) * 100)));
+        const simNextCutProb = hasFw ? Math.max(0, Math.min(100, Math.round(LIVE.fwNextCutProb - shock * 65))) : Math.max(0, Math.min(100, Math.round((-hikeSpread / 0.25) * 100)));
+        const rateValStr = simNextHikeProb >= 15 ? `升息 ${{simNextHikeProb}}%` : (simNextCutProb >= 15 ? `降息 ${{simNextCutProb}}%` : `${{hikeSpread >= 0 ? '+' : ''}}${{hikeSpread.toFixed(2)}}%`);
+        const rateSubStr = `半年 ${{simSixMHikes >= 0 ? '+' : ''}}${{simSixMHikes.toFixed(1)}}碼`;
+        const rateImp = Math.max(0, Math.min(1, Math.max(Math.abs(hikeSpread) / 0.72, Math.abs(simSixMHikes) / 2.2)));
+        const t5Imp = Math.max(0, Math.min(1, Math.abs(t5yie - 2.15) / 0.75));
+        const r10Imp = Math.max(0, Math.min(1, Math.max(0, real10 - 1.3) / 1.55));
+        const dxyImp = Math.max(0, Math.min(1, Math.abs(dxyPos - 50) / 48));
+        const credImp = Math.max(0, Math.min(1, Math.max((hyOas - 3.0) / 1.2, (vix - 15) / 15)));
+        const nqImp = Math.max(0, Math.min(1, Math.abs(nqScore) / 3.2));
+        const btcImp = (shortExh || longExh) ? 0.72 : 0.18;
+        const gateImp = Math.max(0.35, Math.min(1, Math.abs(macroScore) / 4.0));
+        const gearImp = gearShort === '震盪收割檔' ? 0.68 : 0.95;
+
+        const nd = LIVE.nodeDeltas || {{}};
+        return {{
+          cpi: {{ val: `${{cpi.toFixed(2)}}%`, sub: `${{cpi >= 3.2 ? '利空' : (cpi <= 2.6 ? '利多' : '中性')}} ${{nd.cpi || ''}}`, tone: cpiTone, r: impactR(cpiImp), imp: cpiImp, pulse: cpiImp >= 0.7, desc: `CPI 年增率 ${{cpi.toFixed(2)}}%（核心 ${{LIVE.coreCpi.toFixed(2)}}%）。通膨高於 3.2% 時泡泡膨脹，直接把 CME 加息預期與美聯儲鷹派壓力往上推。` }},
+          fedspeak: {{ val: `${{fedSpeak >= 0 ? '+' : ''}}${{fedSpeak.toFixed(1)}}`, sub: `${{fedSpeak >= 0.75 ? '利空' : (fedSpeak <= -0.75 ? '利多' : '中性')}} ${{nd.fedspeak || ''}}`, tone: fsTone, r: impactR(fsImp), imp: fsImp, pulse: fsImp >= 0.65, desc: `聯準會官員語氣分數 ${{fedSpeak >= 0 ? '+' : ''}}${{fedSpeak.toFixed(2)}}。${{simMode ? '（推演模式：官員放鷹會立刻拉升 CME 加息機率與美元，壓抑科技股與幣圈）' : LIVE.fedSpeakSummary}}` }},
+          oil: {{ val: `$${{LIVE.oilUsd.toFixed(1)}}`, sub: `5日 ${{LIVE.oilRoc5 >= 0 ? '+' : ''}}${{LIVE.oilRoc5.toFixed(1)}}%`, tone: oilTone, r: impactR(oilImp), imp: oilImp, pulse: oilImp >= 0.75, desc: `WTI 原油 $${{LIVE.oilUsd.toFixed(1)}}（5日 ${{LIVE.oilRoc5 >= 0 ? '+' : ''}}${{LIVE.oilRoc5.toFixed(1)}}%）。油價溫和回落有助壓低 5Y 通膨預期；急漲會重新點燃二次通膨擔憂。` }},
+          jobs: {{ val: `${{LIVE.nfp3m >= 0 ? '+' : ''}}${{LIVE.nfp3m}}k`, sub: `失業 ${{LIVE.unrate.toFixed(1)}}%`, tone: jobsTone, r: impactR(jobsImp), imp: jobsImp, pulse: jobsImp >= 0.75, desc: `非農近3月均 ${{LIVE.nfp3m >= 0 ? '+' : ''}}${{LIVE.nfp3m}}k、失業率 ${{LIVE.unrate.toFixed(1)}}%。就業強勁＋高通膨讓聯準會更有底氣維持高利率；若就業轉負則會迫使市場提前定價降息。` }},
+
+          rate_exp: {{ val: rateValStr, sub: `${{rateSubStr}} ${{nd.rate_exp || ''}}`, tone: rateTone, r: impactR(rateImp), imp: rateImp, pulse: rateImp >= 0.65, desc: `CME 30日聯邦基金期貨 (FedWatch 原理)：基準利率 ${{LIVE.fwCurrentFfr.toFixed(2)}}%，下次會議升息機率 ${{simNextHikeProb}}% / 降息 ${{simNextCutProb}}%，未來半年已定價 ${{simSixMHikes >= 0 ? '+' : ''}}${{simSixMHikes.toFixed(1)}} 碼（近5日變動 ${{LIVE.fwFiveDChgBps >= 0 ? '+' : ''}}${{LIVE.fwFiveDChgBps}} bps）。期貨利率路徑：${{LIVE.fwCurve || '2Y利差代理'}}；搭配 2Y利差 15日斜率 ${{hikeChg15 >= 0 ? '+' : ''}}${{hikeChg15.toFixed(2)}}%。` }},
+          t5yie: {{ val: `${{t5yie.toFixed(2)}}%`, sub: `20日 ${{LIVE.t5yieChg20 >= 0 ? '+' : ''}}${{LIVE.t5yieChg20.toFixed(2)}}%`, tone: t5Tone, r: impactR(t5Imp), imp: t5Imp, pulse: t5Imp >= 0.7, desc: `債市 5 年期損益兩平通膨預期 ${{t5yie.toFixed(2)}}%（20日變動 ${{LIVE.t5yieChg20 >= 0 ? '+' : ''}}${{LIVE.t5yieChg20.toFixed(2)}}%）。反映華爾街真金白銀對未來通膨的定價，比官方 CPI 更早反映轉折。` }},
+          real10: {{ val: `${{real10.toFixed(2)}}%`, sub: `${{real10 >= 2.1 ? '利空' : '友善'}} ${{nd.real10 || ''}}`, tone: r10Tone, r: impactR(r10Imp), imp: r10Imp, pulse: r10Imp >= 0.7, desc: `10Y 實質利率 ${{real10.toFixed(2)}}%（名目殖利率 ${{LIVE.tnx.toFixed(2)}}%）。全球風險資產的折現率之錨，超過 2.1% 會持續抽乾高估值科技股與加密貨幣流動性。` }},
+
+          dxy: {{ val: `${{dxy.toFixed(1)}}`, sub: `位階${{dxyPos.toFixed(0)}}% ${{nd.dxy || ''}}`, tone: dxyTone, r: impactR(dxyImp), imp: dxyImp, pulse: dxyPos >= 85, desc: `美元指數 DXY ${{dxy.toFixed(2)}}（120日位階 ${{dxyPos.toFixed(0)}}%）。位階 ≥ 85% 代表美元強勢吸血，系統自動啟動「多頭大魚一票否決」防假反彈。` }},
+          credit: {{ val: `${{hyOas.toFixed(2)}}%`, sub: `VIX${{vix.toFixed(0)}} ${{nd.credit || ''}}`, tone: credTone, r: impactR(credImp), imp: credImp, pulse: credImp >= 0.65, desc: `高收益債信用利差 HY OAS ${{hyOas.toFixed(2)}}%（離60日均線 ${{LIVE.hyVsMa60 >= 0 ? '+' : ''}}${{LIVE.hyVsMa60.toFixed(2)}}%）與 VIX 恐慌指數 ${{vix.toFixed(1)}}。利差擴大代表華爾街機構正在撤出風險資產。` }},
+          nq: {{ val: `${{nqScore >= 0 ? '+' : ''}}${{nqScore.toFixed(1)}}分`, sub: `${{nqScore <= -1 ? '利空' : '偏多'}} ${{nd.nq || ''}}`, tone: nqTone, r: impactR(nqImp), imp: nqImp, pulse: nqImp >= 0.75, desc: `那斯達克期貨 NQ=F 貢獻 ${{nqScore >= 0 ? '+' : ''}}${{nqScore.toFixed(1)}} / ±3 分（5日 ${{LIVE.nqRoc5 >= 0 ? '+' : ''}}${{LIVE.nqRoc5.toFixed(2)}}%）。科技股風險偏好的最直接體溫計，權重最高。` }},
+          btc_brake: {{ val: `${{btcPos.toFixed(0)}}%位階`, sub: shortExh ? '低位煞車啟動' : (longExh ? '高位防追高' : '中段蓄積'), tone: btcTone, r: impactR(btcImp), imp: btcImp, pulse: shortExh || longExh, desc: `BTC 位於 120 日區間 ${{btcPos.toFixed(0)}}% 分位（近20日漲跌 ${{LIVE.btcRet20 >= 0 ? '+' : ''}}${{LIVE.btcRet20.toFixed(1)}}%）。當跌到低位區（≤22%）代表利空已提前宣洩，自動踩煞車防止追空被軋！` }},
+
+          macro_gate: {{ val: `${{macroScore >= 0 ? '+' : ''}}${{macroScore.toFixed(1)}}分`, sub: gateSub, tone: gateTone, r: impactR(gateImp), imp: gateImp, pulse: Math.abs(macroScore) >= 2, desc: `總經綜合濾網 ${{macroScore >= 0 ? '+' : ''}}${{macroScore.toFixed(1)}} / ±8 分（${{gateSub}}）。≥ +2 分禁逆勢空；≤ -2 分禁追多單，保護全策略池不逆勢硬扛。` }},
+          fish_gear: {{ val: gearShort, sub: gearSub, tone: gearTone, r: impactR(gearImp), imp: gearImp, pulse: true, desc: simMode ? `【推演結果】空頭總經壓力 ${{bearPts.toFixed(1)}} 分 vs 多頭 ${{bullPts.toFixed(1)}} 分，搭配 BTC 位階 ${{btcPos.toFixed(0)}}% ➔ 系統判定：【${{gearShort}}】（${{gearSub}}）。` : LIVE.verdict }}
+        }};
+      }}
+
+      function getConnected(id) {{
+        if (!id) return null;
+        const s = new Set([id]);
+        EDGES.forEach(e => {{
+          if (e.from === id) s.add(e.to);
+          if (e.to === id) s.add(e.from);
+        }});
+        return s;
+      }}
+
+      function render() {{
+        const st = computeState();
+        const conn = getConnected(selectedId);
+
+        if (simMode) {{
+          const dc = parseFloat(slCpi.value);
+          const df = parseFloat(slFed.value);
+          lbCpi.textContent = `${{dc >= 0 ? '+' : ''}}${{dc.toFixed(1)}}%`;
+          lbFed.textContent = df >= 0.5 ? `🦅 偏鷹 (${{df.toFixed(1)}})` : (df <= -0.5 ? `🕊️ 偏鴿 (${{df.toFixed(1)}})` : `⚖️ 中性 (${{df.toFixed(1)}})`);
+          lbBtc.textContent = `${{slBtc.value}}%`;
+        }}
+
+        edgeRefs.forEach(({{ e, path, txt }}) => {{
+          const active = !selectedId || e.from === selectedId || e.to === selectedId;
+          const srcSt = st[e.from];
+          const col = e.kind === 'brake' ? '#38bdf8' : toneColor(srcSt.tone);
+          const hot = e.kind === 'brake' ? st.btc_brake.pulse : srcSt.imp >= 0.65;
+          const sw = hot ? 3.8 : (srcSt.imp >= 0.35 ? 2.0 : 1.1);
+          path.setAttribute('stroke', col);
+          path.setAttribute('stroke-width', sw.toFixed(1));
+          path.setAttribute('opacity', active ? (hot ? '0.92' : (srcSt.imp >= 0.35 ? '0.45' : '0.18')) : '0.10');
+          if (txt) txt.setAttribute('opacity', active ? (hot ? '0.95' : '0.45') : '0.12');
+        }});
+
+        nodeRefs.forEach(({{ n, g, ring, circle, t1, t2, t3 }}) => {{
+          const ns = st[n.id];
+          const col = toneColor(ns.tone);
+          const focused = !conn || conn.has(n.id);
+          const isSmall = ns.r < 32;
+          const baseOp = ns.imp < 0.35 && !selectedId ? 0.62 : 1.0;
+          g.setAttribute('opacity', focused ? String(baseOp) : '0.18');
+          circle.setAttribute('r', ns.r.toFixed(1));
+          circle.setAttribute('fill', col);
+          circle.setAttribute('fill-opacity', ns.pulse ? '0.30' : (isSmall ? '0.16' : '0.20'));
+          circle.setAttribute('stroke', col);
+          circle.setAttribute('stroke-width', selectedId === n.id ? '3.5' : (ns.pulse ? '2.8' : '1.6'));
+          ring.setAttribute('r', (ns.r + 7).toFixed(1));
+          ring.setAttribute('stroke', col);
+          ring.setAttribute('opacity', ns.pulse && focused ? '0.52' : '0');
+
+          if (isSmall) {{
+            t1.setAttribute('y', (n.y + ns.r + 14).toFixed(1));
+            t1.setAttribute('font-size', '11');
+            t2.setAttribute('y', (n.y + ns.r + 27).toFixed(1));
+            t2.setAttribute('font-size', '11');
+            t2.textContent = ns.val;
+            t2.setAttribute('fill', col);
+            t3.textContent = '';
+          }} else {{
+            t1.setAttribute('y', (n.y - 11).toFixed(1));
+            t1.setAttribute('font-size', ns.r >= 44 ? '13' : '12');
+            t2.setAttribute('y', (n.y + 8).toFixed(1));
+            t2.setAttribute('font-size', ns.r >= 44 ? '16' : '13');
+            t2.textContent = ns.val;
+            t2.setAttribute('fill', col);
+            t3.setAttribute('y', (n.y + 23).toFixed(1));
+            t3.textContent = ns.sub;
+          }}
+        }});
+
+        if (selectedId && st[selectedId]) {{
+          const title = nodePos[selectedId].title;
+          insightEl.innerHTML = `<strong style="color:${{toneColor(st[selectedId].tone)}}">${{title}}：</strong>${{st[selectedId].desc}}`;
+        }} else {{
+          insightEl.innerHTML = `<strong style="color:${{toneColor(st.fish_gear.tone)}}">${{simMode ? '🧪 預期情境推演' : '📡 實盤因果總結'}}：</strong>${{st.fish_gear.desc}}`;
+        }}
+      }}
+
+      const setSimMode = function(on) {{
+        simMode = !!on;
+        simBar.classList.toggle('open', simMode);
+        if (btnLive) btnLive.classList.toggle('active', !simMode);
+        if (btnSim) btnSim.classList.toggle('active', simMode);
+        if (simMode && parseFloat(slFed.value) === 0 && LIVE.fedSpeakScore !== 0) {{
+          slFed.value = Math.max(-2.5, Math.min(2.5, Math.round(LIVE.fedSpeakScore * 4) / 4));
+        }}
+        render();
+      }};
+      const resetSim = function() {{
+        slCpi.value = 0;
+        slFed.value = Math.max(-2.5, Math.min(2.5, Math.round(LIVE.fedSpeakScore * 4) / 4));
+        slBtc.value = Math.max(5, Math.min(95, Math.round(LIVE.btcPos120 / 5) * 5));
+        selectedId = null;
+        render();
+      }};
+      if (btnLive) btnLive.addEventListener('click', () => setSimMode(false));
+      if (btnSim) btnSim.addEventListener('click', () => setSimMode(true));
+      if (btnReset) btnReset.addEventListener('click', resetSim);
+
+      [slCpi, slFed, slBtc].forEach(el => el.addEventListener('input', render));
+      render();
+      }});
+    }})();
+    </script>
     """
 
 
@@ -2859,46 +3972,95 @@ def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot
         f'<span class="badge badge-slate" style="font-size:0.68rem;">對照幣圈總經：{html.escape(c_zh)}</span>'
     )
 
+    def _gold_b_style(pts: float, max_abs: float) -> Tuple[str, float]:
+        col = "#10b981" if pts > 0.25 else ("#ef4444" if pts < -0.25 else "#f59e0b")
+        imp = min(1.0, abs(pts) / max(0.5, max_abs))
+        r = round(18.0 + (imp ** 1.2) * 20.0, 1)
+        return col, r
+
+    c_real, r_real = _gold_b_style(g_radar.real_pts, 2.5)
+    c_dxy, r_dxy = _gold_b_style(g_radar.dxy_pts, 2.5)
+    c_infl, r_infl = _gold_b_style(g_radar.infl_pts, 1.0)
+    c_flow, r_flow = _gold_b_style(g_radar.flow_pts, 2.0)
+    c_out = "#10b981" if reg == "GOLD_BULL" else ("#ef4444" if reg == "GOLD_BEAR" else "#f59e0b")
+
     return f"""
     <div class="card" style="margin-bottom:14px;border-left:3px solid #eab308;border-color:rgba(234,179,8,0.38);background:rgba(234,179,8,0.045);">
       <div class="sec-head" style="margin-bottom:6px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h2 style="font-size:0.96rem;">🥇 黃金專屬雙通道宏觀預期雷達（10Y實質利率 × 美元結構 × 避險/抽乾流動性分流 × 黃金位階鈍化）</h2>
+          <h2 style="font-size:0.96rem;">🥇 黃金專屬雙通道宏觀預期雷達（10Y實質利率 × 美元結構 × 避險/抽乾流動性分流）</h2>
           <span class="badge {reg_cls}">{html.escape(reg_zh)} ({g_radar.gold_score_lag1:+.2f} / ±8.0)</span>
           {gear_pill}
           {decouple_pill}
         </div>
-        <span class="muted" style="font-size:0.72rem;">已與加密貨幣 NQ100/BTC 雷達正式脫鉤（生效日線 {html.escape(g_radar.ref_date_str)}）</span>
+        <span class="muted" style="font-size:0.72rem;">已與加密貨幣 NQ100/BTC 雷達脫鉤（生效日線 {html.escape(g_radar.ref_date_str)}）</span>
       </div>
-      <div style="font-size:0.80rem;color:#e2e8f0;line-height:1.50;margin-bottom:8px;">
-        {html.escape(g_radar.flow_channel_zh)}<br>
-        <span style="color:#fde68a;">{html.escape(g_radar.expectation_summary_zh)}</span>
+      <div style="width:100%;overflow-x:auto;background:rgba(8,12,20,0.55);border:1px solid var(--border);border-radius:10px;padding:6px 4px;margin-bottom:8px;">
+        <svg viewBox="0 0 920 112" style="width:100%;min-width:640px;height:auto;display:block;" role="img" aria-label="黃金專屬四因子泡泡傳導條">
+          <path d="M 110 56 L 790 56" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 5" opacity="0.7" />
+          <g>
+            <circle cx="110" cy="56" r="{r_real}" fill="{c_real}" fill-opacity="0.22" stroke="{c_real}" stroke-width="2.2" />
+            <text x="110" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">10Y實質</text>
+            <text x="110" y="65" text-anchor="middle" font-size="12" font-weight="800" fill="{c_real}">{g_radar.real_yield_10y:.2f}%</text>
+            <text x="110" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">貢獻 {g_radar.real_pts:+.2f}</text>
+          </g>
+          <g>
+            <circle cx="290" cy="56" r="{r_dxy}" fill="{c_dxy}" fill-opacity="0.22" stroke="{c_dxy}" stroke-width="2.2" />
+            <text x="290" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">美元 DXY</text>
+            <text x="290" y="65" text-anchor="middle" font-size="12" font-weight="800" fill="{c_dxy}">{g_radar.dxy_close:.1f}</text>
+            <text x="290" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">貢獻 {g_radar.dxy_pts:+.2f}</text>
+          </g>
+          <g>
+            <circle cx="465" cy="56" r="{r_infl}" fill="{c_infl}" fill-opacity="0.22" stroke="{c_infl}" stroke-width="2.2" />
+            <text x="465" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">5Y通膨</text>
+            <text x="465" y="65" text-anchor="middle" font-size="12" font-weight="800" fill="{c_infl}">{g_radar.t5yie_pct:.2f}%</text>
+            <text x="465" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">貢獻 {g_radar.infl_pts:+.1f}</text>
+          </g>
+          <g>
+            <circle cx="630" cy="56" r="{r_flow}" fill="{c_flow}" fill-opacity="0.22" stroke="{c_flow}" stroke-width="2.2" />
+            <text x="630" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">避險/抽乾</text>
+            <text x="630" y="65" text-anchor="middle" font-size="12" font-weight="800" fill="{c_flow}">{g_radar.flow_pts:+.1f}分</text>
+            <text x="630" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">VIX {g_radar.vix_close:.1f} · 黃金位階 {g_radar.gold_pos120*100:.0f}%</text>
+          </g>
+          <g>
+            <circle cx="815" cy="56" r="40" fill="{c_out}" fill-opacity="0.28" stroke="{c_out}" stroke-width="2.8" />
+            <text x="815" y="49" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">🥇 黃金決策</text>
+            <text x="815" y="66" text-anchor="middle" font-size="15" font-weight="800" fill="{c_out}">{g_radar.gold_score_lag1:+.1f}分</text>
+            <text x="815" y="80" text-anchor="middle" font-size="10" fill="#e2e8f0">{html.escape(reg_zh[:6])}</text>
+          </g>
+        </svg>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:7px;font-size:0.75rem;">
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">① 10Y 實質殖利率 DFII10 (機會成本錨)</span><br>
-          <strong class="{r_cls}">{g_radar.real_yield_10y:.2f}%（貢獻 {g_radar.real_pts:+.2f} / ±2.5）</strong><br>
-          <span class="muted">MA20 <b>{g_radar.real_yield_ma20:.2f}%</b> · MA60 <b>{g_radar.real_yield_ma60:.2f}%</b> · 5日 <b>{g_radar.real_yield_diff5:+.2f}%</b></span>
-        </div>
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">② 美元指數 DXY 長短結構</span><br>
-          <strong class="{u_cls}">{g_radar.dxy_close:.2f}（貢獻 {g_radar.dxy_pts:+.2f} / ±2.5）</strong><br>
-          <span class="muted">MA20 <b>{g_radar.dxy_ma20:.2f}</b> · MA50 <b>{g_radar.dxy_ma50:.2f}</b> · 5日 <b>{g_radar.dxy_roc5_pct:+.2f}%</b></span>
-        </div>
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">③ 5Y 通膨預期 T5YIE (抗通膨順風)</span><br>
-          <strong class="{i_cls}">{g_radar.t5yie_pct:.2f}%（貢獻 {g_radar.infl_pts:+.1f} / ±1.0）</strong><br>
-          <span class="muted">20日均 <b>{g_radar.t5yie_ma20:.2f}%</b>（通膨黏著且實質利率不升＝利多黃金）</span>
-        </div>
-        <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
-          <span class="muted">④ 跨資產避險 vs 美元流動性抽乾</span><br>
-          <strong class="{f_cls}">VIX {g_radar.vix_close:.1f} · HY利差 {g_radar.hy_spread:.2f}%（{g_radar.flow_pts:+.1f}分）</strong><br>
-          <span class="muted">黃金120日位階 <b>{g_radar.gold_pos120*100:.0f}%</b> · 20日漲跌 <b>{g_radar.gold_ret20_pct:+.1f}%</b></span>
-        </div>
+      <div style="font-size:0.79rem;color:#e2e8f0;line-height:1.48;margin-bottom:6px;">
+        {html.escape(g_radar.flow_channel_zh)} ｜ <span style="color:#fde68a;">{html.escape(g_radar.expectation_summary_zh)}</span>
       </div>
-      <div style="margin-top:7px;padding:6px 10px;border-radius:7px;background:var(--panel-2);border:1px dashed rgba(234,179,8,0.35);font-size:0.74rem;color:#cbd5e1;">
-        📡 <b>黃金專屬事件預期差：</b>{html.escape(g_radar.calendar_gold_note_zh)}
-      </div>
+      <details class="guide-drawer">
+        <summary>📊 展開黃金四維原始數值明細與事件預期差</summary>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:7px;font-size:0.75rem;margin-top:7px;">
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">① 10Y 實質殖利率 DFII10 (機會成本錨)</span><br>
+            <strong class="{r_cls}">{g_radar.real_yield_10y:.2f}%（貢獻 {g_radar.real_pts:+.2f} / ±2.5）</strong><br>
+            <span class="muted">MA20 <b>{g_radar.real_yield_ma20:.2f}%</b> · MA60 <b>{g_radar.real_yield_ma60:.2f}%</b> · 5日 <b>{g_radar.real_yield_diff5:+.2f}%</b></span>
+          </div>
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">② 美元指數 DXY 長短結構</span><br>
+            <strong class="{u_cls}">{g_radar.dxy_close:.2f}（貢獻 {g_radar.dxy_pts:+.2f} / ±2.5）</strong><br>
+            <span class="muted">MA20 <b>{g_radar.dxy_ma20:.2f}</b> · MA50 <b>{g_radar.dxy_ma50:.2f}</b> · 5日 <b>{g_radar.dxy_roc5_pct:+.2f}%</b></span>
+          </div>
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">③ 5Y 通膨預期 T5YIE (抗通膨順風)</span><br>
+            <strong class="{i_cls}">{g_radar.t5yie_pct:.2f}%（貢獻 {g_radar.infl_pts:+.1f} / ±1.0）</strong><br>
+            <span class="muted">20日均 <b>{g_radar.t5yie_ma20:.2f}%</b>（通膨黏著且實質利率不升＝利多黃金）</span>
+          </div>
+          <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
+            <span class="muted">④ 跨資產避險 vs 美元流動性抽乾</span><br>
+            <strong class="{f_cls}">VIX {g_radar.vix_close:.1f} · HY利差 {g_radar.hy_spread:.2f}%（{g_radar.flow_pts:+.1f}分）</strong><br>
+            <span class="muted">黃金120日位階 <b>{g_radar.gold_pos120*100:.0f}%</b> · 20日漲跌 <b>{g_radar.gold_ret20_pct:+.1f}%</b></span>
+          </div>
+        </div>
+        <div style="margin-top:7px;padding:6px 10px;border-radius:7px;background:var(--panel-2);border:1px dashed rgba(234,179,8,0.35);font-size:0.74rem;color:#cbd5e1;">
+          📡 <b>黃金專屬事件預期差：</b>{html.escape(g_radar.calendar_gold_note_zh)}
+        </div>
+      </details>
     </div>
     """
 
