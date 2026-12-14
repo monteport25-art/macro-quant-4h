@@ -2273,29 +2273,38 @@ def fetch_spatiotemporal_radar(
     cal = pd.date_range(start=start_cal, end=end_cal, freq="D")
     d_df = pd.DataFrame(index=cal)
 
-    # Monthly FRED series with STRICT +1 month +14 days publication lag (~15th of next month)
-    cpi = fred_map.get("CPIAUCSL", pd.Series(dtype=float)).dropna()
-    core_cpi = fred_map.get("CPILFESL", pd.Series(dtype=float)).dropna()
-    payems = fred_map.get("PAYEMS", pd.Series(dtype=float)).dropna()
-    unrate = fred_map.get("UNRATE", pd.Series(dtype=float)).dropna()
+    # Monthly FRED series reindexed to true calendar Month-Start ('MS') BEFORE shift(12)
+    # so any missing FRED observation (e.g. Oct 2025) never shifts YoY into a 13-month diff.
+    # Publication lag: +1 month +11 days (~12th of next month, matching BLS CPI/NFP release).
+    def _to_monthly_ms(s: pd.Series) -> pd.Series:
+        s = s.dropna()
+        if s.empty:
+            return s
+        s = s[~s.index.duplicated(keep="last")].sort_index()
+        return s.asfreq("MS")
+
+    cpi = _to_monthly_ms(fred_map.get("CPIAUCSL", pd.Series(dtype=float)))
+    core_cpi = _to_monthly_ms(fred_map.get("CPILFESL", pd.Series(dtype=float)))
+    payems = _to_monthly_ms(fred_map.get("PAYEMS", pd.Series(dtype=float)))
+    unrate = _to_monthly_ms(fred_map.get("UNRATE", pd.Series(dtype=float)))
 
     m_parts: Dict[str, pd.Series] = {}
-    if len(cpi) >= 15:
+    if len(cpi.dropna()) >= 15:
         cpi_yoy = (cpi / cpi.shift(12) - 1.0) * 100.0
         m_parts["cpi_yoy"] = cpi_yoy
         m_parts["cpi_yoy_chg3"] = cpi_yoy - cpi_yoy.shift(3)
-    if len(core_cpi) >= 15:
+    if len(core_cpi.dropna()) >= 15:
         m_parts["core_yoy"] = (core_cpi / core_cpi.shift(12) - 1.0) * 100.0
-    if len(payems) >= 6:
+    if len(payems.dropna()) >= 6:
         m_parts["nfp_3m"] = payems.diff(3) / 3.0
-    if len(unrate) >= 12:
+    if len(unrate.dropna()) >= 12:
         m_parts["unrate"] = unrate
         m_parts["sahm_gap"] = unrate - unrate.rolling(12, min_periods=6).min()
 
     if m_parts:
         m_df = pd.DataFrame(m_parts).dropna(how="all")
         m_df.index = pd.DatetimeIndex(
-            [d + pd.DateOffset(months=1) + pd.Timedelta(days=14) for d in m_df.index]
+            [d + pd.DateOffset(months=1) + pd.Timedelta(days=11) for d in m_df.index]
         )
         m_df = m_df[~m_df.index.duplicated(keep="last")].sort_index()
         d_df = d_df.join(m_df, how="left")
