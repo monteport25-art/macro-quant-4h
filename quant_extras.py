@@ -291,6 +291,58 @@ def apply_bstock_weekday_normalization(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def apply_gold_comex_normalization(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    COMEX / LBMA Active-Session Normalization for 24/7 Gold Perpetuals (Zero-Repaint):
+    COMEX Gold (`GC=F`) closes Friday 17:00 America/New_York and reopens Sunday 18:00 America/New_York.
+    A 4H bar is pure dead-tape ONLY when BOTH its open and close fall inside [Fri 17:00 ET, Sun 18:00 ET]
+    (preserving the Sunday 18:00 ET / Monday 08:00 UTC+8 COMEX Weekly Open bar as active).
+    Computes 20-active-bar Bollinger Bands, 60-active-bar Q25 Squeeze threshold, 20-active-bar
+    Donchian High/Low (`shift(1)`), and 20-active-bar Volume Ratio strictly over COMEX-participating
+    bars so 11 dead weekend bars never:
+      1) fabricate fake Monday Bollinger squeezes (previously 48.6% of Mondays vs 9.0% of Wednesdays),
+      2) prematurely push Thursday/Friday structural support/resistance out of the 20-bar Donchian window, or
+      3) inflate Monday volume ratios 5x into fake S-grade confidence scores.
+    Native 4H EMAs, RSI14, and ATR14 remain continuous for Chandelier trailing & position sizing.
+    """
+    out = df.copy()
+    ny_open = out["open_time_utc"].dt.tz_convert(NY_TZ_NAME)
+    ny_close = out["close_time_utc"].dt.tz_convert(NY_TZ_NAME)
+    o_dow, o_hr = ny_open.dt.day_of_week, ny_open.dt.hour
+    c_dow, c_hr = ny_close.dt.day_of_week, ny_close.dt.hour
+    dead_wknd = (
+        (((o_dow == 4) & (o_hr >= 17)) | (o_dow == 5) | ((o_dow == 6) & (o_hr < 18)))
+        & (((c_dow == 4) & (c_hr > 17)) | (c_dow == 5) | ((c_dow == 6) & (c_hr <= 18)))
+    )
+    out["is_gold_dead_weekend"] = dead_wknd
+
+    act = out.loc[~dead_wknd]
+    if len(act) >= 65:
+        act_close = act["close"]
+        act_mid = act_close.rolling(20, min_periods=20).mean()
+        act_std = act_close.rolling(20, min_periods=20).std(ddof=0)
+        act_bu = act_mid + 2.0 * act_std
+        act_bl = act_mid - 2.0 * act_std
+        act_bw = (act_bu - act_bl) / act_mid.replace(0.0, np.nan)
+        act_q25 = act_bw.rolling(60, min_periods=45).quantile(0.25)
+
+        out["bb_mid20"] = act_mid.reindex(out.index).ffill()
+        out["bb_u20"] = act_bu.reindex(out.index).ffill()
+        out["bb_l20"] = act_bl.reindex(out.index).ffill()
+        out["bb_width"] = act_bw.reindex(out.index).ffill()
+        out["prev_bb_width"] = out["bb_width"].shift(1)
+        out["bb_width_q25_prev"] = act_q25.reindex(out.index).ffill().shift(1)
+
+        act_dch20 = act["high"].rolling(20, min_periods=20).max().shift(1)
+        act_dcl20 = act["low"].rolling(20, min_periods=20).min().shift(1)
+        out["dc_high20"] = act_dch20.reindex(out.index).ffill()
+        out["dc_low20"] = act_dcl20.reindex(out.index).ffill()
+
+        act_vma = act["volume"].rolling(20, min_periods=5).mean().reindex(out.index).ffill()
+        out["vol_ratio"] = out["volume"] / act_vma.replace(0.0, np.nan)
+    return out
+
+
 # ==============================================================================
 # 2. Live VIX Fear Gauge & Stock Earnings Blackout Engine
 # ==============================================================================
@@ -1140,7 +1192,7 @@ def strategy_zh_name(strategy: str) -> str:
     if strategy == "C_VolSqueeze":
         return "低波布林壓縮起爆"
     if strategy == "H_DC20_SQZ":
-        return "突破(20)+低波蓄力雙引擎"
+        return "COMEX有效盤突破(20)+蓄力防追高雙引擎"
     if strategy == "WATCH_ONLY":
         return "大盤風向觀察"
     return strategy
@@ -1165,6 +1217,8 @@ def translate_reason_zh(reason: str) -> str:
         return "無觸發訊號，持續觀望"
     if "EARNINGS_BLACKOUT" in reason:
         return "🏢 個股財報防跳空熔斷中（財報前 12H ～ 後 4H 暫停開新多單）"
+    if "GOLD_WEEKEND_COMEX_CLOSED" in reason:
+        return "🏛️ 週末 COMEX 黃金期貨休市死魚盤保護（過濾假壓縮與低量雜訊，既有持倉止損照常運作）"
     if "WEEKEND_LOW_LIQ" in reason:
         return "🏛️ 週末美股休市低流動性保護（暫停開新單，既有持倉止損照常運作）"
     if "VIX_EXTREME_PANIC" in reason:
@@ -1210,9 +1264,9 @@ def translate_reason_zh(reason: str) -> str:
     if "INTRADAY_2.5ATR_TRAIL_STOP" in reason or "INTRADAY_DYNAMIC_TRAIL_STOP" in reason:
         return "盤中每小時巡檢觸及動態移動止損即時結算"
     if "H_DC20_SQZ_LONG" in reason:
-        return "黃金雙引擎（突破前20根高點或低波布林蓄力起爆）且站上 EMA100（順勢做多）"
+        return "黃金 COMEX 有效盤突破／真蓄力起爆（未達過熱極值、非長上影誘多且順 EMA100 做多）"
     if "H_DC20_SQZ_SHORT" in reason:
-        return "黃金雙引擎（跌破前20根低點或低波布林蓄力破位）且低於 EMA100（順勢做空）"
+        return "黃金 COMEX 有效盤破位／真蓄力破位（未達超賣極值、避開前低支撐牆且順 EMA100 做空）"
     if "A_Donchian_LONG" in reason:
         return "突破前 20 根高點且站上 EMA100 長期均線（順勢做多）"
     if "A_Donchian_SHORT" in reason:

@@ -7,7 +7,7 @@ Frozen Production Architecture (based on 2-Year Blind IS/OOS Strategy Tournament
 - Unified Execution & Exit: 4H Confirmed Close (confirm == "1", Zero-Repaint) +
   Market Confirmation Entry + 2.5x ATR Chandelier Trailing Stop (uncapped trend capture)
 - Four-Asset Production Pool:
-  1. GOLD (auto-resolved XAU-USDT-SWAP): ACTIVE | H_DC20_SQZ (Donchian20 + VolSqueeze60Q25) + Asymmetric Tactical Short Harvest | Dedicated Gold Dual-Channel Macro Radar ON
+  1. GOLD (auto-resolved XAU-USDT-SWAP): ACTIVE | H_DC20_SQZ (COMEX-Active DC20 + VolSqueeze60Q25 + Anti-Climax/Wall-Room Guard) + Asymmetric Tactical Short Harvest | Dedicated Gold Dual-Channel Macro Radar ON
   2. SOL  (SOL-USDT-SWAP)              : ACTIVE | B_RightPullback(EMA21) + 2.5x ATR Trail | Macro + Funding Filter ON
   3. ETH  (ETH-USDT-SWAP)              : ACTIVE | A_Donchian(20)+EMA100 + 2.5x ATR Trail | Macro + Funding Filter ON
   4. BTC  (BTC-USDT-SWAP)              : WATCH_ONLY (market reference only, never generates trades or portfolio risk)
@@ -97,6 +97,15 @@ GOLD_TACTICAL_STALL_MIN_R = 0.42                  # Gold tactical stall harvest:
 GOLD_TACTICAL_STALL_MAX_R = 1.45                  # ... and < +1.45R
 GOLD_TACTICAL_STALL_BARS = 4                      # ... with no new extreme for 4 confirmed 4H bars (16h)
 GOLD_TACTICAL_STALL_MIN_CLOSE_R = 0.08            # ... while bar close still >= +0.08R in profit
+
+# Gold Position-Quality & Anti-Climax Entry Guards (IS-selected, OOS & 2Y-PAXG verified)
+GOLD_ENTRY_MAX_EXT_ATR = 2.85                     # Block chasing inside Gold's >=3.0x ATR TP1 climax overheat zone
+GOLD_ENTRY_MAX_RSI_LONG = 74.0                    # Block buying blow-off overbought tops / post-TP2 re-entry
+GOLD_ENTRY_MIN_RSI_SHORT = 25.0                   # Block shorting waterfall oversold bottoms / post-TP2 re-entry
+GOLD_ENTRY_MIN_CLOSE_LOC = 0.50                   # Require candle close in directional half of bar (anti-wick-trap)
+GOLD_SQ_TIGHT_LAUNCH_ATR = 1.15                   # Tight EMA21 launch bypasses DC20 wall-room requirement
+GOLD_SQ_MIN_WALL_ROOM_ATR = 1.35                  # Min room to unbroken 20-active-bar DC20 wall on SQ_ONLY
+GOLD_DC_COUNTER_EMA_CLEAR_ATR = 1.20              # Min EMA100 clearance if DC20 fires before EMA21 crosses EMA50
 
 # Data Depth & IS/OOS Split
 TARGET_4H_BARS_ACTIVE = 4380                      # 2 full years of confirmed 4H bars
@@ -198,7 +207,7 @@ ASSETS: List[AssetConfig] = [
         requested_inst_id="XAUT-USDT-SWAP",
         candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
         strategy="H_DC20_SQZ",
-        strategy_label="突破(20)+低波蓄力(60Q25)+EMA100｜多單大魚・戰術空單0.48R鎖盈｜黃金雙通道預期濾網",
+        strategy_label="COMEX有效盤突破(20)+真低波蓄力｜防高潮追價/防撞支撐牆｜多單大魚・戰術空單0.48R鎖盈",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=True,
@@ -254,7 +263,7 @@ SQUEEZE_ASSETS: List[AssetConfig] = [
         requested_inst_id="XAUT-USDT-SWAP",
         candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
         strategy="C_VolSqueeze",
-        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經濾網",
+        strategy_label="COMEX有效盤低波蓄力(60Q25)+防追高防撞牆｜2.5x ATR 追蹤｜黃金雙通道濾網",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=True,
@@ -1600,10 +1609,53 @@ def compute_strategy_signals(
         bu = df["bb_u20"].to_numpy()
         bl = df["bb_l20"].to_numpy()
         sq = pbw <= q25
-        sig[sq & (close > bu) & (close > ema100)] = 1
-        sig[sq & (close < bl) & (close < ema100)] = -1
+        if "is_gold_dead_weekend" in df.columns:
+            # Apply Gold COMEX position-quality & wall-room guards to the Gold VolSqueeze sleeve too
+            high = df["high"].to_numpy()
+            low = df["low"].to_numpy()
+            atr = np.maximum(df["atr14"].to_numpy(), 1e-9)
+            rsi = df["rsi14"].to_numpy()
+            dc_h = df["dc_high20"].to_numpy()
+            dc_l = df["dc_low20"].to_numpy()
+            dead = df["is_gold_dead_weekend"].to_numpy()
+            ext_atr = np.abs(close - ema21) / atr
+            room_l = (dc_h - close) / atr
+            room_s = (close - dc_l) / atr
+            cloc_l = (close - low) / np.maximum(high - low, 1e-9)
+            cloc_s = (high - close) / np.maximum(high - low, 1e-9)
+            sq_l = (
+                (~dead)
+                & sq
+                & (close > bu)
+                & (close > ema100)
+                & (ema21 >= ema50 * 0.999)
+                & ((close > dc_h) | (ext_atr <= GOLD_SQ_TIGHT_LAUNCH_ATR) | (room_l >= GOLD_SQ_MIN_WALL_ROOM_ATR))
+                & (ext_atr <= GOLD_ENTRY_MAX_EXT_ATR)
+                & (rsi <= GOLD_ENTRY_MAX_RSI_LONG)
+                & (cloc_l >= GOLD_ENTRY_MIN_CLOSE_LOC)
+            )
+            sq_s = (
+                (~dead)
+                & sq
+                & (close < bl)
+                & (close < ema100)
+                & (ema21 <= ema50 * 1.001)
+                & ((close < dc_l) | (ext_atr <= GOLD_SQ_TIGHT_LAUNCH_ATR) | (room_s >= GOLD_SQ_MIN_WALL_ROOM_ATR))
+                & (ext_atr <= GOLD_ENTRY_MAX_EXT_ATR)
+                & (rsi >= GOLD_ENTRY_MIN_RSI_SHORT)
+                & (cloc_s >= GOLD_ENTRY_MIN_CLOSE_LOC)
+            )
+            sig[sq_l] = 1
+            sig[sq_s] = -1
+        else:
+            sig[sq & (close > bu) & (close > ema100)] = 1
+            sig[sq & (close < bl) & (close < ema100)] = -1
 
     elif strategy == "H_DC20_SQZ":
+        high = df["high"].to_numpy()
+        low = df["low"].to_numpy()
+        atr = np.maximum(df["atr14"].to_numpy(), 1e-9)
+        rsi = df["rsi14"].to_numpy()
         dc_h = df["dc_high20"].to_numpy()
         dc_l = df["dc_low20"].to_numpy()
         pbw = df["prev_bb_width"].to_numpy()
@@ -1611,21 +1663,66 @@ def compute_strategy_signals(
         bu = df["bb_u20"].to_numpy()
         bl = df["bb_l20"].to_numpy()
         sq = pbw <= q25
-        long_dc = (close > dc_h) & (close > ema100)
-        short_dc = (close < dc_l) & (close < ema100)
-        long_sq = sq & (close > bu) & (close > ema100)
-        short_sq = sq & (close < bl) & (close < ema100)
-        sig[long_sq] = 1
-        sig[short_sq] = -1
-        sig[long_dc] = 1
-        sig[short_dc] = -1
+        dead = (
+            df["is_gold_dead_weekend"].to_numpy()
+            if "is_gold_dead_weekend" in df.columns
+            else np.zeros(n, dtype=bool)
+        )
+
+        ext_atr = np.abs(close - ema21) / atr
+        ext100_atr = np.abs(close - ema100) / atr
+        room_dc_l = (dc_h - close) / atr
+        room_dc_s = (close - dc_l) / atr
+        close_loc_l = (close - low) / np.maximum(high - low, 1e-9)
+        close_loc_s = (high - close) / np.maximum(high - low, 1e-9)
+
+        # 1) COMEX-active 20-bar Donchian breakout (EMA21/50 aligned, or squeezed, or >=1.2 ATR EMA100 clearance)
+        long_dc = (close > dc_h) & (close > ema100) & ((ema21 >= ema50) | sq | (ext100_atr >= GOLD_DC_COUNTER_EMA_CLEAR_ATR))
+        short_dc = (close < dc_l) & (close < ema100) & ((ema21 <= ema50) | sq | (ext100_atr >= GOLD_DC_COUNTER_EMA_CLEAR_ATR))
+
+        # 2) COMEX-active Low-Volatility Squeeze breakout (EMA21/50 aligned + open room before unbroken DC20 wall)
+        long_sq = (
+            sq
+            & (close > bu)
+            & (close > ema100)
+            & (ema21 >= ema50 * 0.999)
+            & ((close > dc_h) | (ext_atr <= GOLD_SQ_TIGHT_LAUNCH_ATR) | (room_dc_l >= GOLD_SQ_MIN_WALL_ROOM_ATR))
+        )
+        short_sq = (
+            sq
+            & (close < bl)
+            & (close < ema100)
+            & (ema21 <= ema50 * 1.001)
+            & ((close < dc_l) | (ext_atr <= GOLD_SQ_TIGHT_LAUNCH_ATR) | (room_dc_s >= GOLD_SQ_MIN_WALL_ROOM_ATR))
+        )
+
+        # 3) Entry-Exit Climax Consistency (<2.85 ATR vs 3.0 ATR TP1 overheat zone, RSI 25..74) & Close Quality (>=0.50)
+        long_clean = (
+            (~dead)
+            & (long_dc | long_sq)
+            & (ext_atr <= GOLD_ENTRY_MAX_EXT_ATR)
+            & (rsi <= GOLD_ENTRY_MAX_RSI_LONG)
+            & (close_loc_l >= GOLD_ENTRY_MIN_CLOSE_LOC)
+        )
+        short_clean = (
+            (~dead)
+            & (short_dc | short_sq)
+            & (ext_atr <= GOLD_ENTRY_MAX_EXT_ATR)
+            & (rsi >= GOLD_ENTRY_MIN_RSI_SHORT)
+            & (close_loc_s >= GOLD_ENTRY_MIN_CLOSE_LOC)
+        )
+        sig[long_clean] = 1
+        sig[short_clean] = -1
     else:
         raise ValueError(f"Unsupported strategy: {strategy}")
 
     if long_only:
         sig = np.where(sig == 1, 1, 0).astype(np.int8)
-    if block_weekend and "is_weekend" in df.columns:
-        sig = np.where(df["is_weekend"].to_numpy(), 0, sig).astype(np.int8)
+    if block_weekend:
+        if "is_weekend" in df.columns:
+            sig = np.where(df["is_weekend"].to_numpy(), 0, sig).astype(np.int8)
+        if "is_gold_dead_weekend" in df.columns:
+            sig = np.where(df["is_gold_dead_weekend"].to_numpy(), 0, sig).astype(np.int8)
 
     return sig
 
@@ -1642,7 +1739,7 @@ def compute_gold_tactical_pullback_hint(
     """
     if df is None or len(df) < WARMUP_BARS or blackout.is_blackout:
         return ""
-    pb_sigs = compute_strategy_signals(df, "B_RightPullback")
+    pb_sigs = compute_strategy_signals(df, "B_RightPullback", block_weekend=True)
     raw_pb = int(pb_sigs[-1])
     if raw_pb == 0:
         return ""
@@ -3615,6 +3712,10 @@ def build_live_signal(
             reason = gate_reason
         else:
             reason = f"{asset.strategy}_{raw_sig} | {gate_reason}"
+
+    if asset.is_gold and bool(latest.get("is_gold_dead_weekend", False)):
+        action = "WAIT"
+        reason = "GOLD_WEEKEND_COMEX_CLOSED"
 
     if asset.venue == "BINANCE_SPOT":
         earn_bo = blackout.active_earnings_blackouts.get(asset.symbol)
@@ -7394,7 +7495,9 @@ def main() -> int:
         t_bars = TARGET_4H_BARS_WATCH if asset.watch_only else TARGET_4H_BARS_ACTIVE
         df_4h = c_local.fetch_confirmed_4h_candles(inst_id, target_bars=t_bars)
         df_4h = compute_indicators_and_align_macro(df_4h, macro_snap)
-        sigs = compute_strategy_signals(df_4h, asset.strategy)
+        if asset.is_gold:
+            df_4h = qx.apply_gold_comex_normalization(df_4h)
+        sigs = compute_strategy_signals(df_4h, asset.strategy, block_weekend=asset.is_gold)
         fr = c_local.fetch_funding_rate(inst_id)
         oi = c_local.fetch_open_interest_usd(inst_id)
         act_b = None if asset.watch_only else c_local.fetch_active_4h_candle(inst_id)
@@ -7513,7 +7616,7 @@ def main() -> int:
     squeeze_backtests: Dict[str, AssetBacktestPair] = {}
     for sq_asset in SQUEEZE_ASSETS:
         df_sq = asset_frames[sq_asset.symbol]
-        sq_sigs = compute_strategy_signals(df_sq, sq_asset.strategy)
+        sq_sigs = compute_strategy_signals(df_sq, sq_asset.strategy, block_weekend=sq_asset.is_gold)
         squeeze_signals_map[sq_asset.symbol] = sq_sigs
         lat = df_sq.iloc[-1]
         bw_val = float(lat["bb_width"]) if not pd.isna(lat["bb_width"]) else None
