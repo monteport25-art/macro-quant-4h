@@ -1,17 +1,17 @@
 {
-  "updated_tw": "2026-12-15 22:14",
-  "bias_score": -6.36,
+  "updated_tw": "2026-12-16 00:44",
+  "bias_score": -4.58,
   "macro_score": -2.0,
-  "bear_pts": 4.35,
-  "bull_pts": 0.85,
-  "cpi": 3.73,
-  "fed_speak": 1.83,
-  "fw_hike_prob": 86.0,
-  "fw_6m_hikes": 2.06,
-  "real10": 2.79,
+  "bear_pts": 1.35,
+  "bull_pts": 0.0,
+  "cpi": 3.0,
+  "fed_speak": 1.89,
+  "fw_hike_prob": 100.0,
+  "fw_6m_hikes": 2.58,
+  "real10": 2.61,
   "dxy": 105.92,
-  "hy_oas": 3.8,
+  "hy_oas": 3.25,
   "vix": 24.61,
   "btc_pos120": 13.3,
-  "prev_updated_tw": "2026-12-15 20:06"
+  "prev_updated_tw": "2026-12-15 22:14"
 }
