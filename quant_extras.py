@@ -562,11 +562,18 @@ ECON_TRANSLATION_RULES: List[Tuple[re.Pattern[str], str, str, str, str, str]] = 
         "降息或釋放鴿派點陣圖 → 美元走弱，利多比特幣、黃金與美股科技股；升息或鷹派延後降息 → 短線劇烈震盪偏空。",
     ),
     (
-        re.compile(r"FOMC Press Conference|Fed Chair Powell|Powell Speaks", re.I),
-        "聯準會主席鮑爾記者會／談話",
+        re.compile(r"FOMC Press Conference|Fed Chair|Warsh Speaks|Powell Speaks", re.I),
+        "聯準會主席記者會／談話",
         "fed", "NEUTRAL",
-        "聯準會主席親自說明對未來通膨、就業與升降息路徑的最新態度，市場往往在問答環節出現反轉。",
-        "談話強調「通膨受控、關注就業」偏鴿利多；若強調「不急於降息、通膨黏著」則美債殖利率彈升、壓抑風險資產。",
+        "聯準會主席親自說明對未來通膨、就業與升降息路徑的最新態度，市場往往在談話與問答環節出現劇烈反轉。",
+        "談話強調「通膨受控、關注就業」偏鴿利多；若強調「不急於降息、通膨黏著或升息選項」則美債殖利率彈升、壓抑風險資產。",
+    ),
+    (
+        re.compile(r"FOMC Member .* Speaks|Fed Vice Chair|Fed .* Speaks", re.I),
+        "聯準會官員公開談話",
+        "fed", "NEUTRAL",
+        "聯準會理事或地區聯準銀行總裁就利率路徑、通膨與經濟前景發表公開演說（紐約聯準總裁 Williams 與副主席具永久投票權）。",
+        "若官員口風轉鷹（強調通膨黏著、延後降息或支持升息）→ 推升美元與美債殖利率、壓抑幣圈與黃金；若口風轉鴿 → 利多風險資產。",
     ),
     (
         re.compile(r"FOMC Minutes|Meeting Minutes", re.I),
@@ -772,6 +779,19 @@ def _translate_and_enrich_usd_event(title_en: str, indicator_en: str = "") -> Tu
     combined = f"{title_en} {indicator_en}".strip()
     for pat, t_zh, cat, pol, what, guide in ECON_TRANSLATION_RULES:
         if pat.search(combined):
+            if t_zh == "聯準會官員公開談話":
+                m_who = re.search(r"(?:FOMC Member|Fed Vice Chair|Fed)\s+([A-Za-z-]+)\s+Speaks", combined, re.I)
+                if m_who:
+                    who = m_who.group(1).strip()
+                    role_note = "（紐約聯準總裁・永久票委）" if who.lower() == "williams" else (
+                        "（聯準會理事・永久票委）" if who.lower() in ("bowman", "waller", "jefferson", "barr", "cook") else ""
+                    )
+                    t_zh = f"聯準會官員 {who} 談話{role_note}"
+            elif t_zh == "聯準會主席記者會／談話":
+                if re.search(r"Warsh", combined, re.I):
+                    t_zh = "聯準會主席 Warsh 記者會／談話"
+                elif re.search(r"Powell", combined, re.I):
+                    t_zh = "聯準會主席 Powell 記者會／談話"
             return t_zh, cat, pol, what, guide
     return (
         f"美國經濟指標：{title_en}",
@@ -1078,7 +1098,9 @@ def fetch_full_chinese_calendar(
                 is_high = impact.lower() == "high"
                 is_med = impact.lower() == "medium"
                 is_kw = bool(high_risk_pattern.search(title_en))
-                if not (is_high or is_med or is_kw):
+                is_fed_chair = bool(re.search(r"Fed Chair|Warsh|Powell|FOMC Press Conference", title_en, re.I))
+                is_fed_speech = is_fed_chair or bool(re.search(r"FOMC Member .* Speaks|Fed Vice Chair|Fed .* Speaks", title_en, re.I))
+                if not (is_high or is_med or is_kw or is_fed_speech):
                     continue
                 try:
                     ev_utc = datetime.fromisoformat(str(item.get("date", "")).replace("Z", "+00:00")).astimezone(UTC_TZ)
@@ -1093,12 +1115,14 @@ def fetch_full_chinese_calendar(
                         ex.forecast_str = str(item["forecast"])
                     if ex.previous_str == "—" and item.get("previous"):
                         ex.previous_str = str(item["previous"])
-                    if is_high:
+                    if is_high or is_fed_chair:
                         ex.triggers_blackout = True
                         ex.importance = 3
                     continue
 
-                is_red = is_high or (is_kw and impact.lower() != "low")
+                is_red = is_high or is_fed_chair or (is_kw and impact.lower() != "low")
+                is_senior_fed = is_fed_chair or bool(re.search(r"\b(Williams|Vice Chair|Jefferson|Waller|Bowman)\b", title_en, re.I))
+                imp_lvl = 3 if (is_red or is_senior_fed) else 2
                 prev_s = str(item.get("previous") or "").strip()
                 fc_s = str(item.get("forecast") or "").strip()
                 v_zh, v_cls = _compute_macro_verdict("", fc_s, prev_s, pol, ev_utc, now_utc)
@@ -1106,7 +1130,7 @@ def fetch_full_chinese_calendar(
                     event_id=f"FF_{int(ev_utc.timestamp())}_{len(seen_buckets)}",
                     event_utc=ev_utc,
                     category=cat,
-                    importance=3 if is_red else 2,
+                    importance=imp_lvl,
                     title_zh=t_zh,
                     title_en=title_en,
                     previous_str=prev_s or "—",
@@ -1120,7 +1144,10 @@ def fetch_full_chinese_calendar(
                     impact_guide=guide,
                     quant_rule=(
                         "🚨 自動鎖倉熔斷事件：公布前 2 小時至公布後 1 小時，全系統自動暫停開新單。"
-                        if is_red else "重要觀察數據：留意短線美元與美債殖利率波動。"
+                        if is_red else (
+                            "🎙️ 聯準會重要談話觀察：談話後每小時排程自動抓取 Fed 官方演說/新聞解讀鷹鴿立場並更新戰情室。"
+                            if is_fed_speech else "重要觀察數據：留意短線美元與美債殖利率波動。"
+                        )
                     ),
                 )
     except Exception as exc:
