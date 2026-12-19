@@ -1,11 +1,11 @@
 {
-  "updated_tw": "2026-12-19 16:07",
-  "bias_score": -5.14,
+  "updated_tw": "2026-12-19 20:07",
+  "bias_score": -5.12,
   "macro_score": -2.0,
   "bear_pts": 1.85,
   "bull_pts": 0.0,
   "cpi": 3.0,
-  "fed_speak": 1.96,
+  "fed_speak": 1.93,
   "fw_hike_prob": 100.0,
   "fw_6m_hikes": 2.68,
   "real10": 2.73,
@@ -13,5 +13,5 @@
   "hy_oas": 3.25,
   "vix": 17.39,
   "btc_pos120": 9.8,
-  "prev_updated_tw": "2026-12-19 15:57"
+  "prev_updated_tw": "2026-12-19 16:07"
 }
