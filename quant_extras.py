@@ -1640,6 +1640,12 @@ def normalize_exit_gear_override(raw_val: Optional[str] = None) -> str:
     return alias_map.get(val, "AUTO")
 
 
+def normalize_gold_exit_gear_override(raw_val: Optional[str] = None) -> str:
+    """Gold-independent gear override via `GOLD_EXIT_GEAR_OVERRIDE` (decoupled from Crypto)."""
+    val = raw_val if raw_val is not None else os.getenv("GOLD_EXIT_GEAR_OVERRIDE", "AUTO")
+    return normalize_exit_gear_override(val)
+
+
 @dataclass
 class FedSpeakItem:
     published_utc: datetime
@@ -4007,13 +4013,27 @@ def render_top_macro_diff_card_html(
             g_delta_html = f' <span class="{dg_cls}" style="font-size:0.75rem;font-weight:700;">({float(prev_g_opt):+.1f} → {gold_radar.gold_score_lag1:+.1f})</span>'
         else:
             g_delta_html = ""
-        if getattr(gold_radar, "floor_guard_active", False):
+        if getattr(gold_radar, "active_gear_code", "") == "GOLD_CHOP_RANGE":
+            g_gear_zh = "🐟 黃金震盪區間 0.48R"
+            g_gear_cls = "badge-cyan"
+        elif getattr(gold_radar, "floor_guard_active", False):
             g_gear_zh = "🛡️ 震盪雙向 0.48R"
+            g_gear_cls = "badge-cyan"
+        elif getattr(gold_radar, "active_gear_code", "") == "GOLD_BIG_FISH_BOTH":
+            g_gear_zh = "🐋 黃金雙向大魚檔"
+            g_gear_cls = "badge-amber"
+        elif getattr(gold_radar, "active_gear_code", "") == "GOLD_BIG_FISH_LONG":
+            g_gear_zh = "⚖️ 多大魚 / 空0.48R"
+            g_gear_cls = "badge-amber"
+        elif getattr(gold_radar, "active_gear_code", "") == "GOLD_BIG_FISH_SHORT":
+            g_gear_zh = "⚖️ 空大魚 / 多0.48R"
+            g_gear_cls = "badge-amber"
         elif gold_radar.short_harvest_active:
             g_gear_zh = "🐟 戰術空 0.48R"
+            g_gear_cls = "badge-cyan"
         else:
             g_gear_zh = "🐋 深空頭大魚檔"
-        g_gear_cls = "badge-cyan" if gold_radar.short_harvest_active else "badge-amber"
+            g_gear_cls = "badge-amber"
         gold_tile_html = f"""
         <div class="macro-mini-tile" style="border-top-color:#eab308;">
           <div class="mm-head"><span>🥇 黃金專屬總經</span><span class="badge {g_gear_cls}" style="font-size:0.65rem;padding:1px 6px;">{g_gear_zh}</span></div>
@@ -5356,6 +5376,14 @@ class GoldMacroRadarSnapshot:
     expectation_summary_zh: str
     calendar_gold_note_zh: str
     floor_guard_active: bool = False  # True when late-bear cooling + gold_pos120 <= 25% forces rebound-high short + 0.48R harvest
+    gold_bf_long_auto: bool = True
+    gold_bf_short_auto: bool = False
+    gold_bf_long_live: bool = True
+    gold_bf_short_live: bool = False
+    override_mode: str = "AUTO"
+    active_gear_code: str = "GOLD_CHOP_RANGE"       # GOLD_CHOP_RANGE | GOLD_BIG_FISH_LONG | GOLD_BIG_FISH_SHORT | GOLD_BIG_FISH_BOTH
+    active_gear_label_zh: str = "🐟 黃金震盪區間檔"
+    gear_reason_zh: str = ""
 
 
 def _fetch_yf_daily_cached(ticker: str, eff_ny_date: pd.Timestamp, max_cache_hours: float = 8.0) -> pd.Series:
@@ -5485,6 +5513,7 @@ def fetch_gold_macro_radar(
     macro_daily_df: pd.DataFrame,
     calendar_items: Optional[List[CalendarItem]] = None,
     spatiotemporal_daily_df: Optional[pd.DataFrame] = None,
+    override_raw: Optional[str] = None,
 ) -> GoldMacroRadarSnapshot:
     """
     Build Zero-Lookahead Gold Dual-Channel Macro & Expectation Engine (`M7_GOLD_DUAL_CH`):
@@ -5668,10 +5697,25 @@ def fetch_gold_macro_radar(
         g_infl_cool_l1 & g_real_tight_l1 & (gold_reg_lag1 == "GOLD_BEAR") & (gold_pos120_lag1 <= 0.25)
     ).astype(bool)
 
+    gold_override = normalize_gold_exit_gear_override(override_raw)
+    gold_pbot_lag1 = d["priced_bot"].shift(1).fillna(False).astype(bool)
+    gold_bf_long_lag1 = (
+        ((gold_score_lag1 > -2.0) | safe_haven_l1 | gold_chain_bot_long_lag1)
+        & (~gold_ptop_lag1)
+        & (~gold_floor_guard_lag1)
+    ).astype(bool)
+    gold_bf_short_lag1 = (
+        ((gold_score_lag1 <= -4.5) | gold_chain_top_short_lag1)
+        & (~gold_floor_guard_lag1)
+        & (~gold_pbot_lag1)
+    ).astype(bool)
+
     lag_df = pd.DataFrame({
         "gold_macro_score_lag1": gold_score_lag1,
         "gold_macro_regime_lag1": gold_reg_lag1,
-        "gold_short_harvest_lag1": (gold_score_lag1 > -4.5) | gold_floor_guard_lag1,
+        "gold_bf_long_lag1": gold_bf_long_lag1,
+        "gold_bf_short_lag1": gold_bf_short_lag1,
+        "gold_short_harvest_lag1": ~gold_bf_short_lag1,
         "gold_floor_guard_lag1": gold_floor_guard_lag1,
         "gold_chain_top_short_lag1": gold_chain_top_short_lag1,
         "gold_chain_bot_long_lag1": gold_chain_bot_long_lag1,
@@ -5719,6 +5763,60 @@ def fetch_gold_macro_radar(
     p_bot_b = bool(r["gold_priced_bot_lag1"])
     sh_harv_b = bool(r["gold_short_harvest_lag1"])
     fg_b = bool(r["gold_floor_guard_lag1"])
+    auto_l = bool(r["gold_bf_long_lag1"])
+    auto_s = bool(r["gold_bf_short_lag1"])
+
+    if gold_override == "CHOP_HARVEST":
+        live_l, live_s = False, False
+    elif gold_override == "BIG_FISH":
+        live_l, live_s = True, True
+    elif gold_override == "BIG_FISH_LONG":
+        live_l, live_s = True, False
+    elif gold_override == "BIG_FISH_SHORT":
+        live_l, live_s = False, True
+    else:
+        live_l, live_s = auto_l, auto_s
+
+    if live_l and live_s:
+        active_gear_code = "GOLD_BIG_FISH_BOTH"
+        active_gear_label_zh = "🐋 黃金雙向大魚檔（趨勢長抱）"
+    elif live_l and not live_s:
+        active_gear_code = "GOLD_BIG_FISH_LONG"
+        active_gear_label_zh = "⚖️ 黃金多頭大魚 ／ 空單震盪 0.48R"
+    elif live_s and not live_l:
+        active_gear_code = "GOLD_BIG_FISH_SHORT"
+        active_gear_label_zh = "⚖️ 黃金空頭大魚 ／ 多單震盪 0.48R"
+    else:
+        active_gear_code = "GOLD_CHOP_RANGE"
+        active_gear_label_zh = "🐟 黃金震盪區間檔（雙向 0.48R 收割）"
+
+    if gold_override != "AUTO":
+        gear_reason_zh = (
+            f"黃金獨立手動開關生效中（GOLD_EXIT_GEAR_OVERRIDE={gold_override}）｜"
+            f"自動雷達原判讀：多頭大魚={'亮燈' if auto_l else '熄燈'}、空頭大魚={'亮燈' if auto_s else '熄燈'}。"
+        )
+    elif fg_b:
+        gear_reason_zh = (
+            f"主跌末段地板護盾啟動（黃金位階 {float(r['gold_pos120_lag1'])*100:.0f}% ≤ 25% 且源頭已降溫），"
+            f"多空大魚開關雙熄燈 ➔ 切換為黃金震盪區間檔（底部超賣快多 ＋ 反彈 EMA50 高空，雙向 0.48R 戰術收割）。"
+        )
+    elif live_l and live_s:
+        gear_reason_zh = f"黃金多空結構開放（評分 {g_sc:+.1f}），雙向突破可走 2.5x ATR 大魚長抱。"
+    elif live_l and not live_s:
+        gear_reason_zh = (
+            f"黃金評分 {g_sc:+.1f}（{'避險買金/因果解鎖' if g_sc <= -2.0 else '未達深空門檻'}）："
+            f"多單享大魚長抱；空單屬戰術回檔，強制走 0.48R 收割防央行買盤 V 轉。"
+        )
+    elif live_s and not live_l:
+        gear_reason_zh = (
+            f"極端宏觀緊縮壓制黃金（評分 {g_sc:+.1f} ≤ -4.5 且非地板區）："
+            f"空頭大魚開關亮燈放寬長抱，多單維持震盪低接 0.48R 快收。"
+        )
+    else:
+        gear_reason_zh = (
+            f"黃金宏觀分歧／位階鈍化（評分 {g_sc:+.1f} · 位階 {float(r['gold_pos120_lag1'])*100:.0f}%），"
+            f"雙向皆以震盪區間檔（0.48R 減半鎖盈）操作。"
+        )
 
     decouple_note = ""
     if c_reg == "RISK_OFF" and g_reg != "GOLD_BEAR":
@@ -5748,12 +5846,13 @@ def fetch_gold_macro_radar(
     )
 
     logger.info(
-        "Gold Dual-Channel Macro Radar (%s): %s (score %+.2f vs Crypto %s) | DFII10=%.2f%%(%+.2f) DXY=%.2f(%+.2f) T5YIE=%.2f%%(%+.1f) Flow=%s(%+.1f) | ShortHarvest=%s | FloorGuard=%s",
+        "Gold Dual-Channel Macro Radar (%s): %s (score %+.2f vs Crypto %s) | DFII10=%.2f%%(%+.2f) DXY=%.2f(%+.2f) T5YIE=%.2f%%(%+.1f) Flow=%s(%+.1f) | ShortHarvest=%s | FloorGuard=%s | BF_L=%s BF_S=%s Override=%s",
         ref_dt.strftime("%Y-%m-%d"), g_reg, g_sc, c_reg,
         float(r["dfii10_lag1"]), float(r["real_pts_lag1"]),
         float(r["dxy_lag1"]), float(r["dxy_pts_lag1"]),
         float(r["t5yie_lag1"]), float(r["infl_pts_lag1"]),
         f_code, float(r["flow_pts_lag1"]), sh_harv_b, fg_b,
+        live_l, live_s, gold_override,
     )
 
     return GoldMacroRadarSnapshot(
@@ -5789,6 +5888,14 @@ def fetch_gold_macro_radar(
         expectation_summary_zh=exp_sum,
         calendar_gold_note_zh=cal_gold_zh,
         floor_guard_active=fg_b,
+        gold_bf_long_auto=auto_l,
+        gold_bf_short_auto=auto_s,
+        gold_bf_long_live=live_l,
+        gold_bf_short_live=live_s,
+        override_mode=gold_override,
+        active_gear_code=active_gear_code,
+        active_gear_label_zh=active_gear_label_zh,
+        gear_reason_zh=gear_reason_zh,
     )
 
 
@@ -5806,12 +5913,64 @@ def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot
     i_cls = "pos" if g_radar.infl_pts > 0 else ("neg" if g_radar.infl_pts < 0 else "neu")
     f_cls = "pos" if g_radar.flow_pts > 0 else ("neg" if g_radar.flow_pts < 0 else "neu")
 
-    if getattr(g_radar, "floor_guard_active", False):
+    if getattr(g_radar, "active_gear_code", "") == "GOLD_CHOP_RANGE":
+        gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🐟 黃金震盪區間檔：底部超賣快多(0.48R) ／ 反彈 EMA50 高空(0.48R)</span>'
+    elif getattr(g_radar, "floor_guard_active", False):
         gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🛡️ 主跌末段地板震盪：低位超賣快多(0.48R) ／ 反彈 EMA50 高空(0.48R)</span>'
+    elif getattr(g_radar, "active_gear_code", "") == "GOLD_BIG_FISH_BOTH":
+        gear_pill = '<span class="badge badge-amber" style="font-size:0.68rem;">🐋 黃金雙向大魚檔（趨勢長抱 1.4R / 3.2R）</span>'
+    elif getattr(g_radar, "active_gear_code", "") == "GOLD_BIG_FISH_LONG":
+        gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">⚖️ 多單🐋大魚長抱 ／ 空單🐟戰術 0.48R 收割</span>'
+    elif getattr(g_radar, "active_gear_code", "") == "GOLD_BIG_FISH_SHORT":
+        gear_pill = '<span class="badge badge-amber" style="font-size:0.68rem;">⚖️ 空單🐋破位大魚 ／ 多單🐟震盪 0.48R 收割</span>'
     elif g_radar.short_harvest_active:
         gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🐟 戰術空單 0.48R 鎖盈檔｜🐋 多單大魚長抱</span>'
     else:
         gear_pill = '<span class="badge badge-amber" style="font-size:0.68rem;">🐋 深空頭大魚獵殺檔（空單放寬 2.5x ATR 長抱）</span>'
+
+    g_bfl_live = bool(getattr(g_radar, "gold_bf_long_live", True))
+    g_bfs_live = bool(getattr(g_radar, "gold_bf_short_live", False))
+    g_ov_mode = str(getattr(g_radar, "override_mode", "AUTO"))
+    g_reason_zh = str(getattr(g_radar, "gear_reason_zh", ""))
+    chop_active = (not g_bfl_live) or (not g_bfs_live)
+    bf_active = g_bfl_live or g_bfs_live
+    chop_border = "1.5px solid rgba(56,189,248,0.62)" if (not g_bfl_live and not g_bfs_live) else ("1px solid rgba(56,189,248,0.35)" if chop_active else "1px solid var(--border)")
+    bf_border = "1.5px solid rgba(245,158,11,0.62)" if (g_bfl_live and g_bfs_live) else ("1px solid rgba(245,158,11,0.35)" if bf_active else "1px solid var(--border)")
+    chop_badge = '<span class="badge badge-cyan" style="font-size:0.63rem;padding:1px 6px;">✅ 目前生效</span>' if (not g_bfl_live and not g_bfs_live) else ('<span class="badge badge-cyan" style="font-size:0.63rem;padding:1px 6px;">部分生效</span>' if chop_active else '<span class="badge badge-slate" style="font-size:0.63rem;padding:1px 6px;">待命</span>')
+    bf_badge = '<span class="badge badge-amber" style="font-size:0.63rem;padding:1px 6px;">✅ 目前生效</span>' if (g_bfl_live and g_bfs_live) else ('<span class="badge badge-amber" style="font-size:0.63rem;padding:1px 6px;">部分生效</span>' if bf_active else '<span class="badge badge-slate" style="font-size:0.63rem;padding:1px 6px;">待命</span>')
+    bfl_pill = '<span class="badge badge-green" style="font-size:0.67rem;padding:2px 7px;">🟢 亮燈（突破長抱）</span>' if g_bfl_live else '<span class="badge badge-slate" style="font-size:0.67rem;padding:2px 7px;">⚪ 熄燈（震盪低接）</span>'
+    bfs_pill = '<span class="badge badge-red" style="font-size:0.67rem;padding:2px 7px;">🔴 亮燈（破位長抱）</span>' if g_bfs_live else '<span class="badge badge-slate" style="font-size:0.67rem;padding:2px 7px;">⚪ 熄燈（反彈高空）</span>'
+    gold_switch_panel_html = f"""
+      <div id="gold-dual-gear-switch-panel" style="background:rgba(15,23,42,0.72);border:1px solid rgba(234,179,8,0.28);border-radius:10px;padding:9px 11px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:0.78rem;">
+            <strong>🥇 黃金獨立大魚開關 × 震盪區間「開倉 / 止盈 / 止損」雙檔面板</strong>
+            <span>多頭大魚 {bfl_pill}</span>
+            <span>空頭大魚 {bfs_pill}</span>
+          </div>
+          <span class="badge badge-slate" style="font-size:0.65rem;padding:2px 7px;">GOLD_EXIT_GEAR_OVERRIDE={html.escape(g_ov_mode)}（獨立於幣圈）</span>
+        </div>
+        <div class="muted" style="font-size:0.74rem;line-height:1.45;margin-bottom:7px;">{html.escape(g_reason_zh)}</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;font-size:0.74rem;line-height:1.5;">
+          <div style="background:var(--panel-2);border:{chop_border};border-radius:8px;padding:8px 10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <strong class="cyan">🐟 黃金震盪區間檔</strong>{chop_badge}
+            </div>
+            <div><b>開倉：</b>底部超賣觸下軌收陽快多（<code>D_GoldFloorBounce</code>, RSI≤35）＋ 順勢反彈 EMA50 高空／回踩低接（<code>D_EMA50_DeepPB</code>），禁低位追破底空</div>
+            <div><b>止損：</b>初始 <b>2.5x ATR</b>｜減半後追蹤收緊 <b>1.75x ATR</b>，剩餘半倉保底 <b>-0.10R</b>（整筆嚴格淨賺）</div>
+            <div><b>止盈：</b>快收參考 <b>+0.35R</b>｜<b>TP1 減半 50% @ +0.48R</b>｜<b>TP2 全平 @ +1.45R</b>｜<b>4 根（16H）停滯自動收割</b></div>
+          </div>
+          <div style="background:var(--panel-2);border:{bf_border};border-radius:8px;padding:8px 10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <strong class="amber-txt">🐋 黃金大魚趨勢檔</strong>{bf_badge}
+            </div>
+            <div><b>開倉：</b><code>H_DC20_SQZ</code>（COMEX 有效盤 20 根突破 ＋ 低波布林蓄力防追高雙引擎）</div>
+            <div><b>止損：</b>初始 <b>2.5x ATR</b> 吊燈｜減倉後上移保本 <b>+0.15R</b>｜過熱反轉（≥2.0R 且偏離 ≥3.2ATR）收緊 <b>1.35x ATR</b></div>
+            <div><b>止盈：</b><b>TP1 減倉 35% @ max(1.4R, EMA21±3.0ATR)</b>｜<b>TP2 全平 @ max(3.2R, EMA21±5.2ATR)</b></div>
+          </div>
+        </div>
+      </div>
+    """
     decouple_pill = (
         f'<span class="badge badge-slate" style="font-size:0.68rem;">對照幣圈總經：{html.escape(c_zh)}</span>'
     )
@@ -5877,6 +6036,7 @@ def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot
       <div style="font-size:0.79rem;color:#e2e8f0;line-height:1.48;margin-bottom:6px;">
         {html.escape(g_radar.flow_channel_zh)} ｜ <span style="color:#fde68a;">{html.escape(g_radar.expectation_summary_zh)}</span>
       </div>
+      {gold_switch_panel_html}
       <details class="guide-drawer">
         <summary>📊 展開黃金四維原始數值明細與事件預期差</summary>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:7px;font-size:0.75rem;margin-top:7px;">

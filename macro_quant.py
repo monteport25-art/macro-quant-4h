@@ -1527,6 +1527,7 @@ class OKXClient:
 _RADAR_GEAR_DAILY: Optional[pd.DataFrame] = None
 _GOLD_RADAR_DAILY: Optional[pd.DataFrame] = None
 _RADAR_OVERRIDE: str = "AUTO"
+_GOLD_RADAR_OVERRIDE: str = "AUTO"
 
 
 def set_spatiotemporal_gear_map(radar: Optional["qx.SpatiotemporalRadarSnapshot"]) -> None:
@@ -1559,10 +1560,11 @@ def set_spatiotemporal_gear_map(radar: Optional["qx.SpatiotemporalRadarSnapshot"
 
 
 def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) -> None:
-    """Register decoupled Gold Dual-Channel Macro & Asymmetric Tactical Harvest daily map (strict shift(1))."""
-    global _GOLD_RADAR_DAILY
+    """Register decoupled Gold Dual-Channel Macro & independent Big-Fish Switch daily map (strict shift(1))."""
+    global _GOLD_RADAR_DAILY, _GOLD_RADAR_OVERRIDE
     if gold_radar is None:
         _GOLD_RADAR_DAILY = None
+        _GOLD_RADAR_OVERRIDE = "AUTO"
         return
     gdf = gold_radar.daily_df[[
         "gold_macro_score_lag1",
@@ -1570,8 +1572,16 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
         "gold_short_harvest_lag1",
         "gold_priced_top_lag1",
     ]].copy()
-    gdf["gold_bf_long"] = ~gdf["gold_priced_top_lag1"].astype(bool)
-    gdf["gold_bf_short"] = ~gdf["gold_short_harvest_lag1"].astype(bool)
+    gdf["gold_bf_long"] = (
+        gold_radar.daily_df["gold_bf_long_lag1"].fillna(True).astype(bool)
+        if "gold_bf_long_lag1" in gold_radar.daily_df.columns
+        else ~gdf["gold_priced_top_lag1"].astype(bool)
+    )
+    gdf["gold_bf_short"] = (
+        gold_radar.daily_df["gold_bf_short_lag1"].fillna(False).astype(bool)
+        if "gold_bf_short_lag1" in gold_radar.daily_df.columns
+        else ~gdf["gold_short_harvest_lag1"].astype(bool)
+    )
     gdf["gold_floor_guard_lag1"] = (
         gold_radar.daily_df["gold_floor_guard_lag1"].fillna(False).astype(bool)
         if "gold_floor_guard_lag1" in gold_radar.daily_df.columns
@@ -1605,6 +1615,7 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
     gdf.index = pd.to_datetime(gdf.index).astype("datetime64[ns]")
     gdf.index.name = "bar_ny_date"
     _GOLD_RADAR_DAILY = gdf.reset_index().sort_values("bar_ny_date")
+    _GOLD_RADAR_OVERRIDE = getattr(gold_radar, "override_mode", "AUTO")
 
 
 def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -1680,9 +1691,14 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def live_big_fish(direction: int, bf_long: bool, bf_short: bool) -> bool:
-    """Resolve gear for LIVE decisions (manual EXIT_GEAR_OVERRIDE wins over the auto radar)."""
-    ov = _RADAR_OVERRIDE
+def active_radar_override(is_gold: bool = False) -> str:
+    """Return active manual override (Gold uses GOLD_EXIT_GEAR_OVERRIDE; Crypto uses EXIT_GEAR_OVERRIDE)."""
+    return _GOLD_RADAR_OVERRIDE if is_gold else _RADAR_OVERRIDE
+
+
+def live_big_fish(direction: int, bf_long: bool, bf_short: bool, is_gold: bool = False) -> bool:
+    """Resolve gear for LIVE decisions (manual override wins over the asset's own auto radar)."""
+    ov = active_radar_override(is_gold)
     if ov == "CHOP_HARVEST":
         return False
     if ov == "BIG_FISH":
@@ -3648,7 +3664,7 @@ def reconcile_open_positions(
             eb_pos = df.index.get_loc(eb_sub.index[-1]) if not eb_sub.empty else 0
             if row.get("strategy") == "D_GoldFloorBounce" or (not eb_sub.empty and bool(gbfb_mask[eb_pos])):
                 eb_bfl = False
-        is_bf_pos = live_big_fish(direction, eb_bfl, eb_bfs) if use_chop else True
+        is_bf_pos = live_big_fish(direction, eb_bfl, eb_bfs, is_gold=is_gold) if use_chop else True
         _, tp1_cur, tp2_cur, tp1_frac, sl_stage = compute_dynamic_exit_targets(
             direction, entry_price, stop_dist, init_sl, entry_price,
             float(eb["open"]), float(eb["high"]), float(eb["low"]), float(eb["close"]),
@@ -3705,9 +3721,11 @@ def reconcile_open_positions(
             if use_chop:
                 b_bfl = bool(bar[bfl_col]) if bfl_col in bar else True
                 b_bfs = bool(bar[bfs_col]) if bfs_col in bar else (not is_gold)
-                if _RADAR_OVERRIDE != "AUTO":
-                    is_bf_pos = live_big_fish(direction, b_bfl, b_bfs)
-                elif (direction == 1 and b_bfl) or (direction == -1 and b_bfs):
+                if active_radar_override(is_gold) != "AUTO":
+                    is_bf_pos = live_big_fish(direction, b_bfl, b_bfs, is_gold=is_gold)
+                elif (not (is_gold and direction == 1 and row.get("strategy") == "D_GoldFloorBounce")) and (
+                    (direction == 1 and b_bfl) or (direction == -1 and b_bfs)
+                ):
                     is_bf_pos = True
             b_open_ts = int(bar["ts_ms"])
             b_close_ts = b_open_ts + 14_400_000
@@ -4170,11 +4188,18 @@ def build_live_signal(
     bfl_key_g = "gold_bf_long" if asset.is_gold else "big_fish_long"
     bfs_key_g = "gold_bf_short" if asset.is_gold else "big_fish_short"
     use_chop_g = chop_gear_applies(asset.is_gold, asset.venue)
-    eff_bf_l = live_big_fish(1, bool(latest.get(bfl_key_g, True)), bool(latest.get(bfs_key_g, not asset.is_gold))) if use_chop_g else True
-    eff_bf_s = live_big_fish(-1, bool(latest.get(bfl_key_g, True)), bool(latest.get(bfs_key_g, not asset.is_gold))) if use_chop_g else True
+    eff_bf_l = live_big_fish(1, bool(latest.get(bfl_key_g, True)), bool(latest.get(bfs_key_g, not asset.is_gold)), is_gold=asset.is_gold) if use_chop_g else True
+    eff_bf_s = live_big_fish(-1, bool(latest.get(bfl_key_g, True)), bool(latest.get(bfs_key_g, not asset.is_gold)), is_gold=asset.is_gold) if use_chop_g else True
     entry_gear_zh = _format_active_entry_gear_zh(asset, eff_bf_l, eff_bf_s)
-    if asset.is_gold and asset.use_macro_chain_unlock and bool(latest.get("gold_floor_guard_lag1", False)) and (not eff_bf_s):
-        entry_gear_zh = "🛡️ 震盪雙向開倉：底部超賣快多(0.48R) ／ 反彈 EMA50 高空(0.48R)"
+    if asset.is_gold:
+        if (not eff_bf_l) and (not eff_bf_s):
+            entry_gear_zh = "🐟 黃金震盪區間檔｜開倉：底部超賣快多／反彈EMA50高空｜止盈：0.48R減半·1.45R全平·4根停滯收割"
+        elif eff_bf_l and eff_bf_s:
+            entry_gear_zh = "🐋 黃金雙向大魚檔｜開倉：COMEX突破(20)+蓄力｜止盈：1.4R減35%·3.2R全平·2.5x ATR吊燈"
+        elif eff_bf_l and (not eff_bf_s):
+            entry_gear_zh = "⚖️ 黃金非對稱檔｜多單🐋突破大魚(1.4R/3.2R) ／ 空單🐟EMA50高空(0.48R收割)"
+        else:
+            entry_gear_zh = "⚖️ 黃金非對稱檔｜空單🐋破位大魚(1.4R/3.2R) ／ 多單🐟震盪低接(0.48R收割)"
 
     if asset.watch_only:
         trend_tag = "站上 EMA100 長期均線偏多" if close_p > ema100 else "跌破 EMA100 長期均線偏空"
@@ -4250,7 +4275,7 @@ def build_live_signal(
         lat_bfs = bool(latest.get(bfs_key, not asset.is_gold))
         is_chop_hold = use_chop_h and (
             sl_stg_s.startswith("🐟")
-            or (not live_big_fish(hold_dir, lat_bfl, lat_bfs))
+            or (not live_big_fish(hold_dir, lat_bfl, lat_bfs, is_gold=asset.is_gold))
         )
         hold_gear_mode = "CHOP_HARVEST" if is_chop_hold else "BIG_FISH"
         tp1_pct_i = (
@@ -4379,7 +4404,7 @@ def build_live_signal(
         else False
     )
     raw_dir = int(signals_arr[-1])
-    if asset.chop_strategy and _RADAR_OVERRIDE != "AUTO" and use_chop_g:
+    if asset.chop_strategy and active_radar_override(asset.is_gold) != "AUTO" and use_chop_g:
         bw_live = asset.is_gold or asset.venue == "BINANCE_SPOT"
         bf_last = int(compute_strategy_signals(df, asset.strategy, long_only=asset.long_only, block_weekend=bw_live)[-1])
         ch_last = int(compute_strategy_signals(df, asset.chop_strategy, long_only=asset.long_only, block_weekend=bw_live)[-1])
@@ -4506,6 +4531,7 @@ def build_live_signal(
                         sig_dir,
                         bool(latest.get(bfl_key_n, True)),
                         bool(latest.get(bfs_key_n, not asset.is_gold)),
+                        is_gold=asset.is_gold,
                     )
                     if use_chop_n
                     else True
@@ -7068,13 +7094,15 @@ def generate_html_report(
             d_p = a_cfg.price_decimals
             eff_reg = g_reg if a_cfg.is_gold else c_reg
 
-            # Effective strategy based on lagged Big-Fish gear
-            bf_l = bool(lat["gold_bf_long"]) if (a_cfg.is_gold and "gold_bf_long" in df_p.columns) else (
+            # Effective strategy based on lagged asset-native Big-Fish gear (+ independent manual override)
+            raw_bf_l = bool(lat["gold_bf_long"]) if (a_cfg.is_gold and "gold_bf_long" in df_p.columns) else (
                 bool(lat["big_fish_long"]) if "big_fish_long" in df_p.columns else True
             )
-            bf_s = bool(lat["gold_bf_short"]) if (a_cfg.is_gold and "gold_bf_short" in df_p.columns) else (
+            raw_bf_s = bool(lat["gold_bf_short"]) if (a_cfg.is_gold and "gold_bf_short" in df_p.columns) else (
                 bool(lat["big_fish_short"]) if "big_fish_short" in df_p.columns else (not a_cfg.is_gold)
             )
+            bf_l = live_big_fish(1, raw_bf_l, raw_bf_s, is_gold=a_cfg.is_gold)
+            bf_s = live_big_fish(-1, raw_bf_l, raw_bf_s, is_gold=a_cfg.is_gold)
             if a_cfg.use_macro_chain_unlock and (not a_cfg.is_gold) and bool(lat.get("chain_late_bear", False)):
                 bf_s = False
             st_long = a_cfg.strategy if (bf_l or not a_cfg.chop_strategy) else a_cfg.chop_strategy
