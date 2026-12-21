@@ -340,6 +340,22 @@ def apply_gold_comex_normalization(df: pd.DataFrame) -> pd.DataFrame:
 
         act_vma = act["volume"].rolling(20, min_periods=5).mean().reindex(out.index).ffill()
         out["vol_ratio"] = out["volume"] / act_vma.replace(0.0, np.nan)
+
+    # Gold EMA100 Bull Reclaim Release (zero look-ahead on confirmed 4H bar):
+    # Keeps GOLD_CHOP_RANGE active below EMA100, while releasing Big-Fish trend long
+    # once price reclaims EMA100 with EMA21 > EMA50 and not in priced-in top.
+    if {"gold_bf_long", "close", "ema21", "ema50", "ema100"}.issubset(out.columns):
+        ptop = (
+            out["gold_priced_top_lag1"].fillna(False).to_numpy(dtype=bool)
+            if "gold_priced_top_lag1" in out.columns
+            else np.zeros(len(out), dtype=bool)
+        )
+        reclaim_bull = (
+            (out["close"].to_numpy(dtype=float) > out["ema100"].to_numpy(dtype=float))
+            & (out["ema21"].to_numpy(dtype=float) > out["ema50"].to_numpy(dtype=float))
+            & (~ptop)
+        )
+        out["gold_bf_long"] = out["gold_bf_long"].fillna(True).to_numpy(dtype=bool) | reclaim_bull
     return out
 
 
@@ -5964,7 +5980,7 @@ def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
               <strong class="amber-txt">🐋 黃金大魚趨勢檔</strong>{bf_badge}
             </div>
-            <div><b>開倉：</b><code>H_DC20_SQZ</code>（COMEX 有效盤 20 根突破 ＋ 低波布林蓄力防追高雙引擎）</div>
+            <div><b>開倉：</b><code>H_DC20_SQZ</code>（COMEX 有效盤 20 根突破 ＋ 低波布林蓄力防追高雙引擎；站回 EMA100 且 EMA21&gt;EMA50 自動釋放多頭大魚）</div>
             <div><b>止損：</b>初始 <b>2.5x ATR</b> 吊燈｜減倉後上移保本 <b>+0.15R</b>｜過熱反轉（≥2.0R 且偏離 ≥3.2ATR）收緊 <b>1.35x ATR</b></div>
             <div><b>止盈：</b><b>TP1 減倉 35% @ max(1.4R, EMA21±3.0ATR)</b>｜<b>TP2 全平 @ max(3.2R, EMA21±5.2ATR)</b></div>
           </div>

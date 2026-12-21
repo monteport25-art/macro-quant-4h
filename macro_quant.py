@@ -100,6 +100,11 @@ GOLD_TACTICAL_STALL_MAX_R = 1.45                  # ... and < +1.45R
 GOLD_TACTICAL_STALL_BARS = 4                      # ... with no new extreme for 4 confirmed 4H bars (16h)
 GOLD_TACTICAL_STALL_MIN_CLOSE_R = 0.08            # ... while bar close still >= +0.08R in profit
 
+# Pre-High-Impact-Event Breakeven Shield (live/reconcile only; protects open winners >= +0.35R during blackout)
+PRE_EVENT_SHIELD_MIN_R = 0.35                     # Arm shield when open unrealized profit >= +0.35R
+PRE_EVENT_SHIELD_LOCK_R = 0.05                    # Lock at least +0.05R (or round-trip fees + slippage) above entry
+PRE_EVENT_SHIELD_STAGE = "🛡️數據前保本護盾"
+
 # Gold Position-Quality & Anti-Climax Entry Guards (IS-selected, OOS & 2Y-PAXG verified)
 GOLD_ENTRY_MAX_EXT_ATR = 2.85                     # Block chasing inside Gold's >=3.0x ATR TP1 climax overheat zone
 GOLD_ENTRY_MAX_RSI_LONG = 74.0                    # Block buying blow-off overbought tops / post-TP2 re-entry
@@ -966,6 +971,7 @@ class LiveSignal:
     chop_bal_tp_price: Optional[float] = None
     tactical_hint_zh: str = ""
     active_entry_gear_zh: str = ""
+    range_hint_zh: str = ""
 
 
 # ==============================================================================
@@ -1602,6 +1608,11 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
         if "gold_chain_bot_long_lag1" in gold_radar.daily_df.columns
         else False
     )
+    gdf["gold_priced_top_lag1"] = (
+        gold_radar.daily_df["gold_priced_top_lag1"].fillna(False).astype(bool)
+        if "gold_priced_top_lag1" in gold_radar.daily_df.columns
+        else False
+    )
     gdf = gdf[[
         "gold_macro_score_lag1",
         "gold_macro_regime_lag1",
@@ -1611,6 +1622,7 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
         "gold_pos120_lag1",
         "gold_chain_top_short_lag1",
         "gold_chain_bot_long_lag1",
+        "gold_priced_top_lag1",
     ]]
     gdf.index = pd.to_datetime(gdf.index).astype("datetime64[ns]")
     gdf.index.name = "bar_ny_date"
@@ -1665,6 +1677,7 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
         out["gold_pos120_lag1"] = 0.5
         out["gold_chain_top_short_lag1"] = False
         out["gold_chain_bot_long_lag1"] = False
+        out["gold_priced_top_lag1"] = False
     else:
         g_cols = (
             "gold_macro_score_lag1",
@@ -1675,6 +1688,7 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
             "gold_pos120_lag1",
             "gold_chain_top_short_lag1",
             "gold_chain_bot_long_lag1",
+            "gold_priced_top_lag1",
         )
         base_g = out.drop(columns=[c for c in g_cols if c in out.columns])
         out = pd.merge_asof(
@@ -1688,6 +1702,7 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
         out["gold_pos120_lag1"] = pd.to_numeric(out["gold_pos120_lag1"], errors="coerce").fillna(0.5)
         out["gold_chain_top_short_lag1"] = out["gold_chain_top_short_lag1"].fillna(False).astype(bool)
         out["gold_chain_bot_long_lag1"] = out["gold_chain_bot_long_lag1"].fillna(False).astype(bool)
+        out["gold_priced_top_lag1"] = out["gold_priced_top_lag1"].fillna(False).astype(bool)
     return out
 
 
@@ -3609,6 +3624,7 @@ def reconcile_open_positions(
     active_bars: Optional[Dict[str, Optional[Dict[str, Any]]]] = None,
     funding_histories: Optional[Dict[str, List[Tuple[int, float]]]] = None,
     asset_fees: Optional[Dict[str, float]] = None,
+    blackout: Optional[BlackoutStatus] = None,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     """
     Reconcile all OPEN rows against confirmed 4H bars strictly AFTER entry_ts_ms,
@@ -3815,8 +3831,15 @@ def reconcile_open_positions(
 
         if not closed_hit:
             # Preserve monotonic ratchet even if historical bar window shifted
+            prev_sl_stage = str(row.get("sl_stage") or "")
+            computed_trail = trail_sl
             prev_trail = float(row["trailing_sl"]) if row.get("trailing_sl") else trail_sl
             trail_sl = max(trail_sl, prev_trail) if direction == 1 else min(trail_sl, prev_trail)
+            if prev_sl_stage == PRE_EVENT_SHIELD_STAGE and (
+                (direction == 1 and prev_trail > computed_trail)
+                or (direction == -1 and prev_trail < computed_trail)
+            ):
+                sl_stage = PRE_EVENT_SHIELD_STAGE
 
             # Intraday patrol on active unconfirmed 4H candle (SL-first -> pre-placed Limit TP2 -> pre-placed Limit TP1)
             ab = (active_bars or {}).get(sym)
@@ -3874,6 +3897,32 @@ def reconcile_open_positions(
                         sl_stage = f"已減倉{int(round(tp1_frac * 100))}%續抱"
 
         if not closed_hit:
+            if blackout is not None and blackout.is_blackout and stop_dist > 0:
+                ab_cur = (active_bars or {}).get(sym)
+                if ab_cur is not None and int(ab_cur.get("ts_ms", 0)) > entry_ts_ms and float(ab_cur.get("close", 0.0)) > 0:
+                    ref_px = float(ab_cur["close"])
+                else:
+                    ref_px = float(df.iloc[-1]["close"])
+                cur_r = ((ref_px - entry_price) if direction == 1 else (entry_price - ref_px)) / stop_dist
+                if cur_r >= PRE_EVENT_SHIELD_MIN_R:
+                    be_buf = max(entry_price * (2.0 * fee_rate + SLIPPAGE_PCT), PRE_EVENT_SHIELD_LOCK_R * stop_dist)
+                    shield_sl = (entry_price + be_buf) if direction == 1 else (entry_price - be_buf)
+                    tightened = (
+                        (shield_sl < ref_px and shield_sl > trail_sl)
+                        if direction == 1
+                        else (shield_sl > ref_px and shield_sl < trail_sl)
+                    )
+                    if tightened:
+                        trail_sl = shield_sl
+                        sl_stage = PRE_EVENT_SHIELD_STAGE
+                        cur_notes = str(row.get("notes") or "")
+                        if "PRE_EVENT_BE_SHIELD" not in cur_notes:
+                            ev_lbl = blackout.active_event.display_title if blackout.active_event else "USD_EVENT"
+                            row["notes"] = (f"{cur_notes} | PRE_EVENT_BE_SHIELD({ev_lbl})" if cur_notes else f"PRE_EVENT_BE_SHIELD({ev_lbl})")
+                        logger.info(
+                            "  🛡️ Pre-Event Breakeven Shield armed for %s %s (%s): cur_r=%+.2fR -> SL tightened to %.*f",
+                            sym, row["direction"], row["signal_id"], cur_r, d, trail_sl,
+                        )
             closed_frac = (init_qty - qty_rem) / init_qty if init_qty > 0 else 0.0
             partial_net = (partial_gross - entry_fee_total * closed_frac - partial_exit_fee) if tp1_done else 0.0
             row["qty"] = f"{qty_rem:.6f}"
@@ -4201,6 +4250,24 @@ def build_live_signal(
         else:
             entry_gear_zh = "⚖️ 黃金非對稱檔｜空單🐋破位大魚(1.4R/3.2R) ／ 多單🐟震盪低接(0.48R收割)"
 
+    gold_range_hint = ""
+    if (
+        asset.is_gold
+        and (not asset.watch_only)
+        and (not eff_bf_l)
+        and (not eff_bf_s)
+        and bool(latest.get("gold_floor_guard_lag1", False))
+        and (ema50 < ema100)
+        and pd.notna(latest.get("bb_l20"))
+    ):
+        bb_l_v = float(latest["bb_l20"])
+        d_g = asset.price_decimals
+        gold_range_hint = (
+            f"🎯 黃金雙向震盪區間：🟢 下軌超賣快多 ${fmt_price(bb_l_v, d_g)} 收陽(RSI≤35·0.48R) ｜ "
+            f"🔴 反彈 EMA50 高空 ${fmt_price(ema50, d_g)} 收陰(0.48R) ｜ "
+            f"🐋 站上 EMA100 ${fmt_price(ema100, d_g)} 且 EMA21>EMA50 釋放多頭大魚"
+        )
+
     if asset.watch_only:
         trend_tag = "站上 EMA100 長期均線偏多" if close_p > ema100 else "跌破 EMA100 長期均線偏空"
         return LiveSignal(
@@ -4386,6 +4453,7 @@ def build_live_signal(
             next_earnings_str=next_earnings_str,
             tactical_hint_zh=gold_tactical_hint,
             active_entry_gear_zh=entry_gear_zh,
+            range_hint_zh=gold_range_hint,
         )
 
     lat_lb = bool(latest.get("chain_late_bear", False)) if (asset.use_macro_chain_unlock and not asset.is_gold) else False
@@ -4606,6 +4674,7 @@ def build_live_signal(
         chop_bal_tp_price=new_chop_bal_tp,
         tactical_hint_zh="" if action in ("LONG", "SHORT") else gold_tactical_hint,
         active_entry_gear_zh=entry_gear_zh,
+        range_hint_zh="" if action in ("LONG", "SHORT") else gold_range_hint,
     )
 
 
@@ -4751,15 +4820,32 @@ def build_discord_embed_payload(
         )
     if gold_radar_snap is not None:
         g_reg_zh = qx.regime_zh_short(gold_radar_snap.gold_regime_lag1)
+        g_cycle = qx.compute_gold_macro_causal_cycle_forecast(radar_snap, gold_radar_snap, macro_snap, vix_snap)
+        g_ov_txt = f"（手動 `{gold_radar_snap.override_mode}`）" if getattr(gold_radar_snap, "override_mode", "AUTO") != "AUTO" else ""
         macro_val += (
             f"\n🥇 **黃金專屬雷達：{g_reg_zh} (`{gold_radar_snap.gold_score_lag1:+.2f}`分)**"
             f"（實質利率 `{gold_radar_snap.real_yield_10y:.2f}%`[{gold_radar_snap.real_pts:+.2f}] · DXY `{gold_radar_snap.dxy_close:.1f}`[{gold_radar_snap.dxy_pts:+.2f}] · 5Y通膨 `{gold_radar_snap.t5yie_pct:.2f}%` · 黃金位階 `{gold_radar_snap.gold_pos120*100:.0f}%`）"
+            f"\n🥇 **黃金時空檔位：{gold_radar_snap.active_gear_label_zh}**{g_ov_txt}"
+            f"\n🧭 **黃金大局劇本：{g_cycle['stage_label_zh']}**"
         )
 
     if blackout.is_blackout and blackout.active_event:
         ev_lines = [
             f"🚨 **數據鎖倉生效中**：{blackout.active_event.display_title}（{blackout.active_event.event_tw_str}，約 {blackout.minutes_to_unlock} 分鐘後解鎖）"
         ]
+        all_sig_groups = list(signals) + list(squeeze_signals or []) + list(expansion_signals or []) + list(bstocks_signals or [])
+        shielded_syms = sorted({
+            s_sh.symbol for s_sh in all_sig_groups
+            if s_sh.action == "HOLDING" and s_sh.sl_stage == PRE_EVENT_SHIELD_STAGE
+        })
+        if shielded_syms:
+            ev_lines.append(
+                f"🛡️ **數據前保本護盾已啟動**：`{'、'.join(shielded_syms)}`（浮盈 ≥ +0.35R 止損已自動上移至保本淨賺位，虧損單不亂砍）"
+            )
+        else:
+            ev_lines.append(
+                "🛡️ **數據前保本護盾待命中**：凡已持倉且浮盈 ≥ +0.35R 之部位將自動上移止損至保本位（虧損單不亂砍）"
+            )
     else:
         ev_lines = []
     for ev in blackout.upcoming_72h_events[:4]:
@@ -4806,11 +4892,13 @@ def build_discord_embed_payload(
                 f"  • 建議倉位：`{s.position_qty:.4f} {s.symbol}`（名義 `${s.notional_usd:,.1f}`｜`{s.leverage:.2f}倍`｜最大風險 `${s.risk_usd:.2f}`）"
             )
         elif s.action == "HOLDING":
+            q_r_h = GOLD_TACTICAL_QUICK_R if s.symbol == "GOLD" else CHOP_QUICK_TP_R
+            b_r_h = GOLD_TACTICAL_TP1_R if s.symbol == "GOLD" else CHOP_TP1_R
             tp_hold_txt = (
                 f"｜已減倉鎖利 `${s.partial_pnl_usd:+.2f}` · 尾倉全平 `${fmt_price(s.tp2_price, d)}`"
                 if s.tp1_hit
                 else (
-                    f"｜🐟0.65R快收 `${fmt_price(s.chop_fast_tp_price, d)}` / 0.80R減{s.tp1_pct}% `${fmt_price(s.tp1_price, d)}`"
+                    f"｜🐟{q_r_h:.2f}R快收 `${fmt_price(s.chop_fast_tp_price, d)}` / {b_r_h:.2f}R減{s.tp1_pct}% `${fmt_price(s.tp1_price, d)}`"
                     if (s.exit_gear_mode == "CHOP_HARVEST" and s.chop_fast_tp_price is not None and s.tp1_price is not None)
                     else (
                         f"｜動態止盈 TP1(-{s.tp1_pct}%) `${fmt_price(s.tp1_price, d)}` / 全平 `${fmt_price(s.tp2_price, d)}`"
@@ -4822,6 +4910,7 @@ def build_discord_embed_payload(
                 f"🔵 **{s.symbol} → 持倉續抱 ({dir_zh})**｜現價 `${fmt_price(s.close_price, d)}`｜進場 `${fmt_price(s.entry_price, d)}`｜動態止損 `${fmt_price(s.trailing_sl, d)}` ({s.sl_stage}){tp_hold_txt}"
             )
         else:
+            rng_suf = f"\n  ↳ {s.range_hint_zh}" if s.range_hint_zh else ""
             tac_suf = f"\n  ↳ {s.tactical_hint_zh}" if s.tactical_hint_zh else ""
             g_tag = (
                 "｜🐟震盪高空低接"
@@ -4829,7 +4918,7 @@ def build_discord_embed_payload(
                 else ("｜🐋大魚開倉" if (s.active_entry_gear_zh.startswith("🐋")) else ("｜⚖️非對稱雙檔" if s.active_entry_gear_zh else ""))
             )
             sig_lines.append(
-                f"⚪ **{s.symbol} → 觀望等待**｜收盤 `${fmt_price(s.close_price, d)}`{g_tag}｜{qx.translate_reason_zh(s.reason)}{tac_suf}"
+                f"⚪ **{s.symbol} → 觀望等待**｜收盤 `${fmt_price(s.close_price, d)}`{g_tag}｜{qx.translate_reason_zh(s.reason)}{rng_suf}{tac_suf}"
             )
 
     fields = [
@@ -5600,6 +5689,12 @@ def generate_html_report(
                     f'🥇 黃金專屬風向：<span class="badge {g_b_cls}" style="font-size:0.68rem;padding:1px 6px;">'
                     f'{html.escape(qx.regime_zh_short(s.macro_regime))} ({s.macro_score:+.2f}分)</span></div>'
                 )
+            range_box_html = (
+                f'<div id="gold-chop-range-box" style="margin-top:6px;padding:6px 9px;border-radius:8px;'
+                f'background:rgba(56,189,248,0.09);border:1px solid rgba(56,189,248,0.35);'
+                f'font-size:0.73rem;color:#bae6fd;line-height:1.48;">{html.escape(s.range_hint_zh)}</div>'
+                if s.range_hint_zh else ""
+            )
             tac_box_html = (
                 f'<div style="margin-top:7px;padding:7px 9px;border-radius:8px;background:rgba(245,158,11,0.10);'
                 f'border:1px dashed rgba(245,158,11,0.45);font-size:0.75rem;color:#fde68a;line-height:1.45;">'
@@ -5617,6 +5712,7 @@ def generate_html_report(
               <div class="wait-sub">策略：{html.escape(s.strategy_label)}</div>
               {main_gear_wait_html}
               {gold_reg_line}
+              {range_box_html}
               {tac_box_html}
               {_render_confidence_bar(s)}
             </div>
@@ -7139,9 +7235,8 @@ def generate_html_report(
                 and bool(lat.get("gold_floor_guard_lag1", False))
                 and (float(lat.get("gold_macro_score_lag1", 0.0)) > -6.5)
                 and (e50 < e100)
-                and (min(cur_rsi_p, prev_rsi_p) <= 38.0)
             )
-            best_dir_cand: Optional[Dict[str, Any]] = None
+            dir_cands: List[Dict[str, Any]] = []
             for dir_i, st_name in ((1, st_long), (-1, st_short)):
                 ok_gate, _ = check_macro_and_funding_gate(
                     dir_i, a_cfg, eff_reg, None,
@@ -7154,7 +7249,7 @@ def generate_html_report(
                 trig_p: Optional[float] = None
                 hint_zh = ""
                 if dir_i == 1 and can_gold_bfb and not math.isnan(bb_l):
-                    trig_p, hint_zh = bb_l, "地板超賣觸下軌收陽快多(0.48R)"
+                    trig_p, hint_zh = bb_l, "地板超賣觸下軌收陽快多(RSI≤35·0.48R)"
                 elif st_name in ("A_Donchian", "H_DC20_SQZ"):
                     if dir_i == 1 and not math.isnan(dc_h):
                         lvl = max(dc_h, e100)
@@ -7191,25 +7286,27 @@ def generate_html_report(
                 if trig_p is None or trig_p <= 0:
                     continue
                 dist_pct = abs(trig_p - c_p) / c_p * 100.0
-                if best_dir_cand is None or dist_pct < best_dir_cand["dist_pct"]:
-                    best_dir_cand = {
-                        "sym": a_cfg.symbol,
-                        "grp": grp_lbl,
-                        "dir": dir_i,
-                        "close": c_p,
-                        "trig": trig_p,
-                        "dist_pct": dist_pct,
-                        "dec": d_p,
-                        "hint": hint_zh,
-                    }
-            if best_dir_cand is not None:
-                cands.append(best_dir_cand)
+                dir_cands.append({
+                    "sym": a_cfg.symbol,
+                    "grp": grp_lbl,
+                    "dir": dir_i,
+                    "close": c_p,
+                    "trig": trig_p,
+                    "dist_pct": dist_pct,
+                    "dec": d_p,
+                    "hint": hint_zh,
+                })
+            if a_cfg.is_gold and (not bf_l) and (not bf_s) and len(dir_cands) >= 2:
+                cands.extend(dir_cands)
+            elif dir_cands:
+                cands.append(min(dir_cands, key=lambda x: x["dist_pct"]))
 
         if not cands:
             return ""
         cands.sort(key=lambda x: x["dist_pct"])
+        max_chips = 6 if sum(1 for c in cands if c["sym"] == "GOLD") >= 2 else 5
         chips = []
-        for it in cands[:5]:
+        for it in cands[:max_chips]:
             is_hot = it["dist_pct"] <= 2.5
             d_cls = "pos" if it["dir"] == 1 else "neg"
             d_lbl = "多" if it["dir"] == 1 else "空"
@@ -7223,8 +7320,8 @@ def generate_html_report(
                 f'<span class="muted" style="font-size:0.69rem;">{html.escape(it["hint"])}</span>'
                 f'</span>'
             )
-        hot_cnt = sum(1 for x in cands[:5] if x["dist_pct"] <= 2.5)
-        badge_txt = f"🔥 {hot_cnt} 檔距觸發 ≤2.5%" if hot_cnt > 0 else "監視 Top 5"
+        hot_cnt = sum(1 for x in cands[:max_chips] if x["dist_pct"] <= 2.5)
+        badge_txt = f"🔥 {hot_cnt} 檔距觸發 ≤2.5%" if hot_cnt > 0 else f"監視 Top {max_chips}"
         badge_c = "badge-amber" if hot_cnt > 0 else "badge-slate"
         return f"""
         <div class="presignal-strip" id="presignal-radar-strip">
@@ -8868,6 +8965,7 @@ def main() -> int:
     ledger_rows, newly_closed = reconcile_open_positions(
         ledger_rows, asset_frames, asset_decimals, now_utc,
         active_bars=active_bars, funding_histories=main_funding_hist, asset_fees=main_fees,
+        blackout=blackout,
     )
 
     current_live_equity = _conservative_sizing_equity(ledger_rows, asset_frames)
@@ -8946,6 +9044,7 @@ def main() -> int:
     sq_ledger_rows, sq_newly_closed = reconcile_open_positions(
         sq_ledger_rows, asset_frames, asset_decimals, now_utc,
         active_bars=active_bars, funding_histories=main_funding_hist, asset_fees=main_fees,
+        blackout=blackout,
     )
     sq_live_equity = _conservative_sizing_equity(sq_ledger_rows, asset_frames)
     sq_open_by_sym = {r["symbol"]: r for r in sq_ledger_rows if r.get("status") == "OPEN"}
@@ -9014,6 +9113,7 @@ def main() -> int:
     dp_ledger_rows, _ = reconcile_open_positions(
         dp_ledger_rows, asset_frames, asset_decimals, now_utc,
         active_bars=active_bars, funding_histories=main_funding_hist, asset_fees=main_fees,
+        blackout=blackout,
     )
     dp_live_equity = _conservative_sizing_equity(dp_ledger_rows, asset_frames)
     dp_open_by_sym = {r["symbol"]: r for r in dp_ledger_rows if r.get("status") == "OPEN"}
@@ -9081,6 +9181,7 @@ def main() -> int:
     li_ledger_rows, _ = reconcile_open_positions(
         li_ledger_rows, asset_frames, asset_decimals, now_utc,
         active_bars=active_bars, funding_histories=main_funding_hist, asset_fees=main_fees,
+        blackout=blackout,
     )
     li_live_equity = _conservative_sizing_equity(li_ledger_rows, asset_frames)
     li_open_by_sym = {r["symbol"]: r for r in li_ledger_rows if r.get("status") == "OPEN"}
@@ -9201,6 +9302,7 @@ def main() -> int:
     exp_ledger_rows, exp_newly_closed = reconcile_open_positions(
         exp_ledger_rows, exp_frames, exp_decimals, now_utc,
         active_bars=exp_active_bars, funding_histories=exp_funding_hist, asset_fees=exp_fees,
+        blackout=blackout,
     )
     exp_live_equity = _conservative_sizing_equity(exp_ledger_rows, exp_frames)
     exp_open_by_sym = {r["symbol"]: r for r in exp_ledger_rows if r.get("status") == "OPEN"}
@@ -9333,6 +9435,7 @@ def main() -> int:
     bs_ledger_rows, bs_newly_closed = reconcile_open_positions(
         bs_ledger_rows, bs_frames, bs_decimals, now_utc,
         active_bars=bs_active_bars, funding_histories=None, asset_fees=bs_fees,
+        blackout=blackout,
     )
     bs_live_equity = _conservative_sizing_equity(bs_ledger_rows, bs_frames)
     bs_open_by_sym = {r["symbol"]: r for r in bs_ledger_rows if r.get("status") == "OPEN"}
