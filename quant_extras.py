@@ -3724,7 +3724,12 @@ def render_top_macro_diff_card_html(
             g_delta_html = f' <span class="{dg_cls}" style="font-size:0.75rem;font-weight:700;">({float(prev_g_opt):+.1f} → {gold_radar.gold_score_lag1:+.1f})</span>'
         else:
             g_delta_html = ""
-        g_gear_zh = "🐟 戰術空 0.48R" if gold_radar.short_harvest_active else "🐋 深空頭大魚檔"
+        if getattr(gold_radar, "floor_guard_active", False):
+            g_gear_zh = "🛡️ 低位反彈高空＋0.48R"
+        elif gold_radar.short_harvest_active:
+            g_gear_zh = "🐟 戰術空 0.48R"
+        else:
+            g_gear_zh = "🐋 深空頭大魚檔"
         g_gear_cls = "badge-cyan" if gold_radar.short_harvest_active else "badge-amber"
         gold_tile_html = f"""
         <div class="macro-mini-tile" style="border-top-color:#eab308;">
@@ -5002,9 +5007,10 @@ class GoldMacroRadarSnapshot:
     gold_ret20_pct: float
     priced_in_top: bool
     priced_in_bottom: bool
-    short_harvest_active: bool        # True when gold_score_lag1 > -4.5 (tactical 0.48R short harvest)
+    short_harvest_active: bool        # True when gold_score_lag1 > -4.5 or late-bear floor guard forces rebound-high short + 0.48R harvest
     expectation_summary_zh: str
     calendar_gold_note_zh: str
+    floor_guard_active: bool = False  # True when late-bear cooling + gold_pos120 <= 25% forces rebound-high short + 0.48R harvest
 
 
 def _fetch_yf_daily_cached(ticker: str, eff_ny_date: pd.Timestamp, max_cache_hours: float = 8.0) -> pd.Series:
@@ -5133,6 +5139,7 @@ def fetch_gold_macro_radar(
     now_utc: datetime,
     macro_daily_df: pd.DataFrame,
     calendar_items: Optional[List[CalendarItem]] = None,
+    spatiotemporal_daily_df: Optional[pd.DataFrame] = None,
 ) -> GoldMacroRadarSnapshot:
     """
     Build Zero-Lookahead Gold Dual-Channel Macro & Expectation Engine (`M7_GOLD_DUAL_CH`):
@@ -5259,10 +5266,24 @@ def fetch_gold_macro_radar(
     d["priced_bot"] = priced_bot
 
     # STRICT ANTI-LOOKAHEAD: shift(1) every daily column!
+    if spatiotemporal_daily_df is not None and "chain_late_bear_lag1" in spatiotemporal_daily_df.columns:
+        lb_lag1 = (
+            spatiotemporal_daily_df["chain_late_bear_lag1"]
+            .reindex(cal)
+            .ffill()
+            .fillna(False)
+            .astype(bool)
+        )
+    else:
+        lb_lag1 = pd.Series(False, index=cal, dtype=bool)
+    gold_pos120_lag1 = d["gold_pos120"].shift(1).fillna(0.5)
+    gold_floor_guard_lag1 = lb_lag1 & (gold_pos120_lag1 <= 0.25)
+
     lag_df = pd.DataFrame({
         "gold_macro_score_lag1": d["gold_score"].shift(1).fillna(0.0),
         "gold_macro_regime_lag1": d["gold_regime"].shift(1).fillna("GOLD_NEUTRAL"),
-        "gold_short_harvest_lag1": (d["gold_score"].shift(1).fillna(0.0) > -4.5),
+        "gold_short_harvest_lag1": (d["gold_score"].shift(1).fillna(0.0) > -4.5) | gold_floor_guard_lag1,
+        "gold_floor_guard_lag1": gold_floor_guard_lag1,
         "gold_priced_top_lag1": d["priced_top"].shift(1).fillna(False).astype(bool),
         "gold_priced_bot_lag1": d["priced_bot"].shift(1).fillna(False).astype(bool),
         "real_pts_lag1": d["real_pts"].shift(1).fillna(0.0),
@@ -5283,7 +5304,7 @@ def fetch_gold_macro_radar(
         "vix_lag1": d["vix"].shift(1).ffill().bfill(),
         "hy_lag1": d["BAMLH0A0HYM2"].shift(1).ffill().bfill(),
         "gc_lag1": d["gc"].shift(1).ffill().bfill(),
-        "gold_pos120_lag1": d["gold_pos120"].shift(1).fillna(0.5),
+        "gold_pos120_lag1": gold_pos120_lag1,
         "gold_ret20_lag1": d["gold_ret20"].shift(1).fillna(0.0),
         "crypto_regime_lag1": d["macro_regime"].shift(1).fillna("NEUTRAL"),
     }, index=cal)
@@ -5306,6 +5327,7 @@ def fetch_gold_macro_radar(
     p_top_b = bool(r["gold_priced_top_lag1"])
     p_bot_b = bool(r["gold_priced_bot_lag1"])
     sh_harv_b = bool(r["gold_short_harvest_lag1"])
+    fg_b = bool(r["gold_floor_guard_lag1"])
 
     decouple_note = ""
     if c_reg == "RISK_OFF" and g_reg != "GOLD_BEAR":
@@ -5317,6 +5339,11 @@ def fetch_gold_macro_radar(
         exp_sum = f"⚠️ 高檔買預期賣事實警戒（黃金120日位階 {float(r['gold_pos120_lag1'])*100:.0f}% 且實質利率/美元5日拐頭向上 ➔ 自動解鎖空單並防追高）"
     elif p_bot_b:
         exp_sum = f"🕊️ 低檔利空出盡鈍化（黃金120日位階 {float(r['gold_pos120_lag1'])*100:.0f}% 且實質利率/美元5日回落 ➔ 自動解鎖多單）"
+    elif fg_b:
+        exp_sum = (
+            f"🛡️ 主跌末段地板護盾啟動（黃金120日位階 {float(r['gold_pos120_lag1'])*100:.0f}% ≤ 25% 且源頭通膨已降溫）"
+            f"➔ 空單自動降檔：停用破底追空，改等反彈 EMA50 高空＋0.48R 戰術收割！"
+        )
     elif sh_harv_b:
         exp_sum = "🎯 多空非對稱檔位：多單享 2.5x ATR 大魚長抱；空單屬戰術回檔，啟用「0.48R 減半鎖盈＋4根停滯收割」防央行買盤 V 轉！"
     else:
@@ -5330,12 +5357,12 @@ def fetch_gold_macro_radar(
     )
 
     logger.info(
-        "Gold Dual-Channel Macro Radar (%s): %s (score %+.2f vs Crypto %s) | DFII10=%.2f%%(%+.2f) DXY=%.2f(%+.2f) T5YIE=%.2f%%(%+.1f) Flow=%s(%+.1f) | ShortHarvest=%s",
+        "Gold Dual-Channel Macro Radar (%s): %s (score %+.2f vs Crypto %s) | DFII10=%.2f%%(%+.2f) DXY=%.2f(%+.2f) T5YIE=%.2f%%(%+.1f) Flow=%s(%+.1f) | ShortHarvest=%s | FloorGuard=%s",
         ref_dt.strftime("%Y-%m-%d"), g_reg, g_sc, c_reg,
         float(r["dfii10_lag1"]), float(r["real_pts_lag1"]),
         float(r["dxy_lag1"]), float(r["dxy_pts_lag1"]),
         float(r["t5yie_lag1"]), float(r["infl_pts_lag1"]),
-        f_code, float(r["flow_pts_lag1"]), sh_harv_b,
+        f_code, float(r["flow_pts_lag1"]), sh_harv_b, fg_b,
     )
 
     return GoldMacroRadarSnapshot(
@@ -5370,6 +5397,7 @@ def fetch_gold_macro_radar(
         short_harvest_active=sh_harv_b,
         expectation_summary_zh=exp_sum,
         calendar_gold_note_zh=cal_gold_zh,
+        floor_guard_active=fg_b,
     )
 
 
@@ -5387,11 +5415,12 @@ def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot
     i_cls = "pos" if g_radar.infl_pts > 0 else ("neg" if g_radar.infl_pts < 0 else "neu")
     f_cls = "pos" if g_radar.flow_pts > 0 else ("neg" if g_radar.flow_pts < 0 else "neu")
 
-    gear_pill = (
-        '<span class="badge badge-cyan" style="font-size:0.68rem;">🐟 戰術空單 0.48R 鎖盈檔｜🐋 多單大魚長抱</span>'
-        if g_radar.short_harvest_active
-        else '<span class="badge badge-amber" style="font-size:0.68rem;">🐋 深空頭大魚獵殺檔（空單放寬 2.5x ATR 長抱）</span>'
-    )
+    if getattr(g_radar, "floor_guard_active", False):
+        gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🛡️ 主跌末段地板保護：空單改等反彈 EMA50 高空＋0.48R 鎖盈｜🐋 多單大魚</span>'
+    elif g_radar.short_harvest_active:
+        gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🐟 戰術空單 0.48R 鎖盈檔｜🐋 多單大魚長抱</span>'
+    else:
+        gear_pill = '<span class="badge badge-amber" style="font-size:0.68rem;">🐋 深空頭大魚獵殺檔（空單放寬 2.5x ATR 長抱）</span>'
     decouple_pill = (
         f'<span class="badge badge-slate" style="font-size:0.68rem;">對照幣圈總經：{html.escape(c_zh)}</span>'
     )

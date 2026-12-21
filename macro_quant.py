@@ -551,7 +551,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     {
         "code": "A",
         "name": "現行主帳本｜大局因果鏈前瞻",
-        "desc": "現行主帳本：GOLD / SOL / ETH 雙檔開倉 ＋ 5環大局因果鏈前瞻解鎖 ＋ 幣圈地板禁追破位空（保留反彈高空與黃金空單）",
+        "desc": "現行主帳本：GOLD / SOL / ETH 雙檔開倉 ＋ 5環大局因果鏈前瞻解鎖 ＋ 幣圈＋黃金主跌末段地板禁追破位空（自動切回反彈高空＋戰術收割）",
         "risk_pct": 0.02,
         "slots": [("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH")],
         "tag": "⭐ 現行主帳本",
@@ -2128,7 +2128,9 @@ def compute_asset_signals(
     bfl = df[bfl_col].to_numpy(dtype=bool) if bfl_col in df.columns else np.ones(len(df), dtype=bool)
     bfs = df[bfs_col].to_numpy(dtype=bool) if bfs_col in df.columns else np.full(len(df), not asset.is_gold, dtype=bool)
     # Crypto-only Late-Bear Floor Guard: block breakdown-chasing shorts when oil already cooled & BTC at floor,
-    # keeping rebound-to-resistance shorts (chop_strategy) and GOLD shorts intact!
+    # keeping rebound-to-resistance shorts (chop_strategy) active. GOLD's late-bear floor guard
+    # (`chain_late_bear_lag1 & gold_pos120_lag1 <= 0.25`) is already folded into `gold_short_harvest_lag1`
+    # -> `gold_bf_short` inside `fetch_gold_macro_radar` so both entry and exit gears downshift uniformly.
     if asset.use_macro_chain_unlock and (not asset.is_gold) and "chain_late_bear" in df.columns:
         lb = df["chain_late_bear"].to_numpy(dtype=bool)
         s_eff_bf = bfs & (~lb)
@@ -8575,6 +8577,7 @@ def main() -> int:
         now_utc=now_utc,
         macro_daily_df=macro_snap.daily_df,
         calendar_items=blackout.calendar_items,
+        spatiotemporal_daily_df=radar_snap.daily_df,
     )
     set_spatiotemporal_gear_map(radar_snap)
     set_gold_macro_radar_map(gold_radar_snap)
