@@ -1924,6 +1924,8 @@ def compute_strategy_signals(
 
     elif strategy == "D_BB_TrendPB":
         # Trend-aligned deep pullback to outer Bollinger Band (buy dip / sell rally, never chase breakouts)
+        # Removes overly tight EMA100 +-1.5% cap so violent bear bounces / bull washouts into outer BB are captured,
+        # guarded by reversal-bar close quality >= 0.45.
         high = df["high"].to_numpy()
         low = df["low"].to_numpy()
         p_low = df["prev_low"].to_numpy()
@@ -1932,8 +1934,11 @@ def compute_strategy_signals(
         bu = df["bb_u20"].to_numpy()
         pbl = df["prev_bb_l20"].to_numpy()
         pbu = df["prev_bb_u20"].to_numpy()
-        long_cond = (ema50 > ema100) & ((low <= bl) | (p_low <= pbl)) & (close > open_) & (close > ema100 * 0.985)
-        short_cond = (ema50 < ema100) & ((high >= bu) | (p_high >= pbu)) & (close < open_) & (close < ema100 * 1.015)
+        rng = np.maximum(high - low, 1e-9)
+        cloc_l = (close - low) / rng
+        cloc_s = (high - close) / rng
+        long_cond = (ema50 > ema100) & ((low <= bl) | (p_low <= pbl)) & (close > open_) & (cloc_l >= 0.45)
+        short_cond = (ema50 < ema100) & ((high >= bu) | (p_high >= pbu)) & (close < open_) & (cloc_s >= 0.45)
         sig[long_cond] = 1
         sig[short_cond] = -1
 
