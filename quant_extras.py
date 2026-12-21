@@ -1224,6 +1224,8 @@ def strategy_zh_name(strategy: str) -> str:
         return "順勢布林外軌深回踩"
     if strategy == "D_EMA50_DeepPB":
         return "順勢 EMA50 深回踩"
+    if strategy == "D_GoldFloorBounce":
+        return "黃金地板超賣觸下軌快多(0.48R)"
     if strategy == "E_LeadInflect":
         return "領先拐點前瞻(EMA21+跨資產斜率)"
     if strategy == "E_MacroChain":
@@ -3725,7 +3727,7 @@ def render_top_macro_diff_card_html(
         else:
             g_delta_html = ""
         if getattr(gold_radar, "floor_guard_active", False):
-            g_gear_zh = "🛡️ 低位反彈高空＋0.48R"
+            g_gear_zh = "🛡️ 震盪雙向 0.48R"
         elif gold_radar.short_harvest_active:
             g_gear_zh = "🐟 戰術空 0.48R"
         else:
@@ -5342,7 +5344,7 @@ def fetch_gold_macro_radar(
     elif fg_b:
         exp_sum = (
             f"🛡️ 主跌末段地板護盾啟動（黃金120日位階 {float(r['gold_pos120_lag1'])*100:.0f}% ≤ 25% 且源頭通膨已降溫）"
-            f"➔ 空單自動降檔：停用破底追空，改等反彈 EMA50 高空＋0.48R 戰術收割！"
+            f"➔ 雙向區間震盪模式：低位觸下軌超賣收陽快多（0.48R收割）＋ 反彈 EMA50 高空（0.48R收割），停用低位追破底空！"
         )
     elif sh_harv_b:
         exp_sum = "🎯 多空非對稱檔位：多單享 2.5x ATR 大魚長抱；空單屬戰術回檔，啟用「0.48R 減半鎖盈＋4根停滯收割」防央行買盤 V 轉！"
@@ -5416,7 +5418,7 @@ def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot
     f_cls = "pos" if g_radar.flow_pts > 0 else ("neg" if g_radar.flow_pts < 0 else "neu")
 
     if getattr(g_radar, "floor_guard_active", False):
-        gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🛡️ 主跌末段地板保護：空單改等反彈 EMA50 高空＋0.48R 鎖盈｜🐋 多單大魚</span>'
+        gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🛡️ 主跌末段地板震盪：低位超賣快多(0.48R) ／ 反彈 EMA50 高空(0.48R)</span>'
     elif g_radar.short_harvest_active:
         gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🐟 戰術空單 0.48R 鎖盈檔｜🐋 多單大魚長抱</span>'
     else:
