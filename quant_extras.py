@@ -1276,6 +1276,8 @@ def translate_reason_zh(reason: str) -> str:
         return "🧭 5環大局因果鏈觸發高位築頂提前放空解鎖"
     if "MACRO_CHAIN_BOTTOM_LONG_UNLOCK" in reason:
         return "🧭 5環大局因果鏈觸發低位築底提前做多解鎖"
+    if "BEAR_FLOOR_BOUNCE_LONG_UNLOCK" in reason:
+        return "🟢 底部極端超賣快打多單解鎖（BTC低位≤25%·RSI≤32·0.80R快收）"
     if "NO_ENTRY_TRIGGER" in reason:
         return "⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待"
     if "FUNDING_CROWDED_LONG" in reason:

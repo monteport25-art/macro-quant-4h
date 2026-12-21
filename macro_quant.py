@@ -1545,6 +1545,7 @@ def set_spatiotemporal_gear_map(radar: Optional["qx.SpatiotemporalRadarSnapshot"
         ("chain_top_short_lag1", "chain_top_short"),
         ("chain_bot_long_lag1", "chain_bot_long"),
         ("chain_late_bear_lag1", "chain_late_bear"),
+        ("pos120", "btc_pos120"),
     ):
         if src_c in radar.daily_df.columns:
             keep_cols.append(src_c)
@@ -1588,11 +1589,12 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
         out["chain_top_short"] = False
         out["chain_bot_long"] = False
         out["chain_late_bear"] = False
+        out["btc_pos120"] = 0.5
     else:
         li_cols = (
             "big_fish_long", "big_fish_short",
             "lead_inflect_score", "lead_bull_inflect", "lead_bear_inflect",
-            "chain_top_short", "chain_bot_long", "chain_late_bear",
+            "chain_top_short", "chain_bot_long", "chain_late_bear", "btc_pos120",
         )
         base = out.drop(columns=[c for c in li_cols if c in out.columns])
         out = pd.merge_asof(
@@ -1604,6 +1606,10 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
             out["lead_inflect_score"] = 0.0
         else:
             out["lead_inflect_score"] = pd.to_numeric(out["lead_inflect_score"], errors="coerce").fillna(0.0)
+        if "btc_pos120" not in out.columns:
+            out["btc_pos120"] = 0.5
+        else:
+            out["btc_pos120"] = pd.to_numeric(out["btc_pos120"], errors="coerce").fillna(0.5)
         for bcol in ("lead_bull_inflect", "lead_bear_inflect", "chain_top_short", "chain_bot_long", "chain_late_bear"):
             if bcol not in out.columns:
                 out[bcol] = False
@@ -1751,7 +1757,9 @@ def compute_indicators_and_align_macro(df_4h: pd.DataFrame, macro_snap: MacroSna
     df = df.sort_values("ts_ms").reset_index(drop=True)
     df["macro_score_lag1"] = df["macro_score_lag1"].fillna(0.0)
     df["macro_regime_lag1"] = df["macro_regime_lag1"].fillna("NEUTRAL")
-    return _attach_gear_columns(df)
+    df = _attach_gear_columns(df)
+    df["bear_floor_bounce_long"] = compute_bear_floor_bounce_mask(df)
+    return df
 
 
 def compute_strategy_signals(
@@ -2059,6 +2067,42 @@ def compute_macro_chain_signals(
     return out
 
 
+def compute_bear_floor_bounce_mask(df: pd.DataFrame) -> np.ndarray:
+    """
+    2-year IS/OOS-validated V2 Extreme-Oversold Bear-Floor Bounce LONG technical mask (zero look-ahead):
+    - Bear structure (`EMA50 < EMA100`) & BTC at 120d floor (`btc_pos120 <= 0.25`)
+    - Touches/pierces lower BB (`low <= bb_l20` or `prev_low <= prev_bb_l20`) & extreme oversold (`rsi14 <= 32`)
+    - Confirmed green reversal bar (`close > open`, `close > prev_close`, close location `>= 0.50`)
+    Caller enforces chop-long gear (`~big_fish_long`) and crypto OKX_SWAP scope so overrides work cleanly.
+    """
+    n = len(df)
+    if n == 0:
+        return np.zeros(0, dtype=bool)
+    close = df["close"].to_numpy()
+    open_ = df["open"].to_numpy()
+    high = df["high"].to_numpy()
+    low = df["low"].to_numpy()
+    p_low = df["prev_low"].to_numpy()
+    p_close = df["prev_close"].to_numpy()
+    ema50 = df["ema50"].to_numpy()
+    ema100 = df["ema100"].to_numpy()
+    bl = df["bb_l20"].to_numpy()
+    pbl = df["prev_bb_l20"].to_numpy()
+    rsi = df["rsi14"].to_numpy()
+    pos120 = (df["btc_pos120"] if "btc_pos120" in df.columns else pd.Series(0.5, index=df.index)).to_numpy()
+    rng = np.maximum(high - low, 1e-9)
+    cloc_l = (close - low) / rng
+    return (
+        (ema50 < ema100)
+        & (pos120 <= 0.25)
+        & ((low <= bl) | (p_low <= pbl))
+        & (rsi <= 32.0)
+        & (close > open_)
+        & (close > p_close)
+        & (cloc_l >= 0.50)
+    )
+
+
 def compute_asset_signals(
     df: pd.DataFrame,
     asset: AssetConfig,
@@ -2070,6 +2114,8 @@ def compute_asset_signals(
     - Uses `asset.strategy` when the direction's Big-Fish radar flag is ON.
     - Automatically switches to `asset.chop_strategy` (e.g. trend-aligned deep pullback)
       when the direction's Big-Fish radar flag is OFF (chop regime).
+    - Non-gold OKX crypto sleeves with `use_macro_chain_unlock` + `D_BB_TrendPB` additionally enable
+      the V2 Extreme-Oversold Bear-Floor Bounce LONG in chop-long mode.
     """
     lo = asset.long_only if long_only is None else long_only
     bw = asset.is_gold if block_weekend is None else block_weekend
@@ -2088,7 +2134,18 @@ def compute_asset_signals(
         s_eff_bf = bfs & (~lb)
     else:
         s_eff_bf = bfs
-    l_ok = np.where(bfl, bf_sig == 1, chop_sig == 1)
+    use_floor_bounce = (
+        (not asset.is_gold)
+        and (asset.venue == "OKX_SWAP")
+        and asset.use_macro_chain_unlock
+        and (asset.chop_strategy == "D_BB_TrendPB")
+        and ("bear_floor_bounce_long" in df.columns)
+    )
+    if use_floor_bounce:
+        bfb = df["bear_floor_bounce_long"].to_numpy(dtype=bool)
+        l_ok = np.where(bfl, bf_sig == 1, (chop_sig == 1) | bfb)
+    else:
+        l_ok = np.where(bfl, bf_sig == 1, chop_sig == 1)
     s_ok = np.where(s_eff_bf, bf_sig == -1, chop_sig == -1)
     out = np.zeros(len(df), dtype=np.int8)
     out[l_ok & (~s_ok)] = 1
@@ -2161,6 +2218,7 @@ def check_macro_and_funding_gate(
     funding_rate: Optional[float],
     chain_top_short: bool = False,
     chain_bot_long: bool = False,
+    bear_floor_bounce_long: bool = False,
 ) -> Tuple[bool, str]:
     """
     Filter check:
@@ -2168,6 +2226,8 @@ def check_macro_and_funding_gate(
     - Crypto / bStocks: Wall Street `RISK_OFF` blocks LONG; `RISK_ON` blocks SHORT; extreme funding blocks crowded side.
     - When `asset.use_macro_chain_unlock=True` (promoted main strategy), the zero-lookahead 5-link macro causal chain
       can unlock high-conviction top shorts (`chain_top_short`) and bottom longs (`chain_bot_long`) before lagging macro flips.
+    - Non-gold OKX_SWAP sleeves with `use_macro_chain_unlock=True` also allow V2 extreme-oversold bear-floor bounce longs
+      (`bear_floor_bounce_long`).
     """
     chain_unlock_tag = ""
     if asset.use_macro_filter:
@@ -2186,6 +2246,8 @@ def check_macro_and_funding_gate(
             if direction == 1 and macro_regime == "RISK_OFF":
                 if asset.use_macro_chain_unlock and chain_bot_long:
                     chain_unlock_tag = "MACRO_CHAIN_BOTTOM_LONG_UNLOCK"
+                elif asset.use_macro_chain_unlock and (asset.venue == "OKX_SWAP") and bear_floor_bounce_long:
+                    chain_unlock_tag = "BEAR_FLOOR_BOUNCE_LONG_UNLOCK"
                 else:
                     return (False, "BLOCKED: MACRO_RISK_OFF_NO_LONG")
             if direction == -1 and macro_regime == "RISK_ON":
@@ -2443,6 +2505,8 @@ def run_single_asset_segment(
     bf_shorts = (df[bfs_col] if bfs_col in df.columns else pd.Series(True, index=df.index)).to_numpy()
     ch_top_s = (df["chain_top_short"] if "chain_top_short" in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
     ch_bot_l = (df["chain_bot_long"] if "chain_bot_long" in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
+    bfb_raw = (df["bear_floor_bounce_long"] if "bear_floor_bounce_long" in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
+    bfb_l = bfb_raw & (~bf_longs.astype(bool)) & (not asset.is_gold) & (asset.venue == "OKX_SWAP") & (asset.chop_strategy == "D_BB_TrendPB")
     use_chop = chop_gear_applies(asset.is_gold, asset.venue)
 
     period_str = (
@@ -2611,6 +2675,7 @@ def run_single_asset_segment(
                     raw_dir, asset, str(regimes[i]), None,
                     chain_top_short=bool(ch_top_s[i]),
                     chain_bot_long=bool(ch_bot_l[i]),
+                    bear_floor_bounce_long=bool(bfb_l[i]),
                 )
                 if allowed:
                     pending_dir = raw_dir
@@ -2673,28 +2738,46 @@ def run_combined_portfolio_backtest(
         has_bf_s = bfs_col in df.columns
         has_ch_s = "chain_top_short" in df.columns
         has_ch_l = "chain_bot_long" in df.columns
+        has_bfb_l = "bear_floor_bounce_long" in df.columns
+        ts_arr = df["ts_ms"].to_numpy()
+        o_arr = df["open"].to_numpy()
+        h_arr = df["high"].to_numpy()
+        l_arr = df["low"].to_numpy()
+        c_arr = df["close"].to_numpy()
+        atr_arr = df["atr14"].to_numpy()
+        e21_arr = df["ema21"].to_numpy()
+        reg_arr = df[reg_col].to_numpy()
+        bfl_arr = df[bfl_col].to_numpy(dtype=bool) if has_bf_l else np.ones(len(df), dtype=bool)
+        bfs_arr = df[bfs_col].to_numpy(dtype=bool) if has_bf_s else np.ones(len(df), dtype=bool)
+        chs_arr = df["chain_top_short"].to_numpy(dtype=bool) if has_ch_s else np.zeros(len(df), dtype=bool)
+        chl_arr = df["chain_bot_long"].to_numpy(dtype=bool) if has_ch_l else np.zeros(len(df), dtype=bool)
+        bfb_ok_asset = (not asset.is_gold) and (asset.venue == "OKX_SWAP") and (asset.chop_strategy == "D_BB_TrendPB") and has_bfb_l
+        bfb_arr = (df["bear_floor_bounce_long"].to_numpy(dtype=bool) & (~bfl_arr)) if bfb_ok_asset else np.zeros(len(df), dtype=bool)
+        ou_list = df["open_time_utc"].tolist()
+        cu_list = df["close_time_utc"].tolist()
         lookup: Dict[int, Dict[str, Any]] = {}
         for idx in range(WARMUP_BARS, len(df)):
-            ts = int(df["ts_ms"].iloc[idx])
+            ts = int(ts_arr[idx])
             valid_ts_set.add(ts)
             lookup[ts] = {
-                "open": float(df["open"].iloc[idx]),
-                "high": float(df["high"].iloc[idx]),
-                "low": float(df["low"].iloc[idx]),
-                "close": float(df["close"].iloc[idx]),
-                "atr": float(df["atr14"].iloc[idx]),
-                "prev_atr": float(df["atr14"].iloc[idx - 1]),
-                "ema21": float(df["ema21"].iloc[idx]),
-                "regime": str(df[reg_col].iloc[idx]),
+                "open": float(o_arr[idx]),
+                "high": float(h_arr[idx]),
+                "low": float(l_arr[idx]),
+                "close": float(c_arr[idx]),
+                "atr": float(atr_arr[idx]),
+                "prev_atr": float(atr_arr[idx - 1]),
+                "ema21": float(e21_arr[idx]),
+                "regime": str(reg_arr[idx]),
                 "sig": int(sigs[idx]),
-                "bf_l": bool(df[bfl_col].iloc[idx]) if has_bf_l else True,
-                "bf_s": bool(df[bfs_col].iloc[idx]) if has_bf_s else True,
-                "prev_bf_l": bool(df[bfl_col].iloc[idx - 1]) if has_bf_l else True,
-                "prev_bf_s": bool(df[bfs_col].iloc[idx - 1]) if has_bf_s else True,
-                "ch_top_s": bool(df["chain_top_short"].iloc[idx]) if has_ch_s else False,
-                "ch_bot_l": bool(df["chain_bot_long"].iloc[idx]) if has_ch_l else False,
-                "open_utc": df["open_time_utc"].iloc[idx],
-                "close_utc": df["close_time_utc"].iloc[idx],
+                "bf_l": bool(bfl_arr[idx]),
+                "bf_s": bool(bfs_arr[idx]),
+                "prev_bf_l": bool(bfl_arr[idx - 1]),
+                "prev_bf_s": bool(bfs_arr[idx - 1]),
+                "ch_top_s": bool(chs_arr[idx]),
+                "ch_bot_l": bool(chl_arr[idx]),
+                "bfb_l": bool(bfb_arr[idx]),
+                "open_utc": ou_list[idx],
+                "close_utc": cu_list[idx],
             }
         bar_lookup[asset.symbol] = lookup
 
@@ -2872,6 +2955,7 @@ def run_combined_portfolio_backtest(
                             raw_dir, asset, bar["regime"], None,
                             chain_top_short=bool(bar.get("ch_top_s", False)),
                             chain_bot_long=bool(bar.get("ch_bot_l", False)),
+                            bear_floor_bounce_long=bool(bar.get("bfb_l", False)),
                         )
                         if allowed:
                             pending[sym] = raw_dir
@@ -2953,26 +3037,42 @@ def run_arena_portfolio_backtest(
         has_bf_s = bfs_col in df.columns
         has_ch_s = "chain_top_short" in df.columns
         has_ch_l = "chain_bot_long" in df.columns
+        has_bfb_l = "bear_floor_bounce_long" in df.columns
+        ts_arr = df["ts_ms"].to_numpy()
+        o_arr = df["open"].to_numpy()
+        h_arr = df["high"].to_numpy()
+        l_arr = df["low"].to_numpy()
+        c_arr = df["close"].to_numpy()
+        atr_arr = df["atr14"].to_numpy()
+        e21_arr = df["ema21"].to_numpy()
+        reg_arr = df[reg_col].to_numpy()
+        bfl_arr = df[bfl_col].to_numpy(dtype=bool) if has_bf_l else np.ones(len(df), dtype=bool)
+        bfs_arr = df[bfs_col].to_numpy(dtype=bool) if has_bf_s else np.ones(len(df), dtype=bool)
+        chs_arr = df["chain_top_short"].to_numpy(dtype=bool) if has_ch_s else np.zeros(len(df), dtype=bool)
+        chl_arr = df["chain_bot_long"].to_numpy(dtype=bool) if has_ch_l else np.zeros(len(df), dtype=bool)
+        bfb_ok_asset = (not asset.is_gold) and (asset.venue == "OKX_SWAP") and (asset.chop_strategy == "D_BB_TrendPB") and has_bfb_l
+        bfb_arr = (df["bear_floor_bounce_long"].to_numpy(dtype=bool) & (~bfl_arr)) if bfb_ok_asset else np.zeros(len(df), dtype=bool)
         lu: Dict[int, Dict[str, Any]] = {}
         for idx in range(WARMUP_BARS, len(df)):
-            ts = int(df["ts_ms"].iloc[idx])
+            ts = int(ts_arr[idx])
             valid_ts_set.add(ts)
             lu[ts] = {
-                "open": float(df["open"].iloc[idx]),
-                "high": float(df["high"].iloc[idx]),
-                "low": float(df["low"].iloc[idx]),
-                "close": float(df["close"].iloc[idx]),
-                "atr": float(df["atr14"].iloc[idx]),
-                "prev_atr": float(df["atr14"].iloc[idx - 1]),
-                "ema21": float(df["ema21"].iloc[idx]),
-                "regime": str(df[reg_col].iloc[idx]),
+                "open": float(o_arr[idx]),
+                "high": float(h_arr[idx]),
+                "low": float(l_arr[idx]),
+                "close": float(c_arr[idx]),
+                "atr": float(atr_arr[idx]),
+                "prev_atr": float(atr_arr[idx - 1]),
+                "ema21": float(e21_arr[idx]),
+                "regime": str(reg_arr[idx]),
                 "sig": int(sigs[idx]),
-                "bf_l": bool(df[bfl_col].iloc[idx]) if has_bf_l else True,
-                "bf_s": bool(df[bfs_col].iloc[idx]) if has_bf_s else True,
-                "prev_bf_l": bool(df[bfl_col].iloc[idx - 1]) if has_bf_l else True,
-                "prev_bf_s": bool(df[bfs_col].iloc[idx - 1]) if has_bf_s else True,
-                "ch_top_s": bool(df["chain_top_short"].iloc[idx]) if has_ch_s else False,
-                "ch_bot_l": bool(df["chain_bot_long"].iloc[idx]) if has_ch_l else False,
+                "bf_l": bool(bfl_arr[idx]),
+                "bf_s": bool(bfs_arr[idx]),
+                "prev_bf_l": bool(bfl_arr[idx - 1]),
+                "prev_bf_s": bool(bfs_arr[idx - 1]),
+                "ch_top_s": bool(chs_arr[idx]),
+                "ch_bot_l": bool(chl_arr[idx]),
+                "bfb_l": bool(bfb_arr[idx]),
             }
         bar_lookup[slot_id] = lu
 
@@ -3154,6 +3254,7 @@ def run_arena_portfolio_backtest(
                             raw_dir, asset, bar["regime"], None,
                             chain_top_short=bool(bar.get("ch_top_s", False)),
                             chain_bot_long=bool(bar.get("ch_bot_l", False)),
+                            bear_floor_bounce_long=bool(bar.get("bfb_l", False)),
                         )
                         if allowed:
                             pending[slot_id] = raw_dir
@@ -4131,12 +4232,20 @@ def build_live_signal(
 
     lat_lb = bool(latest.get("chain_late_bear", False)) if (asset.use_macro_chain_unlock and not asset.is_gold) else False
     eff_bf_s_entry = eff_bf_s and (not lat_lb)
+    lat_bfb = (
+        bool(latest.get("bear_floor_bounce_long", False))
+        and (not eff_bf_l)
+        and (not asset.is_gold)
+        and (asset.venue == "OKX_SWAP")
+        and asset.use_macro_chain_unlock
+        and (asset.chop_strategy == "D_BB_TrendPB")
+    )
     raw_dir = int(signals_arr[-1])
     if asset.chop_strategy and _RADAR_OVERRIDE != "AUTO" and use_chop_g:
         bw_live = asset.is_gold or asset.venue == "BINANCE_SPOT"
         bf_last = int(compute_strategy_signals(df, asset.strategy, long_only=asset.long_only, block_weekend=bw_live)[-1])
         ch_last = int(compute_strategy_signals(df, asset.chop_strategy, long_only=asset.long_only, block_weekend=bw_live)[-1])
-        l_ok_live = (bf_last == 1) if eff_bf_l else (ch_last == 1)
+        l_ok_live = (bf_last == 1) if eff_bf_l else ((ch_last == 1) or lat_bfb)
         s_ok_live = (bf_last == -1) if eff_bf_s_entry else (ch_last == -1)
         raw_dir = 1 if (l_ok_live and not s_ok_live) else (-1 if (s_ok_live and not l_ok_live) else 0)
 
@@ -4165,6 +4274,7 @@ def build_live_signal(
             raw_dir, asset, bar_macro_regime, live_funding,
             chain_top_short=bool(latest.get("chain_top_short", False)),
             chain_bot_long=bool(latest.get("chain_bot_long", False)),
+            bear_floor_bounce_long=lat_bfb,
         )
         if not allowed:
             action = "WAIT"
@@ -6834,12 +6944,23 @@ def generate_html_report(
                 and float(lat["bb_width"]) <= float(lat["bb_width_q25_prev"])
             )
 
+            can_bfb = (
+                (not a_cfg.is_gold)
+                and (a_cfg.venue == "OKX_SWAP")
+                and a_cfg.use_macro_chain_unlock
+                and (a_cfg.chop_strategy == "D_BB_TrendPB")
+                and (not bf_l)
+                and (e50 < e100)
+                and (float(lat.get("btc_pos120", 0.5)) <= 0.25)
+                and (float(lat.get("rsi14", 50.0)) <= 36.0)
+            )
             best_dir_cand: Optional[Dict[str, Any]] = None
             for dir_i, st_name in ((1, st_long), (-1, st_short)):
                 ok_gate, _ = check_macro_and_funding_gate(
                     dir_i, a_cfg, eff_reg, None,
                     chain_top_short=bool(lat.get("chain_top_short", False)),
                     chain_bot_long=bool(lat.get("chain_bot_long", False)),
+                    bear_floor_bounce_long=can_bfb,
                 )
                 if not ok_gate:
                     continue
@@ -6857,6 +6978,8 @@ def generate_html_report(
                 elif st_name == "D_BB_TrendPB":
                     if dir_i == 1 and e50 > e100 and not math.isnan(bb_l) and c_p >= bb_l:
                         trig_p, hint_zh = bb_l, "回踩布林下軌低接"
+                    elif dir_i == 1 and can_bfb and not math.isnan(bb_l):
+                        trig_p, hint_zh = bb_l, "底部極端超賣觸下軌收陽快多(RSI≤32)"
                     elif dir_i == -1 and e50 < e100 and not math.isnan(bb_u) and c_p <= bb_u:
                         trig_p, hint_zh = bb_u, "反彈布林上軌高空"
                 elif st_name == "D_EMA50_DeepPB":
