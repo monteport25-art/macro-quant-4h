@@ -201,6 +201,7 @@ class AssetConfig:
     fee_rate: float = TAKER_FEE
     asset_max_leverage: float = MAX_LEVERAGE
     underlying_ticker: str = ""
+    chop_strategy: str = ""        # Optional chop-regime entry strategy (auto-switched with dual-gear radar)
 
 
 ASSETS: List[AssetConfig] = [
@@ -210,12 +211,13 @@ ASSETS: List[AssetConfig] = [
         requested_inst_id="XAUT-USDT-SWAP",
         candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
         strategy="H_DC20_SQZ",
-        strategy_label="COMEX有效盤突破(20)+真低波蓄力｜防高潮追價/防撞支撐牆｜多單大魚・戰術空單0.48R鎖盈",
+        strategy_label="雙檔開倉｜大魚：COMEX有效盤突破(20)+蓄力 · 震盪空：EMA50深回踩高空｜多單大魚・戰術空0.48R鎖盈",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=True,
         watch_only=False,
         price_decimals=2,
+        chop_strategy="D_EMA50_DeepPB",
     ),
     AssetConfig(
         symbol="SOL",
@@ -223,25 +225,27 @@ ASSETS: List[AssetConfig] = [
         requested_inst_id="SOL-USDT-SWAP",
         candidate_inst_ids=("SOL-USDT-SWAP",),
         strategy="B_RightPullback",
-        strategy_label="右側 EMA21 回踩確認｜2.5x ATR 追蹤｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
+        chop_strategy="D_BB_TrendPB",
     ),
     AssetConfig(
         symbol="ETH",
         name="Ethereum",
         requested_inst_id="ETH-USDT-SWAP",
         candidate_inst_ids=("ETH-USDT-SWAP",),
-        strategy="D_BB_TrendPB",
-        strategy_label="順勢深回踩布林外軌(EMA50/100)｜高空低接・2.5x ATR 追蹤｜總經+費率濾網",
+        strategy="A_Donchian",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
+        chop_strategy="D_BB_TrendPB",
     ),
     AssetConfig(
         symbol="BTC",
@@ -366,12 +370,13 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="ZEC-USDT-SWAP",
         candidate_inst_ids=("ZEC-USDT-SWAP",),
         strategy="B_RightPullback",
-        strategy_label="右側 EMA21 回踩確認｜2.5x ATR 追蹤｜獨立行情+費率濾網",
+        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：EMA50 深回踩高空低接｜獨立行情+費率濾網",
         use_macro_filter=False,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
+        chop_strategy="D_EMA50_DeepPB",
     ),
     AssetConfig(
         symbol="NEAR",
@@ -392,12 +397,13 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="STRK-USDT-SWAP",
         candidate_inst_ids=("STRK-USDT-SWAP",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=5,
+        chop_strategy="D_BB_TrendPB",
     ),
     AssetConfig(
         symbol="AERO",
@@ -405,12 +411,13 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="AERO-USDT-SWAP",
         candidate_inst_ids=("AERO-USDT-SWAP",),
         strategy="B_RightPullback",
-        strategy_label="右側 EMA21 回踩確認｜2.5x ATR 追蹤｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
+        chop_strategy="D_BB_TrendPB",
     ),
     AssetConfig(
         symbol="ZK",
@@ -444,12 +451,13 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="ENA-USDT-SWAP",
         candidate_inst_ids=("ENA-USDT-SWAP",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
+        chop_strategy="D_BB_TrendPB",
     ),
 ]
 
@@ -470,7 +478,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     {
         "code": "A",
         "name": "方案 A｜現行趨勢組",
-        "desc": "GOLD 雙引擎(突破+蓄力) + SOL 右側回踩 + ETH 順勢深回踩布林外軌",
+        "desc": "GOLD / SOL / ETH 全線雙檔開倉（大魚追突破・震盪改順勢高空低接）",
         "risk_pct": 0.02,
         "slots": [("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH")],
         "tag": "現行主帳本",
@@ -864,6 +872,7 @@ class LiveSignal:
     chop_fast_tp_price: Optional[float] = None
     chop_bal_tp_price: Optional[float] = None
     tactical_hint_zh: str = ""
+    active_entry_gear_zh: str = ""
 
 
 # ==============================================================================
@@ -1843,6 +1852,50 @@ def compute_strategy_signals(
             sig = np.where(df["is_gold_dead_weekend"].to_numpy(), 0, sig).astype(np.int8)
 
     return sig
+
+
+def compute_asset_signals(
+    df: pd.DataFrame,
+    asset: AssetConfig,
+    long_only: Optional[bool] = None,
+    block_weekend: Optional[bool] = None,
+) -> np.ndarray:
+    """
+    Dual-Gear Confirmed-Bar Entry Signals (strictly lagged shift(1) radar, zero look-ahead):
+    - Uses `asset.strategy` when the direction's Big-Fish radar flag is ON.
+    - Automatically switches to `asset.chop_strategy` (e.g. trend-aligned deep pullback)
+      when the direction's Big-Fish radar flag is OFF (chop regime).
+    """
+    lo = asset.long_only if long_only is None else long_only
+    bw = asset.is_gold if block_weekend is None else block_weekend
+    bf_sig = compute_strategy_signals(df, asset.strategy, long_only=lo, block_weekend=bw)
+    if (not asset.chop_strategy) or asset.watch_only:
+        return bf_sig
+    chop_sig = compute_strategy_signals(df, asset.chop_strategy, long_only=lo, block_weekend=bw)
+    bfl_col = "gold_bf_long" if asset.is_gold else "big_fish_long"
+    bfs_col = "gold_bf_short" if asset.is_gold else "big_fish_short"
+    bfl = df[bfl_col].to_numpy(dtype=bool) if bfl_col in df.columns else np.ones(len(df), dtype=bool)
+    bfs = df[bfs_col].to_numpy(dtype=bool) if bfs_col in df.columns else np.full(len(df), not asset.is_gold, dtype=bool)
+    l_ok = np.where(bfl, bf_sig == 1, chop_sig == 1)
+    s_ok = np.where(bfs, bf_sig == -1, chop_sig == -1)
+    out = np.zeros(len(df), dtype=np.int8)
+    out[l_ok & (~s_ok)] = 1
+    out[s_ok & (~l_ok)] = -1
+    return out
+
+
+def _format_active_entry_gear_zh(asset: AssetConfig, bf_l: bool, bf_s: bool) -> str:
+    if not asset.chop_strategy:
+        return ""
+    bf_zh = qx.strategy_zh_name(asset.strategy)
+    ch_zh = qx.strategy_zh_name(asset.chop_strategy)
+    if bf_l and bf_s:
+        return f"🐋 大魚開倉檔：{bf_zh}"
+    if (not bf_l) and (not bf_s):
+        return f"🐟 震盪開倉檔：{ch_zh}（不追破位）"
+    if bf_l and (not bf_s):
+        return f"⚖️ 非對稱開倉：多單🐋{bf_zh} ／ 空單🐟{ch_zh}"
+    return f"⚖️ 非對稱開倉：空單🐋{bf_zh} ／ 多單🐟{ch_zh}"
 
 
 def compute_gold_tactical_pullback_hint(
@@ -3451,6 +3504,7 @@ def compute_signal_confidence(
     macro_regime: str,
     live_funding: Optional[float],
     backtest_pair: Optional[AssetBacktestPair] = None,
+    strategy_override: Optional[str] = None,
 ) -> Tuple[int, str, str]:
     """
     Zero-Lookahead Dual-Track Signal Confidence Score (0-100):
@@ -3459,13 +3513,14 @@ def compute_signal_confidence(
           1) Breakout volume expansion (0-40): rewards >=2.0x surge; penalizes <0.85x low-volume breakouts.
           2) Anti-chasing EMA21 distance in ATR (0-30): penalizes overstretched squeeze breakouts.
           3) Macro & 8H-normalized funding tailwind (0-30): rewards macro alignment & counter-crowded funding.
-      - Pullback Track (`B_RightPullback`):
+      - Pullback Track (`B_RightPullback`, `D_BB_TrendPB`, `D_EMA50_DeepPB`):
           1) Controlled rebound volume (0-35): rewards 1.05~1.75x confirmation; penalizes >=1.75x whipsaw spikes.
           2) EMA100 major trend & pullback tightness (0-35): rewards triple-EMA alignment & tight EMA21 bounce.
           3) Macro & 8H-normalized funding tailwind (0-30): identical [0, 100] scale across all strategies.
     Grades: S (>=82), A (68-81), B (55-67), C (<55).
     """
     _ = backtest_pair  # Retained in signature for caller compatibility; never used in score to prevent OOS leakage
+    eff_strat = strategy_override or asset.strategy
     tags: List[str] = []
 
     raw_vr = bar_row.get("vol_ratio", np.nan)
@@ -3477,7 +3532,7 @@ def compute_signal_confidence(
     atr = max(float(bar_row["atr14"]), 1e-9)
     ext_atr = abs(c_p - e21) / atr
 
-    if asset.strategy == "B_RightPullback":
+    if eff_strat in ("B_RightPullback", "D_BB_TrendPB", "D_EMA50_DeepPB"):
         if 1.05 <= vol_r < 1.75:
             p1 = 35
             tags.append(f"溫和放量確認 {vol_r:.1f}x")
@@ -3533,11 +3588,11 @@ def compute_signal_confidence(
             p2 = 23
             tags.append("乖離健康")
         elif ext_atr <= 2.60:
-            p2 = 17 if asset.strategy in ("A_Donchian", "H_DC20_SQZ") else 13
+            p2 = 17 if eff_strat in ("A_Donchian", "H_DC20_SQZ") else 13
             tags.append(f"乖離偏大({ext_atr:.1f}ATR)")
         else:
-            p2 = 14 if asset.strategy in ("A_Donchian", "H_DC20_SQZ") else 4
-            tags.append(f"乖離擴大({ext_atr:.1f}ATR)" if asset.strategy in ("A_Donchian", "H_DC20_SQZ") else f"追價風險({ext_atr:.1f}ATR)")
+            p2 = 14 if eff_strat in ("A_Donchian", "H_DC20_SQZ") else 4
+            tags.append(f"乖離擴大({ext_atr:.1f}ATR)" if eff_strat in ("A_Donchian", "H_DC20_SQZ") else f"追價風險({ext_atr:.1f}ATR)")
 
     if asset.is_gold:
         is_with_macro = (direction == 1 and macro_regime == "GOLD_BULL") or (direction == -1 and macro_regime == "GOLD_BEAR")
@@ -3629,6 +3684,13 @@ def build_live_signal(
     hist_pf = float(backtest_pair.oos_metrics.profit_factor) if backtest_pair is not None else None
     hist_payoff = float(backtest_pair.oos_metrics.payoff_ratio) if backtest_pair is not None else None
 
+    bfl_key_g = "gold_bf_long" if asset.is_gold else "big_fish_long"
+    bfs_key_g = "gold_bf_short" if asset.is_gold else "big_fish_short"
+    use_chop_g = chop_gear_applies(asset.is_gold, asset.venue)
+    eff_bf_l = live_big_fish(1, bool(latest.get(bfl_key_g, True)), bool(latest.get(bfs_key_g, not asset.is_gold))) if use_chop_g else True
+    eff_bf_s = live_big_fish(-1, bool(latest.get(bfl_key_g, True)), bool(latest.get(bfs_key_g, not asset.is_gold))) if use_chop_g else True
+    entry_gear_zh = _format_active_entry_gear_zh(asset, eff_bf_l, eff_bf_s)
+
     if asset.watch_only:
         trend_tag = "站上 EMA100 長期均線偏多" if close_p > ema100 else "跌破 EMA100 長期均線偏空"
         return LiveSignal(
@@ -3680,8 +3742,10 @@ def build_live_signal(
         except Exception:
             entry_bar = latest
         hold_reg = str(open_ledger_row.get("macro_regime") or bar_macro_regime)
+        hold_strat = str(open_ledger_row.get("strategy") or asset.strategy)
         c_score, c_grade, c_summary = compute_signal_confidence(
-            hold_dir, entry_bar, asset, hold_reg, live_funding, backtest_pair
+            hold_dir, entry_bar, asset, hold_reg, live_funding, backtest_pair,
+            strategy_override=hold_strat,
         )
         tp1_val = float(open_ledger_row["dynamic_tp1"]) if open_ledger_row.get("dynamic_tp1") else None
         tp2_val = float(open_ledger_row["dynamic_tp2"]) if open_ledger_row.get("dynamic_tp2") else None
@@ -3714,7 +3778,7 @@ def build_live_signal(
             name=asset.name,
             requested_inst_id=asset.requested_inst_id,
             resolved_inst_id=resolved_inst_id,
-            strategy=asset.strategy,
+            strategy=hold_strat,
             strategy_label=asset.strategy_label,
             watch_only=False,
             candle_open_ts_ms=open_ts_ms,
@@ -3763,6 +3827,7 @@ def build_live_signal(
             chop_fast_tp_price=q_tp_h,
             chop_bal_tp_price=b_tp_h,
             tactical_hint_zh="",
+            active_entry_gear_zh=entry_gear_zh,
         )
 
     # Guard against stale-bar re-entry right after an intraday stop-loss settlement
@@ -3773,7 +3838,7 @@ def build_live_signal(
             name=asset.name,
             requested_inst_id=asset.requested_inst_id,
             resolved_inst_id=resolved_inst_id,
-            strategy=asset.strategy,
+            strategy=(asset.chop_strategy if (asset.chop_strategy and (not eff_bf_l) and (not eff_bf_s)) else asset.strategy),
             strategy_label=asset.strategy_label,
             watch_only=False,
             candle_open_ts_ms=open_ts_ms,
@@ -3810,12 +3875,30 @@ def build_live_signal(
             spread_bps=spread_bps,
             next_earnings_str=next_earnings_str,
             tactical_hint_zh=gold_tactical_hint,
+            active_entry_gear_zh=entry_gear_zh,
         )
 
     raw_dir = int(signals_arr[-1])
+    if asset.chop_strategy and _RADAR_OVERRIDE != "AUTO" and use_chop_g:
+        bf_last = int(compute_strategy_signals(df, asset.strategy, long_only=asset.long_only, block_weekend=asset.is_gold)[-1])
+        ch_last = int(compute_strategy_signals(df, asset.chop_strategy, long_only=asset.long_only, block_weekend=asset.is_gold)[-1])
+        l_ok_live = (bf_last == 1) if eff_bf_l else (ch_last == 1)
+        s_ok_live = (bf_last == -1) if eff_bf_s else (ch_last == -1)
+        raw_dir = 1 if (l_ok_live and not s_ok_live) else (-1 if (s_ok_live and not l_ok_live) else 0)
+
+    if asset.chop_strategy:
+        if raw_dir == 1:
+            eff_entry_strategy = asset.strategy if eff_bf_l else asset.chop_strategy
+        elif raw_dir == -1:
+            eff_entry_strategy = asset.strategy if eff_bf_s else asset.chop_strategy
+        else:
+            eff_entry_strategy = asset.chop_strategy if ((not eff_bf_l) and (not eff_bf_s)) else asset.strategy
+    else:
+        eff_entry_strategy = asset.strategy
+
     raw_sig = "LONG" if raw_dir == 1 else ("SHORT" if raw_dir == -1 else "WAIT")
     action = raw_sig
-    reason = f"{asset.strategy}_{raw_sig}" if raw_dir != 0 else "NO_ENTRY_TRIGGER"
+    reason = f"{eff_entry_strategy}_{raw_sig}" if raw_dir != 0 else "NO_ENTRY_TRIGGER"
 
     # Spot LONG_ONLY & US Stock market-structure protections
     if asset.long_only and raw_dir == -1:
@@ -3831,7 +3914,7 @@ def build_live_signal(
             action = "WAIT"
             reason = gate_reason
         else:
-            reason = f"{asset.strategy}_{raw_sig} | {gate_reason}"
+            reason = f"{eff_entry_strategy}_{raw_sig} | {gate_reason}"
 
     if asset.is_gold and bool(latest.get("is_gold_dead_weekend", False)):
         action = "WAIT"
@@ -3899,7 +3982,8 @@ def build_live_signal(
         if action in ("LONG", "SHORT") and entry_p is not None and init_sl is not None:
             sig_dir = 1 if action == "LONG" else -1
             c_score, c_grade, c_summary = compute_signal_confidence(
-                sig_dir, latest, asset, bar_macro_regime, live_funding, backtest_pair
+                sig_dir, latest, asset, bar_macro_regime, live_funding, backtest_pair,
+                strategy_override=eff_entry_strategy,
             )
             use_chop_n = chop_gear_applies(asset.is_gold, asset.venue)
             bfl_key_n = "gold_bf_long" if asset.is_gold else "big_fish_long"
@@ -3932,7 +4016,7 @@ def build_live_signal(
         name=asset.name,
         requested_inst_id=asset.requested_inst_id,
         resolved_inst_id=resolved_inst_id,
-        strategy=asset.strategy,
+        strategy=eff_entry_strategy,
         strategy_label=asset.strategy_label,
         watch_only=False,
         candle_open_ts_ms=open_ts_ms,
@@ -3981,6 +4065,7 @@ def build_live_signal(
         chop_fast_tp_price=new_chop_fast_tp,
         chop_bal_tp_price=new_chop_bal_tp,
         tactical_hint_zh="" if action in ("LONG", "SHORT") else gold_tactical_hint,
+        active_entry_gear_zh=entry_gear_zh,
     )
 
 
@@ -4165,8 +4250,9 @@ def build_discord_embed_payload(
                     f"\n  • 動態止盈：分批減 `{s.tp1_pct}%` **`${fmt_price(s.tp1_price, d)}`**｜極值全平 **`${fmt_price(s.tp2_price, d)}`**（每4H動態重算）"
                     if s.tp1_price is not None else ""
                 )
+            gear_note = f"｜{s.active_entry_gear_zh}" if s.active_entry_gear_zh else ""
             sig_lines.append(
-                f"{icon} **{s.symbol} → 新單{dir_zh}**（{qx.strategy_zh_name(s.strategy)}）{conf_line}\n"
+                f"{icon} **{s.symbol} → 新單{dir_zh}**（{qx.strategy_zh_name(s.strategy)}{gear_note}）{conf_line}\n"
                 f"  • 進場參考：`${fmt_price(s.entry_price, d)}`｜必掛初始止損：`${fmt_price(s.initial_sl, d)}`{tp_line}\n"
                 f"  • 建議倉位：`{s.position_qty:.4f} {s.symbol}`（名義 `${s.notional_usd:,.1f}`｜`{s.leverage:.2f}倍`｜最大風險 `${s.risk_usd:.2f}`）"
             )
@@ -4188,8 +4274,13 @@ def build_discord_embed_payload(
             )
         else:
             tac_suf = f"\n  ↳ {s.tactical_hint_zh}" if s.tactical_hint_zh else ""
+            g_tag = (
+                "｜🐟震盪高空低接"
+                if (s.active_entry_gear_zh.startswith("🐟"))
+                else ("｜🐋大魚開倉" if (s.active_entry_gear_zh.startswith("🐋")) else ("｜⚖️非對稱雙檔" if s.active_entry_gear_zh else ""))
+            )
             sig_lines.append(
-                f"⚪ **{s.symbol} → 觀望等待**｜收盤 `${fmt_price(s.close_price, d)}`｜{qx.translate_reason_zh(s.reason)}{tac_suf}"
+                f"⚪ **{s.symbol} → 觀望等待**｜收盤 `${fmt_price(s.close_price, d)}`{g_tag}｜{qx.translate_reason_zh(s.reason)}{tac_suf}"
             )
 
     fields = [
@@ -4793,9 +4884,15 @@ def generate_html_report(
                 "qty": qty_new,
                 "riskUsd": risk_new,
             })
+            main_gear_cls = "badge-amber" if s.active_entry_gear_zh.startswith("🐋") else "badge-cyan"
+            main_gear_html = (
+                f'<div style="margin-top:5px;font-size:0.74rem;"><span class="badge {main_gear_cls}" style="font-size:0.68rem;padding:2px 7px;">{html.escape(s.active_entry_gear_zh)}</span></div>'
+                if s.active_entry_gear_zh else ""
+            )
             plan_html = f"""
             <div class="focus-panel focus-new">
               {_render_confidence_bar(s)}
+              {main_gear_html}
               <div class="focus-main-row">
                 <div>
                   <span class="f-lbl">市價進場參考</span>
@@ -4899,10 +4996,16 @@ def generate_html_report(
                 f'{html.escape(s.tactical_hint_zh)}</div>'
                 if s.tactical_hint_zh else ""
             )
+            main_gear_wait_cls = "badge-amber" if s.active_entry_gear_zh.startswith("🐋") else "badge-cyan"
+            main_gear_wait_html = (
+                f'<div style="margin-top:5px;font-size:0.74rem;"><span class="badge {main_gear_wait_cls}" style="font-size:0.68rem;padding:2px 7px;">{html.escape(s.active_entry_gear_zh)}</span></div>'
+                if s.active_entry_gear_zh else ""
+            )
             plan_html = f"""
             <div class="focus-panel focus-wait">
               <div class="wait-main">{html.escape(friendly_reason)}</div>
               <div class="wait-sub">策略：{html.escape(s.strategy_label)}</div>
+              {main_gear_wait_html}
               {gold_reg_line}
               {tac_box_html}
               {_render_confidence_bar(s)}
@@ -5328,12 +5431,7 @@ def generate_html_report(
         d = s.price_decimals
         sym_id = html.escape(s.symbol)
         dom_key = f"EXP-{sym_id}"
-        if s.strategy == "C_VolSqueeze":
-            strat_short = "低波壓縮起爆"
-        elif s.strategy == "A_Donchian":
-            strat_short = "唐奇安突破"
-        else:
-            strat_short = "右側均線回踩"
+        strat_short = qx.strategy_zh_name(s.strategy)
         exp_st = (expansion_state_map or {}).get(s.symbol, {})
         exp_bt = (expansion_backtests or {}).get(s.symbol)
         coin_meta = EXPANSION_COIN_META.get(s.symbol, {"tier": "擴充標的", "tier_cls": "badge-slate", "note": ""})
@@ -5350,11 +5448,16 @@ def generate_html_report(
             f'<span class="badge {coin_meta["tier_cls"]}" style="font-size:0.68rem;padding:2px 6px;margin-left:4px;">'
             f'{html.escape(coin_meta["tier"])}</span>'
         )
+        exp_gear_cls = "badge-amber" if s.active_entry_gear_zh.startswith("🐋") else "badge-cyan"
+        exp_gear_html = (
+            f'<div style="margin-top:4px;font-size:0.72rem;"><span class="badge {exp_gear_cls}" style="font-size:0.67rem;padding:1px 6px;">{html.escape(s.active_entry_gear_zh)}</span></div>'
+            if s.active_entry_gear_zh else ""
+        )
         role_note_html = (
             f'<div class="muted" style="font-size:0.74rem;margin-top:4px;">'
             f'{html.escape(coin_meta["note"])} ｜ {macro_mode_txt} ｜ {fr_txt} · {oi_txt}</div>'
             if coin_meta.get("note") else ""
-        )
+        ) + exp_gear_html
 
         if s.strategy == "C_VolSqueeze":
             bb_w = exp_st.get("bb_width_pct")
@@ -5379,6 +5482,14 @@ def generate_html_report(
                 state_pill = f'<span class="sl-pill neg">空頭區間（≤EMA100｜跌破 ${fmt_price(dc_l, d)} 轉空）</span>'
             else:
                 state_pill = '<span class="sl-pill neu">唐奇安通道計算中</span>'
+        elif s.strategy in ("D_BB_TrendPB", "D_EMA50_DeepPB"):
+            e50_above = exp_st.get("ema50_above_ema100")
+            if e50_above is True:
+                state_pill = '<span class="sl-pill pos">多頭結構（EMA50 &gt; EMA100｜等待回踩低接）</span>'
+            elif e50_above is False:
+                state_pill = '<span class="sl-pill neg">空頭結構（EMA50 ≤ EMA100｜等待反彈高空不追跌）</span>'
+            else:
+                state_pill = '<span class="sl-pill neu">均線結構計算中</span>'
         else:
             ema_bull = exp_st.get("ema_bull")
             state_pill = (
@@ -7687,7 +7798,7 @@ def main() -> int:
         df_4h = compute_indicators_and_align_macro(df_4h, macro_snap)
         if asset.is_gold:
             df_4h = qx.apply_gold_comex_normalization(df_4h)
-        sigs = compute_strategy_signals(df_4h, asset.strategy, block_weekend=asset.is_gold)
+        sigs = compute_asset_signals(df_4h, asset, block_weekend=asset.is_gold)
         fr = c_local.fetch_funding_rate(inst_id)
         oi = c_local.fetch_open_interest_usd(inst_id)
         act_b = None if asset.watch_only else c_local.fetch_active_4h_candle(inst_id)
@@ -7984,6 +8095,7 @@ def main() -> int:
             "bb_q25_pct": q25_val * 100.0 if q25_val is not None else None,
             "is_squeezed": bool(bw_val is not None and q25_val is not None and bw_val <= q25_val),
             "ema_bull": (ema21_v > ema50_v) if (ema21_v is not None and ema50_v is not None) else None,
+            "ema50_above_ema100": (ema50_v > ema100_v) if (ema50_v is not None and ema100_v is not None) else None,
             "close_above_ema100": (close_v > ema100_v) if (close_v is not None and ema100_v is not None) else None,
             "dc_high20": dc_h_v,
             "dc_low20": dc_l_v,

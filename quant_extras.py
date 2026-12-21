@@ -1220,6 +1220,10 @@ def strategy_zh_name(strategy: str) -> str:
         return "低波布林壓縮起爆"
     if strategy == "H_DC20_SQZ":
         return "COMEX有效盤突破(20)+蓄力防追高雙引擎"
+    if strategy == "D_BB_TrendPB":
+        return "順勢布林外軌深回踩"
+    if strategy == "D_EMA50_DeepPB":
+        return "順勢 EMA50 深回踩"
     if strategy == "WATCH_ONLY":
         return "大盤風向觀察"
     return strategy
@@ -1306,6 +1310,14 @@ def translate_reason_zh(reason: str) -> str:
         return "布林通道極度壓縮蓄力後放量向上突破上軌（起爆做多）"
     if "C_VolSqueeze_SHORT" in reason:
         return "布林通道極度壓縮蓄力後向下跌破下軌（起爆做空）"
+    if "D_BB_TrendPB_LONG" in reason:
+        return "順大勢(EMA50>EMA100)深回踩布林下軌收陽確認（震盪高勝率低接做多）"
+    if "D_BB_TrendPB_SHORT" in reason:
+        return "順大勢(EMA50<EMA100)反彈觸布林上軌收陰確認（震盪高空不追跌）"
+    if "D_EMA50_DeepPB_LONG" in reason:
+        return "順大勢(EMA50>EMA100)深回踩 EMA50 強收陽確認（震盪低接做多）"
+    if "D_EMA50_DeepPB_SHORT" in reason:
+        return "順大勢(EMA50<EMA100)反彈觸 EMA50 強收陰確認（震盪高空不追跌）"
     return reason
 
 
@@ -1548,10 +1560,10 @@ def render_system_guide_html() -> str:
               <td>決定你抱不抱得住單！多幣種＋黃金＋美股低相關分散，就是為了把組合回撤壓低。</td>
             </tr>
             <tr>
-              <td><strong>時空雙檔動態止盈／止損</strong></td>
-              <td>依「四維去重傳導 × 交叉制衡否決 × 預期斜率鈍化（防利多/利空出盡） × BTC 位階蓄積」自動切換【🐟 震盪收割檔】與【🐋 大魚獵殺檔】（支援手動開關覆蓋）</td>
-              <td>震盪檔：0.80R 先減半鎖定整筆必賺（同步標示 0.65R 快收價）＋ 1.60R 尾倉限價全平 ＋ 衝高橫盤 6 根自動收割；大魚檔：2.5x ATR 寬吊燈長抱（6.5R 極值全平）</td>
-              <td>市場先炒預期：緊縮／寬鬆預期加速期放長線吃大魚；一旦預期見頂鈍化或偷跑後債市背離（Priced-in 賣事實），立刻切回震盪檔落袋為安。</td>
+              <td><strong>時空雙檔「開倉＋止盈」自適應引擎</strong></td>
+              <td>依「四維去重傳導 × 交叉制衡否決 × 預期斜率鈍化（防利多/利空出盡） × BTC 位階蓄積」自動切換【🐟 震盪收割檔】與【🐋 大魚獵殺檔】（支援手動開關覆蓋）；雙檔標的於震盪期同步將開倉從突破／追單切換為順勢深回踩（布林外軌 / EMA50 高空低接）</td>
+              <td>震盪開倉與出場：順大勢高空低接不追區間破位；0.80R 先減半鎖定整筆必賺（同步標示 0.65R 快收價）＋ 1.60R 尾倉限價全平 ＋ 衝高橫盤 6 根自動收割；大魚檔：追突破/右側回踩＋2.5x ATR 寬吊燈長抱（6.5R 極值全平）</td>
+              <td>市場先炒預期：緊縮／寬鬆預期加速期追趨勢吃大魚；一旦預期見頂鈍化或偷跑後債市背離（Priced-in 賣事實），立刻切回震盪檔改高空低接並落袋為安。</td>
             </tr>
             <tr>
               <td><strong>8H 等效資金費率</strong></td>
