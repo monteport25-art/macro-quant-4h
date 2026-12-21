@@ -28,7 +28,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -5485,5 +5485,602 @@ def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot
       </details>
     </div>
     """
+
+
+# ==============================================================================
+# 8. Per-Coin Catalyst & Tokenomics Event Radar (Live Google News RSS + Cache)
+# ==============================================================================
+
+@dataclass(frozen=True)
+class CoinCatalystItem:
+    symbol: str
+    published_utc: datetime
+    published_tw_str: str
+    title: str
+    source: str
+    url: str
+    category: str          # SECURITY_REG | UNLOCK_DILUTION | BUYBACK_BURN | UPGRADE_ETF | GOVERNANCE_OTHER
+    category_zh: str
+    impact: str            # BULLISH | BEARISH | NEUTRAL
+    impact_zh: str
+    impact_cls: str
+    age_hours: float
+
+
+@dataclass(frozen=True)
+class CoinCatalystProfile:
+    symbol: str
+    name_zh: str
+    tokenomics_note_zh: str
+    items: List[CoinCatalystItem]
+    net_bias: str          # BULLISH | BEARISH | MIXED | NEUTRAL
+    net_bias_zh: str
+    net_bias_cls: str
+    headline_summary_zh: str
+    has_urgent_72h: bool
+
+
+@dataclass(frozen=True)
+class CoinCatalystRadarSnapshot:
+    fetched_at_utc: datetime
+    source: str            # "live" | "cache" | "fallback"
+    profiles: Dict[str, CoinCatalystProfile]
+    total_hits: int
+    urgent_count: int
+
+
+_CATALYST_KW_QUERY = (
+    "(buyback OR burn OR \"fee switch\" OR \"token unlock\" OR unlock OR vesting OR emission "
+    "OR upgrade OR mainnet OR halving OR ETF OR hack OR exploit OR breach OR SEC OR lawsuit "
+    "OR delist OR partnership OR governance) when:14d"
+)
+
+COIN_CATALYST_CONFIGS: Dict[str, Dict[str, Any]] = {
+    "BTC": {
+        "name_zh": "比特幣 Bitcoin",
+        "query": f"(\"Bitcoin\" OR \"BTC ETF\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("bitcoin", "btc", "ibit", "fbtc"),
+        "tokenomics_note_zh": "總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置",
+    },
+    "ETH": {
+        "name_zh": "以太坊 Ethereum",
+        "query": f"(\"Ethereum\" OR \"ETH ETF\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("ethereum", "eth", "ether", "pectra", "fusaka"),
+        "tokenomics_note_zh": "EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案",
+    },
+    "SOL": {
+        "name_zh": "Solana",
+        "query": f"(\"Solana\" OR \"SOL ETF\" OR \"SIMD\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("solana", "sol ", "sol)", "simd", "firedancer"),
+        "tokenomics_note_zh": "高吞吐銷毀部分手續費 + 動態通膨遞減｜核心催化：SIMD 通膨減量投票、Firedancer 升級、ETF 審查",
+    },
+    "XRP": {
+        "name_zh": "瑞波 XRP",
+        "query": f"(\"XRP\" OR \"Ripple\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("xrp", "ripple", "rlusd"),
+        "tokenomics_note_zh": "每月固定託管解鎖（多數重新鎖回）+ 轉帳微量銷毀｜核心催化：託管釋出變化、監管訴訟、ETF 進度",
+    },
+    "ZEC": {
+        "name_zh": "Zcash",
+        "query": f"(\"Zcash\" OR \"ZEC\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("zcash", "zec", "electric coin", "zashi"),
+        "tokenomics_note_zh": "總量 2,100 萬枚・減半週期與 BTC 同步｜核心催化：隱私合規與監管/下架風險、開發基金治理升級",
+    },
+    "NEAR": {
+        "name_zh": "NEAR Protocol",
+        "query": f"(\"NEAR Protocol\" OR \"NEAR token\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("near protocol", "near token", "near ", "(near)", "chain abstraction"),
+        "tokenomics_note_zh": "手續費 70% 銷毀 + 鏈上通膨增發機制｜核心催化：AI/鏈抽象升級、ETF 資金流、安全事件與 OI 劇變",
+    },
+    "STRK": {
+        "name_zh": "Starknet",
+        "query": f"(\"Starknet\" OR \"STRK token\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("starknet", "strk", "starkware"),
+        "tokenomics_note_zh": "⚠️ 高關注定期代幣解鎖（團隊/投資人線性釋放）｜核心催化：月度解鎖賣壓、STRK 質押機制與生態激勵",
+    },
+    "AERO": {
+        "name_zh": "Aerodrome",
+        "query": f"(\"Aerodrome\" AND (crypto OR Base OR AERO)) {_CATALYST_KW_QUERY}",
+        "match_terms": ("aerodrome", "aero", "veaero", "base"),
+        "tokenomics_note_zh": "Base 鏈龍頭 DEX・veAERO 鎖倉與公開市場回購｜核心催化：大規模回購公告 vs 每週 Emission 增發速率",
+    },
+    "ZK": {
+        "name_zh": "ZKsync",
+        "query": f"(\"ZKsync\" OR \"ZK token\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("zksync", "zk token", "matter labs", "elastic chain"),
+        "tokenomics_note_zh": "⚠️ 高關注定期代幣解鎖（投資人/團隊懸崖釋放）｜核心催化：大額解鎖時點、Elastic Chain 升級與費率分配",
+    },
+    "WIF": {
+        "name_zh": "dogwifhat",
+        "query": f"(\"dogwifhat\" OR \"WIF token\" OR \"WIF coin\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("dogwifhat", "wif"),
+        "tokenomics_note_zh": "全流通迷因幣（無回購銷毀與團隊解鎖）｜核心催化：交易所上/下架、大戶鯨魚流向、社群情緒脈衝",
+    },
+    "ENA": {
+        "name_zh": "Ethena",
+        "query": f"(\"Ethena\" OR \"ENA token\" OR \"sENA\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("ethena", "ena", "usde", "sena", "fee switch"),
+        "tokenomics_note_zh": "⚠️ 定期代幣解鎖 + Fee Switch（費用開關/回購）預期｜核心催化：官方回購啟動或延後、USDe 規模與合作",
+    },
+}
+
+_NEG_BUYBACK_RE = re.compile(
+    r"\b("
+    r"without\s+(?:any\s+)?buybacks?|no\s+(?:more\s+)?buybacks?|ends?\s+buybacks?|halts?\s+buybacks?|"
+    r"pauses?\s+buybacks?|cancels?\s+buybacks?|stops?\s+buybacks?|suspends?\s+buybacks?|"
+    r"delays?\s+buybacks?|lacks?\s+buybacks?|without\s+(?:a\s+)?burn|no\s+burn|delays?\s+fee\s+switch"
+    r")\b",
+    re.I,
+)
+_SECURITY_REG_RE = re.compile(
+    r"\b("
+    r"hack|hacked|exploit|exploited|breach|security\s+breach|vulnerability|stolen|drained|rug\s*pull|"
+    r"delist|delisting|delisted|lawsuit|sued|indicted|subpoena|enforcement|wells\s+notice|"
+    r"sec\s+(?:sues|sued|charges|probes|investigates|cracks)|doj\s+(?:charges|probes)|bankrupt|insolvent|outage|halt"
+    r")\b",
+    re.I,
+)
+_UNLOCK_DILUTION_RE = re.compile(
+    r"\b("
+    r"token\s+unlock|cliff\s+unlock|massive\s+unlock|major\s+unlock|unlocks?\s+\$|\$\d[\d.,]*\s*[mkb]?\s+(?:token\s+)?unlock|"
+    r"upcoming\s+unlock|looms?\s+.*\bunlock|vesting\s+release|escrow\s+release|emission\s+hike|inflation\s+hike|"
+    r"new\s+supply|dilution|dump(?:s|ing)?\s+tokens?|releases?\s+\d[\d.,]*\s*[mkb]?\s+tokens?"
+    r")\b",
+    re.I,
+)
+_BUYBACK_BURN_RE = re.compile(
+    r"\b("
+    r"buyback|buybacks|buy\s*back|token\s+burn|burn\s+program|burned|burning|burns|"
+    r"fee\s+switch|supply\s+cut|deflationary|inflation\s+cut|inflation\s+reduction|revenue\s+share|repurchase"
+    r")\b",
+    re.I,
+)
+_ETF_OUTFLOW_RE = re.compile(
+    r"\b(etf\s+outflows?|outflows?\s+hit|record\s+outflows?|bleeds?\s+\$)\b",
+    re.I,
+)
+_UPGRADE_ETF_RE = re.compile(
+    r"\b("
+    r"etf\s+inflows?|etf\s+approval|approves?\s+etf|etf\s+launch|etf\s+filing|spot\s+etf|"
+    r"mainnet\s+launch|network\s+upgrade|hard\s+fork|upgrade\s+live|protocol\s+upgrade|"
+    r"halving|partnership|partners\s+with|integrates?\s+with|launches?\s+vault|opens?\s+.*\busers|"
+    r"sec\s+(?:approves|drops|ends|dismisses)|listing\s+on|listed\s+on"
+    r")\b",
+    re.I,
+)
+_GOV_OTHER_RE = re.compile(
+    r"\b(governance|proposal|vote|voting|simd|foundation|roadmap|unlock|emission|treasury|staking)\b",
+    re.I,
+)
+_RELEVANCE_CHECK_RE = re.compile(
+    r"\b(buyback|buybacks|buy\s*back|burn|burned|burns|burning|fee\s*switch|unlock|unlocks|unlocked|vesting|escrow|"
+    r"emission|emissions|inflation|deflation|halving|upgrade|mainnet|hard\s*fork|etf|hack|hacked|exploit|breach|"
+    r"sec|lawsuit|sued|delist|delisting|partnership|partners|governance|proposal|staking|vault|repurchase|outflow|inflow|simd)\b",
+    re.I,
+)
+
+
+def _classify_coin_catalyst(title: str, desc: str) -> Tuple[str, str, str, str, str]:
+    """
+    Classify a per-coin news headline into (category, category_zh, impact, impact_zh, impact_cls).
+    Handles negations (e.g., 'without buybacks', 'no buyback', 'ETF outflow') so skeptical headlines
+    are never misclassified as bullish buyback/burn catalysts.
+    """
+    text = f"{title or ''} {desc or ''}".strip()
+    if _NEG_BUYBACK_RE.search(text):
+        return ("GOVERNANCE_OTHER", "⚠️ 未啟動/暫停回購", "BEARISH", "偏空疑慮", "badge-red")
+    if _SECURITY_REG_RE.search(text):
+        return ("SECURITY_REG", "🚨 安全/監管風險", "BEARISH", "偏空風險", "badge-red")
+    if _ETF_OUTFLOW_RE.search(text):
+        return ("UPGRADE_ETF", "📉 ETF資金流出", "BEARISH", "偏空拋壓", "badge-red")
+    if _UNLOCK_DILUTION_RE.search(text):
+        return ("UNLOCK_DILUTION", "🔓 解鎖/增發拋壓", "BEARISH", "偏空供給", "badge-red")
+    if _BUYBACK_BURN_RE.search(text):
+        return ("BUYBACK_BURN", "🔥 回購/銷毀/通縮", "BULLISH", "偏多催化", "badge-green")
+    if _UPGRADE_ETF_RE.search(text):
+        if re.search(r"\b(etf\s+outflow|sec\s+sues|sec\s+charges|rejects?\s+etf|delays?\s+etf)\b", text, re.I):
+            return ("UPGRADE_ETF", "📉 ETF/監管逆風", "BEARISH", "偏空逆風", "badge-red")
+        return ("UPGRADE_ETF", "⚡ 升級/ETF/合作", "BULLISH", "偏多利好", "badge-green")
+    if _GOV_OTHER_RE.search(text):
+        return ("GOVERNANCE_OTHER", "🗳️ 治理/焦點動態", "NEUTRAL", "中性觀察", "badge-amber")
+    return ("GOVERNANCE_OTHER", "📰 個別幣焦點", "NEUTRAL", "中性觀察", "badge-slate")
+
+
+def _clean_rss_source_title(raw_title: str, source_el: Optional[ET.Element]) -> Tuple[str, str]:
+    title = (raw_title or "").strip()
+    src = (source_el.text or "").strip() if source_el is not None else ""
+    if " - " in title:
+        parts = title.rsplit(" - ", 1)
+        if not src and len(parts[1]) <= 40:
+            src = parts[1].strip()
+        if src and parts[1].strip().lower() == src.lower():
+            title = parts[0].strip()
+    return title, (src or "Crypto News")
+
+
+def _build_coin_catalyst_profile(
+    sym: str,
+    cfg: Dict[str, Any],
+    items: List[CoinCatalystItem],
+) -> CoinCatalystProfile:
+    bull = sum(1 for it in items if it.impact == "BULLISH")
+    bear = sum(1 for it in items if it.impact == "BEARISH")
+    has_urgent = any(it.age_hours <= 72.0 and it.impact in ("BULLISH", "BEARISH") for it in items)
+
+    if bull > 0 and bear > 0:
+        net_bias, net_bias_zh, net_bias_cls = "MIXED", "⚖️ 多空交錯", "badge-amber"
+    elif bull > 0:
+        net_bias, net_bias_zh, net_bias_cls = "BULLISH", "🔥 近期偏多催化", "badge-green"
+    elif bear > 0:
+        net_bias, net_bias_zh, net_bias_cls = "BEARISH", "🚨 近期偏空風險", "badge-red"
+    else:
+        net_bias, net_bias_zh, net_bias_cls = "NEUTRAL", "⚪ 近期平靜", "badge-slate"
+
+    if items:
+        top = items[0]
+        urg_tag = "【72H焦點】" if top.age_hours <= 72.0 else ""
+        headline_summary = f"{urg_tag}{top.category_zh}：{top.title[:68]}"
+    else:
+        headline_summary = "近 14 日無重大回購／銷毀／解鎖或安全異常快訊"
+
+    return CoinCatalystProfile(
+        symbol=sym,
+        name_zh=str(cfg.get("name_zh", sym)),
+        tokenomics_note_zh=str(cfg.get("tokenomics_note_zh", "")),
+        items=items,
+        net_bias=net_bias,
+        net_bias_zh=net_bias_zh,
+        net_bias_cls=net_bias_cls,
+        headline_summary_zh=headline_summary,
+        has_urgent_72h=has_urgent,
+    )
+
+
+def fetch_coin_catalysts_radar(
+    session: Optional[requests.Session],
+    now_utc: datetime,
+    symbols: Optional[Sequence[str]] = None,
+) -> CoinCatalystRadarSnapshot:
+    """
+    Live zero-API-key Per-Coin Catalyst & Tokenomics Event Radar via Google News RSS.
+    Concurrently fetches news for all 11 tracked crypto coins (buybacks, burns, unlocks,
+    emissions, upgrades, ETF flows, hacks/exploits, SEC/regulatory risks, governance).
+    Caches raw headlines locally with graceful cache/fallback degradation.
+    """
+    target_syms = [s for s in (symbols or list(COIN_CATALYST_CONFIGS.keys())) if s in COIN_CATALYST_CONFIGS]
+    cache_path = BASE_DIR / ".cache" / "fred" / "coin_catalysts_cache.json"
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; MacroQuantBot/2.5)"}
+    cutoff_utc = now_utc - timedelta(days=14)
+
+    def _fetch_one(sym: str) -> Tuple[str, List[Dict[str, str]], bool]:
+        cfg = COIN_CATALYST_CONFIGS[sym]
+        q_enc = requests.utils.quote(str(cfg["query"]), safe="")
+        url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-US&gl=US&ceid=US:en"
+        match_terms = tuple(str(t).lower() for t in cfg.get("match_terms", (sym.lower(),)))
+        rows: List[Dict[str, str]] = []
+        seen: set = set()
+        try:
+            sess_loc = requests.Session() if session is None else session
+            resp = sess_loc.get(url, timeout=6, headers=headers)
+            if resp.status_code != 200 or not resp.text:
+                return sym, [], False
+            txt = resp.content.decode("utf-8-sig", errors="ignore").strip()
+            root = ET.fromstring(txt)
+            for it in root.findall(".//item")[:8]:
+                raw_title = it.findtext("title") or ""
+                title, src_name = _clean_rss_source_title(raw_title, it.find("source"))
+                link = (it.findtext("link") or "").strip()
+                desc = re.sub(r"<[^>]+>", " ", (it.findtext("description") or "")).strip()
+                pub_raw = (it.findtext("pubDate") or "").strip()
+                if not title:
+                    continue
+                hay = f" {title.lower()} {desc.lower()} "
+                if not any(term in hay for term in match_terms):
+                    continue
+                if not _RELEVANCE_CHECK_RE.search(hay):
+                    continue
+                try:
+                    pub_dt = parsedate_to_datetime(pub_raw)
+                    pub_dt = pub_dt.replace(tzinfo=UTC_TZ) if pub_dt.tzinfo is None else pub_dt.astimezone(UTC_TZ)
+                except Exception:
+                    pub_dt = now_utc
+                if pub_dt < cutoff_utc:
+                    continue
+                dedup = re.sub(r"[^a-z0-9]", "", title.lower())[:44]
+                if dedup in seen:
+                    continue
+                seen.add(dedup)
+                rows.append({
+                    "published_iso": pub_dt.isoformat(),
+                    "title": title[:160],
+                    "desc": desc[:240],
+                    "source": src_name[:40],
+                    "url": link,
+                })
+            rows.sort(key=lambda r: r["published_iso"], reverse=True)
+            return sym, rows[:4], True
+        except Exception as exc:
+            logger.debug("Coin catalyst RSS skipped (%s): %s", sym, exc)
+            return sym, [], False
+
+    raw_by_sym: Dict[str, List[Dict[str, str]]] = {}
+    ok_count = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [pool.submit(_fetch_one, s) for s in target_syms]
+        for fut in concurrent.futures.as_completed(futs):
+            sym, rows, ok = fut.result()
+            if ok:
+                ok_count += 1
+                raw_by_sym[sym] = rows
+
+    source_mode = "live"
+    if ok_count > 0:
+        # Merge with existing cache for any individual coin that transiently failed
+        merged_cache: Dict[str, List[Dict[str, str]]] = {}
+        if cache_path.exists():
+            try:
+                old = json.loads(cache_path.read_text(encoding="utf-8"))
+                old_map = old.get("coins", {})
+                if isinstance(old_map, dict):
+                    merged_cache.update(old_map)
+            except Exception:
+                pass
+        for s in target_syms:
+            if s in raw_by_sym:
+                merged_cache[s] = raw_by_sym[s]
+            elif s in merged_cache:
+                raw_by_sym[s] = merged_cache[s]
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(
+                json.dumps({"fetched_at": now_utc.isoformat(), "coins": merged_cache}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+    elif cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            old_map = cached.get("coins", {})
+            if isinstance(old_map, dict):
+                raw_by_sym = {s: old_map.get(s, []) for s in target_syms}
+                source_mode = "cache"
+            else:
+                source_mode = "fallback"
+        except Exception:
+            source_mode = "fallback"
+    else:
+        source_mode = "fallback"
+
+    profiles: Dict[str, CoinCatalystProfile] = {}
+    total_hits = 0
+    urgent_count = 0
+    for sym in target_syms:
+        cfg = COIN_CATALYST_CONFIGS[sym]
+        items: List[CoinCatalystItem] = []
+        for entry in raw_by_sym.get(sym, []):
+            try:
+                pub_dt = datetime.fromisoformat(str(entry["published_iso"])).astimezone(UTC_TZ)
+            except Exception:
+                pub_dt = now_utc
+            if pub_dt < cutoff_utc:
+                continue
+            age_h = max(0.0, (now_utc - pub_dt).total_seconds() / 3600.0)
+            cat, cat_zh, imp, imp_zh, imp_cls = _classify_coin_catalyst(
+                str(entry.get("title", "")), str(entry.get("desc", ""))
+            )
+            items.append(CoinCatalystItem(
+                symbol=sym,
+                published_utc=pub_dt,
+                published_tw_str=pub_dt.astimezone(TW_TZ).strftime("%m-%d %H:%M"),
+                title=str(entry.get("title", "")),
+                source=str(entry.get("source", "News")),
+                url=str(entry.get("url", "")),
+                category=cat,
+                category_zh=cat_zh,
+                impact=imp,
+                impact_zh=imp_zh,
+                impact_cls=imp_cls,
+                age_hours=age_h,
+            ))
+        items.sort(key=lambda x: x.published_utc, reverse=True)
+        items = items[:4]
+        prof = _build_coin_catalyst_profile(sym, cfg, items)
+        profiles[sym] = prof
+        total_hits += len(items)
+        if prof.has_urgent_72h:
+            urgent_count += 1
+
+    logger.info(
+        "Coin Catalyst Radar (%s): %d coins scanned, %d headlines, %d urgent(72h).",
+        source_mode, len(profiles), total_hits, urgent_count,
+    )
+    return CoinCatalystRadarSnapshot(
+        fetched_at_utc=now_utc,
+        source=source_mode,
+        profiles=profiles,
+        total_hits=total_hits,
+        urgent_count=urgent_count,
+    )
+
+
+def _find_catalyst_conflict(prof: CoinCatalystProfile, signal_dir: str) -> Optional[CoinCatalystItem]:
+    """Return the newest catalyst conflicting with `signal_dir` ('LONG' vs BEARISH, 'SHORT' vs BULLISH)."""
+    if signal_dir == "SHORT":
+        for it in prof.items:
+            if it.impact == "BULLISH":
+                return it
+    elif signal_dir == "LONG":
+        for it in prof.items:
+            if it.impact == "BEARISH":
+                return it
+    return None
+
+
+def render_coin_catalyst_inline_html(
+    symbol: str,
+    radar: Optional[CoinCatalystRadarSnapshot],
+    signal_dir: str = "",
+) -> str:
+    """Compact per-coin catalyst & tokenomics block rendered inside each coin card."""
+    if radar is None or symbol not in radar.profiles:
+        return ""
+    prof = radar.profiles[symbol]
+    conflict_it = _find_catalyst_conflict(prof, signal_dir)
+    warn_html = ""
+    if conflict_it is not None:
+        dir_zh = "做空" if signal_dir == "SHORT" else "做多"
+        warn_html = (
+            f'<div class="cat-warn">⚠️ <b>反向催化警示</b>：目前偏<b>{dir_zh}</b>訊號，'
+            f'但近期偵測到「<b>{html.escape(conflict_it.category_zh)}</b>」'
+            f'（{html.escape(conflict_it.published_tw_str)}），請留意逆勢軋空／拋壓！</div>'
+        )
+    if prof.items:
+        top = prof.items[0]
+        urg_pill = '<span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span>' if top.age_hours <= 72.0 else ""
+        t_esc = html.escape(top.title[:84] + ("…" if len(top.title) > 84 else ""))
+        url_esc = html.escape(top.url, quote=True)
+        link_html = (
+            f'<a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="cat-link">{t_esc}</a>'
+            if top.url else f'<span>{t_esc}</span>'
+        )
+        news_row = (
+            f'<div class="cat-news-row">'
+            f'<span class="badge {top.impact_cls}" style="font-size:0.63rem;padding:1px 5px;">{html.escape(top.category_zh)}</span> '
+            f'{urg_pill}{link_html}'
+            f'<span class="muted" style="font-size:0.68rem;"> · {html.escape(top.published_tw_str)}</span>'
+            f'</div>'
+        )
+    else:
+        news_row = '<div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div>'
+
+    return (
+        f'<div class="cat-inline">'
+        f'{warn_html}'
+        f'{news_row}'
+        f'<div class="cat-memo muted">📌 {html.escape(prof.tokenomics_note_zh)}</div>'
+        f'</div>'
+    )
+
+
+def render_coin_catalysts_section_html(
+    radar: Optional[CoinCatalystRadarSnapshot],
+    active_directions: Optional[Dict[str, str]] = None,
+) -> str:
+    """Dedicated dashboard tab panel showing all 11 crypto coins' catalyst & tokenomics radar."""
+    if radar is None or not radar.profiles:
+        return (
+            '<div class="card"><div class="muted">'
+            '個別幣催化劑雷達暫無資料，將於下次排程自動抓取（回購 / 銷毀 / 解鎖 / 升級 / ETF / 風險事件）。'
+            '</div></div>'
+        )
+
+    act_dirs = active_directions or {}
+    src_zh = "即時 RSS" if radar.source == "live" else ("本機快取" if radar.source == "cache" else "備援基準")
+    fetched_tw = radar.fetched_at_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M UTC+8")
+
+    conflict_alerts: List[str] = []
+    cards_data: List[Tuple[int, str, CoinCatalystProfile, Optional[CoinCatalystItem]]] = []
+    for sym, prof in radar.profiles.items():
+        sig_d = act_dirs.get(sym, "")
+        c_it = _find_catalyst_conflict(prof, sig_d)
+        if c_it is not None:
+            d_zh = "做空" if sig_d == "SHORT" else "做多"
+            conflict_alerts.append(
+                f'<b>{html.escape(sym)}</b>（{d_zh} vs {html.escape(c_it.category_zh)}：{html.escape(c_it.title[:52])}）'
+            )
+        rank = 0 if c_it is not None else (1 if prof.has_urgent_72h else (2 if prof.items else 3))
+        cards_data.append((rank, sym, prof, c_it))
+
+    cards_data.sort(key=lambda x: (x[0], -(len(x[2].items)), x[1]))
+
+    alert_strip = ""
+    if conflict_alerts:
+        alert_strip = (
+            f'<div class="callout callout-danger" style="margin-bottom:12px;">'
+            f'⚠️ <strong>偵測到持倉／新訊號反向催化衝突：</strong>{" ｜ ".join(conflict_alerts)}'
+            f'</div>'
+        )
+    elif radar.urgent_count > 0:
+        alert_strip = (
+            f'<div class="callout callout-hold" style="margin-bottom:12px;">'
+            f'🔥 <strong>近 72 小時內共有 {radar.urgent_count} 檔加密貨幣出現高關注催化事件</strong>（僅供人工複核與倉位風險提醒，不破壞純量化回測一致性）。'
+            f'</div>'
+        )
+
+    cards_html: List[str] = []
+    for _, sym, prof, c_it in cards_data:
+        sig_d = act_dirs.get(sym, "")
+        sig_pill = ""
+        if sig_d == "LONG":
+            sig_pill = '<span class="badge badge-green" style="font-size:0.65rem;padding:1px 6px;">訊號：做多</span>'
+        elif sig_d == "SHORT":
+            sig_pill = '<span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;">訊號：做空</span>'
+
+        conflict_box = ""
+        if c_it is not None:
+            d_zh = "做空" if sig_d == "SHORT" else "做多"
+            conflict_box = (
+                f'<div class="cat-warn" style="margin-bottom:6px;">'
+                f'⚠️ <b>反向催化警示</b>：{html.escape(sym)} 目前為<b>{d_zh}</b>，'
+                f'但近期有「{html.escape(c_it.category_zh)}」訊號！</div>'
+            )
+
+        if prof.items:
+            li_parts = []
+            for it in prof.items:
+                urg = '<span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> ' if it.age_hours <= 72.0 else ""
+                url_esc = html.escape(it.url, quote=True)
+                t_esc = html.escape(it.title)
+                link_t = f'<a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="cat-link">{t_esc}</a>' if it.url else t_esc
+                li_parts.append(
+                    f'<div class="cat-item">'
+                    f'<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;">'
+                    f'<span class="badge {it.impact_cls}" style="font-size:0.62rem;padding:1px 5px;">{html.escape(it.category_zh)}</span>'
+                    f'{urg}<span class="muted" style="font-size:0.69rem;">{html.escape(it.published_tw_str)} · {html.escape(it.source)}</span>'
+                    f'</div>'
+                    f'<div style="font-size:0.78rem;line-height:1.42;">{link_t}</div>'
+                    f'</div>'
+                )
+            items_html = "".join(li_parts)
+        else:
+            items_html = '<div class="muted" style="font-size:0.77rem;padding:6px 0;">近 14 日無符合關鍵字（回購／銷毀／解鎖／升級／ETF／安全事件）的焦點新聞。</div>'
+
+        card_border = "border-color:rgba(245,158,11,0.55);" if c_it is not None else ("border-color:rgba(56,189,248,0.38);" if prof.has_urgent_72h else "")
+        cards_html.append(f"""
+        <div class="card" style="{card_border}">
+          <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+            <div>
+              <strong style="font-size:0.96rem;">{html.escape(sym)}</strong>
+              <span class="muted" style="font-size:0.76rem;margin-left:4px;">{html.escape(prof.name_zh)}</span>
+              {sig_pill}
+            </div>
+            <span class="badge {prof.net_bias_cls}" style="font-size:0.69rem;padding:2px 7px;">{html.escape(prof.net_bias_zh)}</span>
+          </div>
+          {conflict_box}
+          <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>{html.escape(prof.tokenomics_note_zh)}</div>
+          <div style="margin-top:6px;">{items_html}</div>
+        </div>
+        """)
+
+    return f"""
+    <div class="sec-head">
+      <div>
+        <h2>🪙 個別幣催化劑與代幣事件雷達（回購 / 銷毀 / 解鎖 / 升級 / 安全風險）</h2>
+        <div class="muted">涵蓋 11 檔追蹤幣種（BTC/ETH/SOL + 擴充 8 幣）｜資料來源：{html.escape(src_zh)}（Google News RSS 14 日滾動）｜更新：{html.escape(fetched_tw)}</div>
+      </div>
+    </div>
+    <div class="kpi-row">
+      <div class="kpi"><div class="k-lbl">追蹤幣種數</div><div class="k-val cyan">{len(radar.profiles)}</div></div>
+      <div class="kpi"><div class="k-lbl">14日命中催化快訊</div><div class="k-val">{radar.total_hits}</div></div>
+      <div class="kpi"><div class="k-lbl">72H 高關注幣種</div><div class="k-val {'neu' if radar.urgent_count > 0 else ''}">{radar.urgent_count}</div></div>
+      <div class="kpi"><div class="k-lbl">反向催化衝突警示</div><div class="k-val {'neg' if conflict_alerts else 'pos'}">{len(conflict_alerts)}</div></div>
+    </div>
+    {alert_strip}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:12px;">
+      {''.join(cards_html)}
+    </div>
+    """
+
 
 

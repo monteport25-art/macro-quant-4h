@@ -288,12 +288,14 @@ SQUEEZE_ASSETS: List[AssetConfig] = [
         requested_inst_id="SOL-USDT-SWAP",
         candidate_inst_ids=("SOL-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：低波布林蓄力(60Q25) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="ETH",
@@ -301,12 +303,14 @@ SQUEEZE_ASSETS: List[AssetConfig] = [
         requested_inst_id="ETH-USDT-SWAP",
         candidate_inst_ids=("ETH-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：低波布林蓄力(60Q25) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
 ]
 
@@ -331,12 +335,13 @@ DEEP_PB_ASSETS: List[AssetConfig] = [
         requested_inst_id="SOL-USDT-SWAP",
         candidate_inst_ids=("SOL-USDT-SWAP",),
         strategy="D_BB_TrendPB",
-        strategy_label="順勢深回踩布林外軌(EMA50/100)｜高空低接・2.5x ATR 追蹤｜總經+費率濾網",
+        strategy_label="順勢深回踩布林外軌(EMA50/100)｜高空低接・2.5x ATR 追蹤｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="ETH",
@@ -344,12 +349,13 @@ DEEP_PB_ASSETS: List[AssetConfig] = [
         requested_inst_id="ETH-USDT-SWAP",
         candidate_inst_ids=("ETH-USDT-SWAP",),
         strategy="D_EMA50_DeepPB",
-        strategy_label="順勢深回踩 EMA50 確認｜高空低接・2.5x ATR 追蹤｜總經+費率濾網",
+        strategy_label="順勢深回踩 EMA50 確認｜高空低接・2.5x ATR 追蹤｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
+        use_macro_chain_unlock=True,
     ),
 ]
 
@@ -412,12 +418,14 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="XRP-USDT-SWAP",
         candidate_inst_ids=("XRP-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜費率濾網",
-        use_macro_filter=False,
+        strategy_label="雙檔開倉｜大魚：低波布林蓄力(60Q25) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
+        use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="ZEC",
@@ -425,13 +433,14 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="ZEC-USDT-SWAP",
         candidate_inst_ids=("ZEC-USDT-SWAP",),
         strategy="B_RightPullback",
-        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：EMA50 深回踩高空低接｜獨立行情+費率濾網",
-        use_macro_filter=False,
+        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
+        use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
-        chop_strategy="D_EMA50_DeepPB",
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="NEAR",
@@ -439,12 +448,14 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="NEAR-USDT-SWAP",
         candidate_inst_ids=("NEAR-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜費率濾網",
-        use_macro_filter=False,
+        strategy_label="雙檔開倉｜大魚：低波布林蓄力(60Q25) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
+        use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=3,
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="STRK",
@@ -452,13 +463,14 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="STRK-USDT-SWAP",
         candidate_inst_ids=("STRK-USDT-SWAP",),
         strategy="A_Donchian",
-        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=5,
         chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="AERO",
@@ -466,13 +478,14 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="AERO-USDT-SWAP",
         candidate_inst_ids=("AERO-USDT-SWAP",),
         strategy="B_RightPullback",
-        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
         chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="ZK",
@@ -480,12 +493,14 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="ZK-USDT-SWAP",
         candidate_inst_ids=("ZK-USDT-SWAP",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜2.5x ATR 追蹤｜費率濾網",
-        use_macro_filter=False,
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
+        use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=6,
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="WIF",
@@ -493,12 +508,14 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="WIF-USDT-SWAP",
         candidate_inst_ids=("WIF-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="低波布林蓄力(60Q25)+EMA100｜2.5x ATR 追蹤｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：低波布林蓄力(60Q25) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="ENA",
@@ -506,21 +523,22 @@ EXPANSION_ASSETS: List[AssetConfig] = [
         requested_inst_id="ENA-USDT-SWAP",
         candidate_inst_ids=("ENA-USDT-SWAP",),
         strategy="A_Donchian",
-        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=4,
         chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
 ]
 
 # Clear liquidity tier & strategy role labels shown on each Expansion card (verified via OKX L2 depth & OI)
 EXPANSION_COIN_META: Dict[str, Dict[str, str]] = {
-    "XRP":  {"tier": "大深度藍籌",     "tier_cls": "badge-blue",  "note": "支付主流 · 全視窗低偏誤"},
-    "ZEC":  {"tier": "大深度低相關",   "tier_cls": "badge-blue",  "note": "相關性 0.46 · 獨立行情"},
-    "NEAR": {"tier": "大深度主流",     "tier_cls": "badge-blue",  "note": "全視窗全勝 · 獨立訊號"},
+    "XRP":  {"tier": "大深度藍籌",     "tier_cls": "badge-blue",  "note": "支付主流 · 主力同規雙檔"},
+    "ZEC":  {"tier": "大深度低相關",   "tier_cls": "badge-blue",  "note": "相關性 0.46 · 主力同規雙檔"},
+    "NEAR": {"tier": "大深度主流",     "tier_cls": "badge-blue",  "note": "全視窗全勝 · 主力同規雙檔"},
     "STRK": {"tier": "⭐ 中大盤獨角獸", "tier_cls": "badge-blue",  "note": "全視窗全勝 · 單筆宜 ≤$10K"},
     "AERO": {"tier": "薄盤口高爆發",   "tier_cls": "badge-amber", "note": "OI $2.7M · 單筆限小額 <$2K"},
     "ZK":   {"tier": "薄盤口高滑價",   "tier_cls": "badge-amber", "note": "OI $1.6M · 單筆限小額 <$2K"},
@@ -684,7 +702,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="NVDABUSDT",
         candidate_inst_ids=("NVDABUSDT",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜現貨僅做多 1x｜總經+財報防跳空",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -695,6 +713,8 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="NVDA",
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="MUB",
@@ -702,7 +722,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="MUBUSDT",
         candidate_inst_ids=("MUBUSDT",),
         strategy="C_VolSqueeze",
-        strategy_label="平日低波布林蓄力+EMA100｜現貨僅做多 1x｜總經+財報防跳空",
+        strategy_label="雙檔開倉｜大魚：平日低波布林蓄力 · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -713,6 +733,8 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="MU",
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="TSLAB",
@@ -720,7 +742,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="TSLABUSDT",
         candidate_inst_ids=("TSLABUSDT",),
         strategy="B_RightPullback",
-        strategy_label="右側 EMA21 回踩確認｜現貨僅做多 1x｜總經+財報防跳空",
+        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -731,6 +753,8 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="TSLA",
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="GOOGLB",
@@ -738,7 +762,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="GOOGLBUSDT",
         candidate_inst_ids=("GOOGLBUSDT",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜現貨僅做多 1x｜總經+財報防跳空",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -749,6 +773,8 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="GOOGL",
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="AMDB",
@@ -756,7 +782,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="AMDBUSDT",
         candidate_inst_ids=("AMDBUSDT",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜現貨僅做多 1x｜總經+財報防跳空",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -767,6 +793,8 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="AMD",
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="QQQB",
@@ -774,7 +802,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="QQQBUSDT",
         candidate_inst_ids=("QQQBUSDT",),
         strategy="A_Donchian",
-        strategy_label="唐奇安突破(20)+EMA100｜現貨僅做多 1x｜總經濾網",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -785,6 +813,8 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="",
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
 ]
 
@@ -1613,8 +1643,8 @@ def live_big_fish(direction: int, bf_long: bool, bf_short: bool) -> bool:
 
 
 def chop_gear_applies(is_gold: bool, venue: str) -> bool:
-    _ = is_gold
-    return venue == "OKX_SWAP"
+    _ = (is_gold, venue)
+    return True
 
 
 def chop_stall_harvest_hit(
@@ -2226,9 +2256,8 @@ def compute_dynamic_exit_targets(
         3) Climax Reversal Tightening (Gold low-beta regime): when `peak_r >= +2.0R`, bar extreme extends
            `>= 3.2x ATR` beyond EMA21, and candle closes opposite to trend, tightens to `1.35x ATR` with `+0.15R` floor.
     - Dual-Stage Dynamic Limit Take-Profit (`tp1_price` partial harvest, `tp2_price` extreme blow-off full exit):
-        * Gold (`is_gold=True`): TP1 (35%) = `max(2.4R, EMA21 ± 3.4 ATR)`; TP2 (100%) = `max(5.0R, EMA21 ± 5.5 ATR)`
-        * Binance Spot US Equities (`BINANCE_SPOT`): TP1 (30%) = `max(2.8R, EMA21 ± 3.8 ATR)`; TP2 (100%) = `max(6.5R, EMA21 ± 6.5 ATR)`
-        * Crypto Perps (`OKX_SWAP`): TP1 (25%) = `max(3.5R, EMA21 ± 4.5 ATR)`; TP2 (100%) = `max(9.0R, EMA21 ± 8.5 ATR)`
+        * Gold (`is_gold=True`): TP1 (35%) = `max(1.4R, EMA21 ± 3.0 ATR)`; TP2 (100%) = `max(3.2R, EMA21 ± 5.2 ATR)`
+        * All Non-Gold Assets (Crypto Perps & bStocks unified with Main): TP1 (25%) = `max(2.6R, EMA21 ± 4.2 ATR)`; TP2 (100%) = `max(6.5R, EMA21 ± 7.5 ATR)`
       Targets rise/fall dynamically with EMA21 every 4H bar (uncapped in steady trends, harvesting blow-off spikes).
     """
     if atr_i <= 0 or math.isnan(atr_i) or stop_dist <= 0 or math.isnan(ema21_i):
@@ -2255,11 +2284,6 @@ def compute_dynamic_exit_targets(
             mult = min(mult, 1.35)
             floor_r = 0.15
             sl_stage = "過熱轉折鎖利 1.35x"
-    elif venue == "BINANCE_SPOT":
-        r1, a1, tp1_frac = 1.5, 3.2, 0.30
-        r2, a2 = 3.5, 5.8
-        if tp1_done:
-            sl_stage = "已減倉30%續抱"
     else:
         r1, a1, tp1_frac = 2.6, 4.2, 0.25
         r2, a2 = 6.5, 7.5
@@ -3993,7 +4017,7 @@ def build_live_signal(
         tp1_pct_i = (
             int(round((GOLD_TACTICAL_TP1_FRAC if asset.is_gold else CHOP_TP1_FRAC) * 100))
             if is_chop_hold
-            else (35 if asset.is_gold else (30 if asset.venue == "BINANCE_SPOT" else 25))
+            else (35 if asset.is_gold else 25)
         )
         return LiveSignal(
             symbol=asset.symbol,
@@ -4104,8 +4128,9 @@ def build_live_signal(
     eff_bf_s_entry = eff_bf_s and (not lat_lb)
     raw_dir = int(signals_arr[-1])
     if asset.chop_strategy and _RADAR_OVERRIDE != "AUTO" and use_chop_g:
-        bf_last = int(compute_strategy_signals(df, asset.strategy, long_only=asset.long_only, block_weekend=asset.is_gold)[-1])
-        ch_last = int(compute_strategy_signals(df, asset.chop_strategy, long_only=asset.long_only, block_weekend=asset.is_gold)[-1])
+        bw_live = asset.is_gold or asset.venue == "BINANCE_SPOT"
+        bf_last = int(compute_strategy_signals(df, asset.strategy, long_only=asset.long_only, block_weekend=bw_live)[-1])
+        ch_last = int(compute_strategy_signals(df, asset.chop_strategy, long_only=asset.long_only, block_weekend=bw_live)[-1])
         l_ok_live = (bf_last == 1) if eff_bf_l else (ch_last == 1)
         s_ok_live = (bf_last == -1) if eff_bf_s_entry else (ch_last == -1)
         raw_dir = 1 if (l_ok_live and not s_ok_live) else (-1 if (s_ok_live and not l_ok_live) else 0)
@@ -4373,6 +4398,7 @@ def build_discord_embed_payload(
     vix_snap: Optional[qx.VixSnapshot] = None,
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
+    coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
 ) -> Dict[str, Any]:
     """
     Build 100% Traditional Chinese Discord Rich Embed payload across all 4 sleeves
@@ -4585,6 +4611,40 @@ def build_discord_embed_payload(
         )
     fields.append({"name": "📒 自動對帳帳本摘要", "value": "\n".join(ledger_lines)[:1020], "inline": False})
 
+    if coin_catalysts is not None and coin_catalysts.profiles:
+        active_dir_discord: Dict[str, str] = {}
+        for s_dc in list(signals) + list(expansion_signals or []) + list(squeeze_signals or []):
+            if s_dc.watch_only:
+                continue
+            if s_dc.action in ("LONG", "SHORT"):
+                active_dir_discord[s_dc.symbol] = s_dc.action
+            elif s_dc.action == "HOLDING" and s_dc.open_position_info:
+                d_dc = str(s_dc.open_position_info.get("direction", ""))
+                if d_dc in ("LONG", "SHORT"):
+                    active_dir_discord[s_dc.symbol] = d_dc
+        cat_lines: List[str] = []
+        for sym_c, prof_c in coin_catalysts.profiles.items():
+            if not prof_c.items:
+                continue
+            sig_d_c = active_dir_discord.get(sym_c, "")
+            is_active_c = bool(sig_d_c)
+            if not (prof_c.has_urgent_72h or is_active_c):
+                continue
+            top_c = prof_c.items[0]
+            conflict_c = qx._find_catalyst_conflict(prof_c, sig_d_c)
+            c_pfx = "⚠️ **反向警示** " if conflict_c is not None else ""
+            c_it_show = conflict_c if conflict_c is not None else top_c
+            t_short = c_it_show.title[:68] + ("…" if len(c_it_show.title) > 68 else "")
+            cat_lines.append(
+                f"{c_pfx}**{sym_c}**｜{c_it_show.category_zh}（{c_it_show.published_tw_str}）：{t_short}"
+            )
+        if cat_lines:
+            fields.append({
+                "name": "🪙 個別幣重大催化劑（回購 / 銷毀 / 解鎖 / 風險）",
+                "value": "\n".join(cat_lines[:8])[:1020],
+                "inline": False,
+            })
+
     if pages_url:
         fields.append({
             "name": "🔗 全中文互動戰情室（含每日財經日曆與指標白話百科）",
@@ -4666,6 +4726,7 @@ def send_notifications(
     vix_snap: Optional[qx.VixSnapshot] = None,
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
+    coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
 ) -> bool:
     """
     Send Discord Rich Embed & optional Telegram alerts across ALL 4 sleeves (Main, Squeeze, Expansion, Binance bStocks).
@@ -4727,6 +4788,7 @@ def send_notifications(
             vix_snap=vix_snap,
             radar_snap=radar_snap,
             gold_radar_snap=gold_radar_snap,
+            coin_catalysts=coin_catalysts,
         )
         try:
             resp = session.post(discord_webhook, json=payload, timeout=12)
@@ -4896,6 +4958,7 @@ def generate_html_report(
     gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
     asset_frames: Optional[Dict[str, pd.DataFrame]] = None,
     exp_frames: Optional[Dict[str, pd.DataFrame]] = None,
+    coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
 ) -> None:
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     updated_tw = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8")
@@ -4909,6 +4972,19 @@ def generate_html_report(
         else ("避險防禦收縮（空頭防禦・禁追多單）" if regime == "RISK_OFF" else "中性震盪觀察（多空雙向依訊號操作）")
     )
     score_pct = max(0.0, min(100.0, (macro_snap.lag1_score + 8.0) / 16.0 * 100.0))
+
+    active_dir_map: Dict[str, str] = {}
+    for s_dm in list(signals) + list(expansion_signals or []) + list(squeeze_signals or []):
+        if s_dm.watch_only:
+            continue
+        if s_dm.action in ("LONG", "SHORT"):
+            active_dir_map[s_dm.symbol] = s_dm.action
+        elif s_dm.action == "HOLDING" and s_dm.open_position_info:
+            d_dm = str(s_dm.open_position_info.get("direction", ""))
+            if d_dm in ("LONG", "SHORT"):
+                active_dir_map[s_dm.symbol] = d_dm
+    coin_catalysts_section_html = qx.render_coin_catalysts_section_html(coin_catalysts, active_dir_map)
+    cat_tab_cnt = coin_catalysts.urgent_count if coin_catalysts is not None else 0
 
     def _friendly_wait_reason(reason: str) -> str:
         return qx.translate_reason_zh(reason)
@@ -5069,8 +5145,9 @@ def generate_html_report(
             trend_lbl = "偏多（站上 EMA100）" if is_bull else "偏空（低於 EMA100）"
             trend_cls = "pos" if is_bull else "neg"
             live_assets_payload.append(asset_live_meta)
+            btc_cat_html = qx.render_coin_catalyst_inline_html(s.symbol, coin_catalysts, "")
             btc_watch_html = f"""
-            <div class="btc-strip" data-symbol="{sym_id}" data-inst="{html.escape(s.resolved_inst_id)}">
+            <div class="btc-strip" data-symbol="{sym_id}" data-inst="{html.escape(s.resolved_inst_id)}" style="flex-wrap:wrap;">
               <div class="btc-left">
                 <span class="badge badge-amber">大盤參考</span>
                 <strong>{sym_id}</strong>
@@ -5083,6 +5160,7 @@ def generate_html_report(
                 <span>OI <b>{oi_str}</b></span>
                 <span class="muted">（僅觀察不開單）</span>
               </div>
+              {f'<div style="width:100%;margin-top:4px;">{btc_cat_html}</div>' if btc_cat_html else ''}
             </div>
             """
             continue
@@ -5276,6 +5354,7 @@ def generate_html_report(
             </div>
           </div>
           {plan_html}
+          {qx.render_coin_catalyst_inline_html(s.symbol, coin_catalysts, active_dir_map.get(s.symbol, "")) if s.symbol != "GOLD" else ""}
           <details class="tech-details">
             <summary>📊 點擊展開技術指標與白話數據解讀</summary>
             <div class="ind-strip">
@@ -5601,6 +5680,15 @@ def generate_html_report(
             </div>
             """
         live_assets_payload.append(sq_meta)
+        sq_gear_cls = "badge-amber" if s.active_entry_gear_zh.startswith("🐋") else "badge-cyan"
+        sq_gear_html = (
+            f'<div style="margin-top:5px;font-size:0.72rem;"><span class="badge {sq_gear_cls}" style="font-size:0.67rem;padding:1px 6px;">{html.escape(s.active_entry_gear_zh)}</span></div>'
+            if s.active_entry_gear_zh else ""
+        )
+        sq_cat_html = (
+            qx.render_coin_catalyst_inline_html(s.symbol, coin_catalysts, active_dir_map.get(s.symbol, ""))
+            if s.symbol != "GOLD" else ""
+        )
         sq_cards_html.append(f"""
         <div class="sig-card {c_tone}" id="card-{dom_key}">
           <div class="sig-head">
@@ -5617,6 +5705,8 @@ def generate_html_report(
             </div>
           </div>
           {p_html}
+          {sq_gear_html}
+          {sq_cat_html}
         </div>
         """)
 
@@ -5896,6 +5986,7 @@ def generate_html_report(
           </div>
           {p_html}
           {role_note_html}
+          {qx.render_coin_catalyst_inline_html(s.symbol, coin_catalysts, active_dir_map.get(s.symbol, ""))}
           {oos_hint_html}
         </div>
         """)
@@ -6115,6 +6206,11 @@ def generate_html_report(
             """
 
         live_assets_payload.append(bs_live_meta)
+        bs_gear_cls = "badge-amber" if s.active_entry_gear_zh.startswith("🐋") else "badge-cyan"
+        bs_gear_html = (
+            f'<div style="margin-top:5px;font-size:0.72rem;"><span class="badge {bs_gear_cls}" style="font-size:0.67rem;padding:1px 6px;">{html.escape(s.active_entry_gear_zh)}</span></div>'
+            if s.active_entry_gear_zh else ""
+        )
         bs_cards_html.append(f"""
         <div class="sig-card {c_tone}" id="card-{dom_key}">
           <div class="sig-head">
@@ -6132,6 +6228,7 @@ def generate_html_report(
             </div>
           </div>
           {p_html}
+          {bs_gear_html}
           <div class="muted" style="font-size:0.74rem;margin-top:4px;">{html.escape(bmeta['note'])} ｜ {vol24_txt} · {sp_txt} ｜ {html.escape(earn_txt)}</div>
           {bs_oos_html}
         </div>
@@ -7174,6 +7271,27 @@ def generate_html_report(
       padding: 4px 9px; font-size: 0.74rem; color: #e2e8f0; display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;
     }}
     .ps-chip.ps-hot {{ border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.10); }}
+    .cat-inline {{
+      margin-top: 7px; padding: 6px 9px; border-radius: 8px;
+      background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border);
+      font-size: 0.72rem; line-height: 1.44;
+    }}
+    .cat-warn {{
+      margin-bottom: 4px; padding: 4px 7px; border-radius: 6px;
+      background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.52);
+      color: #fde68a; font-size: 0.72rem; line-height: 1.42;
+    }}
+    .cat-news-row {{ margin-bottom: 2px; color: #e2e8f0; }}
+    .cat-link {{ color: #7dd3fc; text-decoration: none; }}
+    .cat-link:hover {{ text-decoration: underline; }}
+    .cat-memo {{ font-size: 0.69rem; color: var(--muted); }}
+    .cat-memo-box {{
+      padding: 5px 8px; border-radius: 7px; background: var(--panel-2);
+      border: 1px dashed rgba(148, 163, 184, 0.25); font-size: 0.72rem; color: #cbd5e1; line-height: 1.45;
+    }}
+    .cat-item {{
+      padding: 6px 0; border-top: 1px solid rgba(148, 163, 184, 0.12);
+    }}
   </style>
 </head>
 <body>
@@ -7212,6 +7330,7 @@ def generate_html_report(
       <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 每日財經與財報日曆 ({len(blackout.calendar_items)})</button>
       <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A~P｜14套方案)</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經與恐慌指標 ({macro_snap.lag1_score:+.1f}分)</button>
+      <button class="tab-btn" id="tab-catalysts" onclick="switchTab('catalysts')">🪙 個別幣事件雷達 (72H:{cat_tab_cnt})</button>
       <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年盲測驗證 (盲測 {portfolio_oos.total_return_pct:+.1f}%)</button>
       <button class="tab-btn" id="tab-guide" onclick="switchTab('guide')">📖 指標白話百科與指南</button>
     </div>
@@ -7434,6 +7553,10 @@ def generate_html_report(
     <div class="tab-panel" id="panel-calendar">
       {calendar_digest_html}
       {interactive_calendar_html}
+    </div>
+
+    <div class="tab-panel" id="panel-catalysts">
+      {coin_catalysts_section_html}
     </div>
 
     <div class="tab-panel" id="panel-backtest">
@@ -8327,6 +8450,11 @@ def main() -> int:
     )
     set_spatiotemporal_gear_map(radar_snap)
     set_gold_macro_radar_map(gold_radar_snap)
+    coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None
+    try:
+        coin_catalysts = qx.fetch_coin_catalysts_radar(session=None, now_utc=now_utc)
+    except Exception as exc:
+        logger.warning("Coin Catalyst Radar skipped: %s", exc)
 
     # Map next upcoming stock earnings date string per bStock symbol for card display
     next_earn_by_bstock: Dict[str, str] = {}
@@ -8472,7 +8600,7 @@ def main() -> int:
     squeeze_backtests: Dict[str, AssetBacktestPair] = {}
     for sq_asset in SQUEEZE_ASSETS:
         df_sq = asset_frames[sq_asset.symbol]
-        sq_sigs = compute_strategy_signals(df_sq, sq_asset.strategy, block_weekend=sq_asset.is_gold)
+        sq_sigs = compute_asset_signals(df_sq, sq_asset, block_weekend=sq_asset.is_gold)
         squeeze_signals_map[sq_asset.symbol] = sq_sigs
         lat = df_sq.iloc[-1]
         bw_val = float(lat["bb_width"]) if not pd.isna(lat["bb_width"]) else None
@@ -8548,7 +8676,7 @@ def main() -> int:
     dp_backtests: Dict[str, AssetBacktestPair] = {}
     for dp_asset in DEEP_PB_ASSETS:
         df_dp = asset_frames[dp_asset.symbol]
-        dp_sigs = compute_strategy_signals(df_dp, dp_asset.strategy, block_weekend=dp_asset.is_gold)
+        dp_sigs = compute_asset_signals(df_dp, dp_asset, block_weekend=dp_asset.is_gold)
         dp_signals_map[dp_asset.symbol] = dp_sigs
         tot_dp = len(df_dp)
         spl_dp = WARMUP_BARS + int((tot_dp - WARMUP_BARS) * IS_RATIO)
@@ -8824,7 +8952,7 @@ def main() -> int:
         df_b = b_loc.fetch_confirmed_4h_candles(inst_id, target_bars=2000)
         df_b = compute_indicators_and_align_macro(df_b, macro_snap)
         df_b = qx.apply_bstock_weekday_normalization(df_b)
-        sigs_b = compute_strategy_signals(df_b, b_asset.strategy, long_only=True, block_weekend=True)
+        sigs_b = compute_asset_signals(df_b, b_asset, long_only=True, block_weekend=True)
         qv, sp = b_loc.fetch_24h_quote_volume_and_spread(inst_id)
         act_b = b_loc.fetch_active_4h_candle(inst_id)
         return b_asset.symbol, inst_id, df_b, sigs_b, qv, sp, act_b
@@ -8903,7 +9031,7 @@ def main() -> int:
     bstocks_live_signals: List[LiveSignal] = []
     for bs_asset in BSTOCKS_ASSETS:
         # Use raw bidirectional signals array for live display so short triggers explain SPOT_LONG_ONLY_NO_SHORT cleanly
-        raw_bs_sigs = compute_strategy_signals(bs_frames[bs_asset.symbol], bs_asset.strategy, long_only=False)
+        raw_bs_sigs = compute_asset_signals(bs_frames[bs_asset.symbol], bs_asset, long_only=False, block_weekend=True)
         bs_sig = build_live_signal(
             df=bs_frames[bs_asset.symbol],
             signals_arr=raw_bs_sigs,
@@ -9018,6 +9146,7 @@ def main() -> int:
         gold_radar_snap=gold_radar_snap,
         asset_frames=asset_frames,
         exp_frames=exp_frames,
+        coin_catalysts=coin_catalysts,
     )
 
     # 9. Discord Rich Embed & Optional Telegram Push (covering ALL 4 sleeves!)
@@ -9042,6 +9171,7 @@ def main() -> int:
         vix_snap=vix_snap,
         radar_snap=radar_snap,
         gold_radar_snap=gold_radar_snap,
+        coin_catalysts=coin_catalysts,
     )
 
     # 10. Print Terminal Acceptance Report
