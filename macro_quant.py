@@ -203,6 +203,7 @@ class AssetConfig:
     asset_max_leverage: float = MAX_LEVERAGE
     underlying_ticker: str = ""
     chop_strategy: str = ""        # Optional chop-regime entry strategy (auto-switched with dual-gear radar)
+    use_macro_chain_unlock: bool = False  # 5-link macro causal chain early unlock (promoted from Plan P)
 
 
 ASSETS: List[AssetConfig] = [
@@ -212,13 +213,14 @@ ASSETS: List[AssetConfig] = [
         requested_inst_id="XAUT-USDT-SWAP",
         candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
         strategy="H_DC20_SQZ",
-        strategy_label="雙檔開倉｜大魚：COMEX有效盤突破(20)+蓄力 · 震盪空：EMA50深回踩高空｜多單大魚・戰術空0.48R鎖盈",
+        strategy_label="雙檔開倉｜大魚：COMEX有效盤突破(20)+蓄力 · 震盪空：EMA50深回踩高空｜大局因果前瞻解鎖",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=True,
         watch_only=False,
         price_decimals=2,
         chop_strategy="D_EMA50_DeepPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="SOL",
@@ -226,13 +228,14 @@ ASSETS: List[AssetConfig] = [
         requested_inst_id="SOL-USDT-SWAP",
         candidate_inst_ids=("SOL-USDT-SWAP",),
         strategy="B_RightPullback",
-        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
         chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="ETH",
@@ -240,13 +243,14 @@ ASSETS: List[AssetConfig] = [
         requested_inst_id="ETH-USDT-SWAP",
         candidate_inst_ids=("ETH-USDT-SWAP",),
         strategy="A_Donchian",
-        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜總經+費率濾網",
+        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
         chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=True,
     ),
     AssetConfig(
         symbol="BTC",
@@ -349,48 +353,53 @@ DEEP_PB_ASSETS: List[AssetConfig] = [
     ),
 ]
 
-# Shadow Macro Causal Chain Forward Sleeve (parallel live arena ledger: docs/lead_inflect_signals.csv)
-# Uses strictly zero-lookahead 5-link macro causal chain (Oil -> CPI -> NFP -> Yields -> DXY/Credit x BTC Pos)
-# to unlock high-conviction top shorts & bottom longs before lagging macro regime flips.
+# Shadow Pure-Lagging Baseline Sleeve (old Plan A kept in parallel arena ledger: docs/lead_inflect_signals.csv)
+# Compares pure lagging macro regime against the promoted main strategy (5-link macro causal chain unlock).
 LEAD_INFLECT_ASSETS: List[AssetConfig] = [
     AssetConfig(
         symbol="GOLD",
-        name="Gold Perpetual (大局因果)",
+        name="Gold Perpetual (原版對照)",
         requested_inst_id="XAUT-USDT-SWAP",
         candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
-        strategy="E_MacroChain",
-        strategy_label="大局因果鏈前瞻解鎖｜高位通膨緊縮提前放空・低位降溫寬鬆提前做多",
-        use_macro_filter=False,
+        strategy="H_DC20_SQZ",
+        strategy_label="純滯後總經對照組（不含5環因果前瞻解鎖）｜COMEX有效盤突破+蓄力",
+        use_macro_filter=True,
         use_funding_filter=False,
         is_gold=True,
         watch_only=False,
         price_decimals=2,
+        chop_strategy="D_EMA50_DeepPB",
+        use_macro_chain_unlock=False,
     ),
     AssetConfig(
         symbol="SOL",
-        name="Solana (大局因果)",
+        name="Solana (原版對照)",
         requested_inst_id="SOL-USDT-SWAP",
         candidate_inst_ids=("SOL-USDT-SWAP",),
-        strategy="E_MacroChain",
-        strategy_label="大局因果鏈前瞻解鎖｜高位通膨緊縮提前放空・低位降溫寬鬆提前做多",
-        use_macro_filter=False,
+        strategy="B_RightPullback",
+        strategy_label="純滯後總經對照組（不含5環因果前瞻解鎖）｜右側EMA21回踩",
+        use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=False,
     ),
     AssetConfig(
         symbol="ETH",
-        name="Ethereum (大局因果)",
+        name="Ethereum (原版對照)",
         requested_inst_id="ETH-USDT-SWAP",
         candidate_inst_ids=("ETH-USDT-SWAP",),
-        strategy="E_MacroChain",
-        strategy_label="大局因果鏈前瞻解鎖｜高位通膨緊縮提前放空・低位降溫寬鬆提前做多",
-        use_macro_filter=False,
+        strategy="A_Donchian",
+        strategy_label="純滯後總經對照組（不含5環因果前瞻解鎖）｜唐奇安突破(20)",
+        use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
+        chop_strategy="D_BB_TrendPB",
+        use_macro_chain_unlock=False,
     ),
 ]
 
@@ -523,11 +532,11 @@ EXPANSION_COIN_META: Dict[str, Dict[str, str]] = {
 ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     {
         "code": "A",
-        "name": "方案 A｜現行趨勢組",
-        "desc": "GOLD / SOL / ETH 全線雙檔開倉（大魚追突破・震盪改順勢高空低接）",
+        "name": "現行主帳本｜大局因果鏈前瞻",
+        "desc": "現行主帳本：GOLD / SOL / ETH 雙檔開倉 ＋ 5環大局因果鏈前瞻解鎖 ＋ 幣圈地板禁追破位空（保留反彈高空與黃金空單）",
         "risk_pct": 0.02,
         "slots": [("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH")],
-        "tag": "現行主帳本",
+        "tag": "⭐ 現行主帳本",
     },
     {
         "code": "B",
@@ -658,11 +667,11 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     },
     {
         "code": "P",
-        "name": "方案 P｜大局因果鏈前瞻戰隊",
-        "desc": "以「油價→CPI→非農→美債實質利率→美元×信用 × BTC位階」5環因果鏈提前解鎖高位做空／低位做多（與方案 A 同 2% 風險盲測 PK）",
+        "name": "方案 P｜純滯後總經對照組（原版方案A）",
+        "desc": "不含5環大局因果鏈前瞻解鎖的純滯後總經版本，供與現行主帳本同 2% 風險盲測對照",
         "risk_pct": 0.02,
         "slots": [("LEAD_INFLECT", "GOLD"), ("LEAD_INFLECT", "SOL"), ("LEAD_INFLECT", "ETH")],
-        "tag": "🧭 大局因果實驗池",
+        "tag": "📊 原版對照池",
     },
 ]
 
@@ -2037,8 +2046,15 @@ def compute_asset_signals(
     bfs_col = "gold_bf_short" if asset.is_gold else "big_fish_short"
     bfl = df[bfl_col].to_numpy(dtype=bool) if bfl_col in df.columns else np.ones(len(df), dtype=bool)
     bfs = df[bfs_col].to_numpy(dtype=bool) if bfs_col in df.columns else np.full(len(df), not asset.is_gold, dtype=bool)
+    # Crypto-only Late-Bear Floor Guard: block breakdown-chasing shorts when oil already cooled & BTC at floor,
+    # keeping rebound-to-resistance shorts (chop_strategy) and GOLD shorts intact!
+    if asset.use_macro_chain_unlock and (not asset.is_gold) and "chain_late_bear" in df.columns:
+        lb = df["chain_late_bear"].to_numpy(dtype=bool)
+        s_eff_bf = bfs & (~lb)
+    else:
+        s_eff_bf = bfs
     l_ok = np.where(bfl, bf_sig == 1, chop_sig == 1)
-    s_ok = np.where(bfs, bf_sig == -1, chop_sig == -1)
+    s_ok = np.where(s_eff_bf, bf_sig == -1, chop_sig == -1)
     out = np.zeros(len(df), dtype=np.int8)
     out[l_ok & (~s_ok)] = 1
     out[s_ok & (~l_ok)] = -1
@@ -2108,23 +2124,40 @@ def check_macro_and_funding_gate(
     asset: AssetConfig,
     macro_regime: str,
     funding_rate: Optional[float],
+    chain_top_short: bool = False,
+    chain_bot_long: bool = False,
 ) -> Tuple[bool, str]:
     """
     Filter check:
     - GOLD (`asset.is_gold=True`): Decoupled Gold Dual-Channel Macro Radar (`GOLD_BEAR` blocks LONG; `GOLD_BULL` blocks SHORT).
     - Crypto / bStocks: Wall Street `RISK_OFF` blocks LONG; `RISK_ON` blocks SHORT; extreme funding blocks crowded side.
+    - When `asset.use_macro_chain_unlock=True` (promoted main strategy), the zero-lookahead 5-link macro causal chain
+      can unlock high-conviction top shorts (`chain_top_short`) and bottom longs (`chain_bot_long`) before lagging macro flips.
     """
+    chain_unlock_tag = ""
     if asset.use_macro_filter:
         if asset.is_gold:
             if direction == 1 and macro_regime == "GOLD_BEAR":
-                return (False, "BLOCKED: GOLD_MACRO_BEAR_NO_LONG")
+                if asset.use_macro_chain_unlock and chain_bot_long:
+                    chain_unlock_tag = "MACRO_CHAIN_BOTTOM_LONG_UNLOCK"
+                else:
+                    return (False, "BLOCKED: GOLD_MACRO_BEAR_NO_LONG")
             if direction == -1 and macro_regime == "GOLD_BULL":
-                return (False, "BLOCKED: GOLD_MACRO_BULL_NO_SHORT")
+                if asset.use_macro_chain_unlock and chain_top_short:
+                    chain_unlock_tag = "MACRO_CHAIN_TOP_SHORT_UNLOCK"
+                else:
+                    return (False, "BLOCKED: GOLD_MACRO_BULL_NO_SHORT")
         else:
             if direction == 1 and macro_regime == "RISK_OFF":
-                return (False, "BLOCKED: MACRO_RISK_OFF_NO_LONG")
+                if asset.use_macro_chain_unlock and chain_bot_long:
+                    chain_unlock_tag = "MACRO_CHAIN_BOTTOM_LONG_UNLOCK"
+                else:
+                    return (False, "BLOCKED: MACRO_RISK_OFF_NO_LONG")
             if direction == -1 and macro_regime == "RISK_ON":
-                return (False, "BLOCKED: MACRO_RISK_ON_NO_SHORT")
+                if asset.use_macro_chain_unlock and chain_top_short:
+                    chain_unlock_tag = "MACRO_CHAIN_TOP_SHORT_UNLOCK"
+                else:
+                    return (False, "BLOCKED: MACRO_RISK_ON_NO_SHORT")
 
     if asset.use_funding_filter and funding_rate is not None and not math.isnan(funding_rate):
         if direction == 1 and funding_rate >= FUNDING_CROWDED_LONG:
@@ -2132,6 +2165,8 @@ def check_macro_and_funding_gate(
         if direction == -1 and funding_rate <= FUNDING_CROWDED_SHORT:
             return (False, f"BLOCKED: FUNDING_CROWDED_SHORT ({funding_rate*100:+.3f}%)")
 
+    if chain_unlock_tag:
+        return (True, chain_unlock_tag)
     if not asset.use_macro_filter:
         tag = "INDEPENDENT_PASS"
     elif asset.is_gold:
@@ -2377,6 +2412,8 @@ def run_single_asset_segment(
     regimes = df[reg_col].to_numpy()
     bf_longs = (df[bfl_col] if bfl_col in df.columns else pd.Series(True, index=df.index)).to_numpy()
     bf_shorts = (df[bfs_col] if bfs_col in df.columns else pd.Series(True, index=df.index)).to_numpy()
+    ch_top_s = (df["chain_top_short"] if "chain_top_short" in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
+    ch_bot_l = (df["chain_bot_long"] if "chain_bot_long" in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
     use_chop = chop_gear_applies(asset.is_gold, asset.venue)
 
     period_str = (
@@ -2541,7 +2578,11 @@ def run_single_asset_segment(
             if asset.long_only and raw_dir == -1:
                 raw_dir = 0
             if raw_dir != 0:
-                allowed, _ = check_macro_and_funding_gate(raw_dir, asset, str(regimes[i]), None)
+                allowed, _ = check_macro_and_funding_gate(
+                    raw_dir, asset, str(regimes[i]), None,
+                    chain_top_short=bool(ch_top_s[i]),
+                    chain_bot_long=bool(ch_bot_l[i]),
+                )
                 if allowed:
                     pending_dir = raw_dir
                 else:
@@ -2601,6 +2642,8 @@ def run_combined_portfolio_backtest(
         bfs_col = "gold_bf_short" if (asset.is_gold and "gold_bf_short" in df.columns) else "big_fish_short"
         has_bf_l = bfl_col in df.columns
         has_bf_s = bfs_col in df.columns
+        has_ch_s = "chain_top_short" in df.columns
+        has_ch_l = "chain_bot_long" in df.columns
         lookup: Dict[int, Dict[str, Any]] = {}
         for idx in range(WARMUP_BARS, len(df)):
             ts = int(df["ts_ms"].iloc[idx])
@@ -2619,6 +2662,8 @@ def run_combined_portfolio_backtest(
                 "bf_s": bool(df[bfs_col].iloc[idx]) if has_bf_s else True,
                 "prev_bf_l": bool(df[bfl_col].iloc[idx - 1]) if has_bf_l else True,
                 "prev_bf_s": bool(df[bfs_col].iloc[idx - 1]) if has_bf_s else True,
+                "ch_top_s": bool(df["chain_top_short"].iloc[idx]) if has_ch_s else False,
+                "ch_bot_l": bool(df["chain_bot_long"].iloc[idx]) if has_ch_l else False,
                 "open_utc": df["open_time_utc"].iloc[idx],
                 "close_utc": df["close_time_utc"].iloc[idx],
             }
@@ -2794,7 +2839,11 @@ def run_combined_portfolio_backtest(
                 if positions[sym] is None and step_i < n_ts - 1:
                     raw_dir = bar["sig"]
                     if raw_dir != 0:
-                        allowed, _ = check_macro_and_funding_gate(raw_dir, asset, bar["regime"], None)
+                        allowed, _ = check_macro_and_funding_gate(
+                            raw_dir, asset, bar["regime"], None,
+                            chain_top_short=bool(bar.get("ch_top_s", False)),
+                            chain_bot_long=bool(bar.get("ch_bot_l", False)),
+                        )
                         if allowed:
                             pending[sym] = raw_dir
                         else:
@@ -2873,6 +2922,8 @@ def run_arena_portfolio_backtest(
         bfs_col = "gold_bf_short" if (asset.is_gold and "gold_bf_short" in df.columns) else "big_fish_short"
         has_bf_l = bfl_col in df.columns
         has_bf_s = bfs_col in df.columns
+        has_ch_s = "chain_top_short" in df.columns
+        has_ch_l = "chain_bot_long" in df.columns
         lu: Dict[int, Dict[str, Any]] = {}
         for idx in range(WARMUP_BARS, len(df)):
             ts = int(df["ts_ms"].iloc[idx])
@@ -2891,6 +2942,8 @@ def run_arena_portfolio_backtest(
                 "bf_s": bool(df[bfs_col].iloc[idx]) if has_bf_s else True,
                 "prev_bf_l": bool(df[bfl_col].iloc[idx - 1]) if has_bf_l else True,
                 "prev_bf_s": bool(df[bfs_col].iloc[idx - 1]) if has_bf_s else True,
+                "ch_top_s": bool(df["chain_top_short"].iloc[idx]) if has_ch_s else False,
+                "ch_bot_l": bool(df["chain_bot_long"].iloc[idx]) if has_ch_l else False,
             }
         bar_lookup[slot_id] = lu
 
@@ -3068,7 +3121,11 @@ def run_arena_portfolio_backtest(
                     if asset.long_only and raw_dir == -1:
                         raw_dir = 0
                     if raw_dir != 0:
-                        allowed, _ = check_macro_and_funding_gate(raw_dir, asset, bar["regime"], None)
+                        allowed, _ = check_macro_and_funding_gate(
+                            raw_dir, asset, bar["regime"], None,
+                            chain_top_short=bool(bar.get("ch_top_s", False)),
+                            chain_bot_long=bool(bar.get("ch_bot_l", False)),
+                        )
                         if allowed:
                             pending[slot_id] = raw_dir
                         else:
@@ -3168,7 +3225,7 @@ def compute_arena_live_stats(
                 elif sleeve_tag == "BSTOCKS":
                     short_tag = "美股現貨"
                 elif sleeve_tag == "LEAD_INFLECT":
-                    short_tag = "大局因果"
+                    short_tag = "原版對照"
                 elif sleeve_tag == "EXPANSION":
                     st_name = r.get("strategy", "")
                     if st_name == "C_VolSqueeze":
@@ -4043,21 +4100,23 @@ def build_live_signal(
             active_entry_gear_zh=entry_gear_zh,
         )
 
+    lat_lb = bool(latest.get("chain_late_bear", False)) if (asset.use_macro_chain_unlock and not asset.is_gold) else False
+    eff_bf_s_entry = eff_bf_s and (not lat_lb)
     raw_dir = int(signals_arr[-1])
     if asset.chop_strategy and _RADAR_OVERRIDE != "AUTO" and use_chop_g:
         bf_last = int(compute_strategy_signals(df, asset.strategy, long_only=asset.long_only, block_weekend=asset.is_gold)[-1])
         ch_last = int(compute_strategy_signals(df, asset.chop_strategy, long_only=asset.long_only, block_weekend=asset.is_gold)[-1])
         l_ok_live = (bf_last == 1) if eff_bf_l else (ch_last == 1)
-        s_ok_live = (bf_last == -1) if eff_bf_s else (ch_last == -1)
+        s_ok_live = (bf_last == -1) if eff_bf_s_entry else (ch_last == -1)
         raw_dir = 1 if (l_ok_live and not s_ok_live) else (-1 if (s_ok_live and not l_ok_live) else 0)
 
     if asset.chop_strategy:
         if raw_dir == 1:
             eff_entry_strategy = asset.strategy if eff_bf_l else asset.chop_strategy
         elif raw_dir == -1:
-            eff_entry_strategy = asset.strategy if eff_bf_s else asset.chop_strategy
+            eff_entry_strategy = asset.strategy if eff_bf_s_entry else asset.chop_strategy
         else:
-            eff_entry_strategy = asset.chop_strategy if ((not eff_bf_l) and (not eff_bf_s)) else asset.strategy
+            eff_entry_strategy = asset.chop_strategy if ((not eff_bf_l) and (not eff_bf_s_entry)) else asset.strategy
     else:
         eff_entry_strategy = asset.strategy
 
@@ -4073,7 +4132,9 @@ def build_live_signal(
 
     if raw_dir != 0:
         allowed, gate_reason = check_macro_and_funding_gate(
-            raw_dir, asset, bar_macro_regime, live_funding
+            raw_dir, asset, bar_macro_regime, live_funding,
+            chain_top_short=bool(latest.get("chain_top_short", False)),
+            chain_bot_long=bool(latest.get("chain_bot_long", False)),
         )
         if not allowed:
             action = "WAIT"
@@ -6654,6 +6715,8 @@ def generate_html_report(
             bf_s = bool(lat["gold_bf_short"]) if (a_cfg.is_gold and "gold_bf_short" in df_p.columns) else (
                 bool(lat["big_fish_short"]) if "big_fish_short" in df_p.columns else (not a_cfg.is_gold)
             )
+            if a_cfg.use_macro_chain_unlock and (not a_cfg.is_gold) and bool(lat.get("chain_late_bear", False)):
+                bf_s = False
             st_long = a_cfg.strategy if (bf_l or not a_cfg.chop_strategy) else a_cfg.chop_strategy
             st_short = a_cfg.strategy if (bf_s or not a_cfg.chop_strategy) else a_cfg.chop_strategy
 
@@ -6671,7 +6734,11 @@ def generate_html_report(
 
             best_dir_cand: Optional[Dict[str, Any]] = None
             for dir_i, st_name in ((1, st_long), (-1, st_short)):
-                ok_gate, _ = check_macro_and_funding_gate(dir_i, a_cfg, eff_reg, None)
+                ok_gate, _ = check_macro_and_funding_gate(
+                    dir_i, a_cfg, eff_reg, None,
+                    chain_top_short=bool(lat.get("chain_top_short", False)),
+                    chain_bot_long=bool(lat.get("chain_bot_long", False)),
+                )
                 if not ok_gate:
                     continue
                 trig_p: Optional[float] = None
@@ -7088,6 +7155,14 @@ def generate_html_report(
       font-size: 0.77rem; color: #fde68a; line-height: 1.5; padding: 6px 10px; margin-bottom: 9px;
       border-radius: 8px; background: rgba(245, 158, 11, 0.08); border: 1px dashed rgba(245, 158, 11, 0.40);
     }}
+    .ne-preest-box {{
+      margin-bottom: 9px; padding: 8px 11px; border-radius: 9px;
+      background: rgba(56, 189, 248, 0.07); border: 1px solid rgba(56, 189, 248, 0.34);
+    }}
+    .ne-preest-head {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.79rem; margin-bottom: 4px; color: #f8fafc; }}
+    .ne-preest-range {{ font-size: 0.78rem; color: #cbd5e1; white-space: nowrap; }}
+    .ne-preest-body {{ font-size: 0.76rem; color: #dbeafe; line-height: 1.5; margin-bottom: 3px; }}
+    .ne-preest-verdict {{ font-size: 0.76rem; color: #f8fafc; line-height: 1.48; font-weight: 600; }}
     .presignal-strip {{
       background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--amber);
       border-radius: 10px; padding: 9px 12px; margin-bottom: 12px;
@@ -8534,14 +8609,13 @@ def main() -> int:
         dp_ledger_rows, dp_live_signals, now_utc, DEEP_PB_CSV_PATH, id_prefix="DP"
     )
 
-    # 7B-3. Parallel 5-Link Macro Causal Chain Sleeve (docs/lead_inflect_signals.csv — Plan P)
-    base_cfg_by_sym = {a.symbol: a for a in active_assets}
+    # 7B-3. Parallel Pure-Lagging Baseline Sleeve (old Plan A kept in docs/lead_inflect_signals.csv — Plan P)
     li_ledger_rows = load_ledger(LEAD_INFLECT_CSV_PATH)
     li_signals_map: Dict[str, np.ndarray] = {}
     li_backtests: Dict[str, AssetBacktestPair] = {}
     for li_asset in LEAD_INFLECT_ASSETS:
         df_li = asset_frames[li_asset.symbol]
-        li_sigs = compute_macro_chain_signals(df_li, base_cfg_by_sym[li_asset.symbol])
+        li_sigs = compute_asset_signals(df_li, li_asset, block_weekend=li_asset.is_gold)
         li_signals_map[li_asset.symbol] = li_sigs
         tot_li = len(df_li)
         spl_li = WARMUP_BARS + int((tot_li - WARMUP_BARS) * IS_RATIO)

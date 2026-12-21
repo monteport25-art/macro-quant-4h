@@ -1272,6 +1272,10 @@ def translate_reason_zh(reason: str) -> str:
         return "💵 帳戶可用本金／總槓桿已達風控上限，暫停新增部位"
     if "EVENT_BLACKOUT" in reason:
         return "🚨 重大美元經濟數據熔斷期（前 2H ～ 後 1H），暫停開新單"
+    if "MACRO_CHAIN_TOP_SHORT_UNLOCK" in reason:
+        return "🧭 5環大局因果鏈觸發高位築頂提前放空解鎖"
+    if "MACRO_CHAIN_BOTTOM_LONG_UNLOCK" in reason:
+        return "🧭 5環大局因果鏈觸發低位築底提前做多解鎖"
     if "NO_ENTRY_TRIGGER" in reason:
         return "⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待"
     if "FUNDING_CROWDED_LONG" in reason:
@@ -3852,6 +3856,183 @@ def render_top_macro_diff_card_html(
     """
 
 
+def compute_inflation_event_preestimate(
+    ev_title_zh: str,
+    ev_title_en: str,
+    ev_forecast: str,
+    ev_previous: str,
+    radar: Optional[SpatiotemporalRadarSnapshot] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Oil x Core CPI -> Inflation Event Pre-Estimate Engine (Core PCE / PCE / Core CPI / CPI).
+    Uses local cached FRED monthly series (CPILFESL, CPIAUCSL, DCOILWTICO) with zero Pandas-3
+    in-place index assignment issues. Clearly distinguishes lagged indirect oil pass-through
+    (Core) vs direct oil pass-through (Headline).
+    """
+    combo = f"{ev_title_en} {ev_title_zh}"
+    if not re.search(r"Core PCE|PCE Price|Core CPI|\bCPI\b|Inflation Rate", combo, re.I):
+        return None
+
+    fc_val = _parse_numeric_prefix(ev_forecast)
+    prev_val = _parse_numeric_prefix(ev_previous)
+    if prev_val is None and fc_val is None:
+        return None
+
+    def _load_fred_cached(name: str) -> pd.Series:
+        p = FRED_CACHE_DIR / f"{name}.csv"
+        if not p.exists():
+            return pd.Series(dtype=float)
+        df = pd.read_csv(p)
+        idx = pd.to_datetime(df.iloc[:, 0], errors="coerce")
+        vals = pd.to_numeric(df.iloc[:, 1], errors="coerce")
+        return pd.Series(vals.values, index=idx, name=name).dropna().sort_index()
+
+    try:
+        core_s = _load_fred_cached("CPILFESL")
+        cpi_s = _load_fred_cached("CPIAUCSL")
+        oil_s = _load_fred_cached("DCOILWTICO")
+        if core_s.empty or cpi_s.empty or oil_s.empty:
+            return None
+
+        core_yoy = (core_s.pct_change(12) * 100.0).dropna()
+        core_mom = (core_s.pct_change(1) * 100.0).dropna()
+        cpi_yoy = (cpi_s.pct_change(12) * 100.0).dropna()
+        cpi_mom = (cpi_s.pct_change(1) * 100.0).dropna()
+        oil_m = oil_s.resample("MS").mean().dropna()
+        if len(core_yoy) < 3 or len(cpi_yoy) < 3 or len(oil_m) < 3:
+            return None
+    except Exception as exc:
+        logger.debug("Inflation pre-estimate skipped: %s", exc)
+        return None
+
+    is_core = bool(re.search(r"Core PCE|Core CPI|核心 PCE|核心 CPI", combo, re.I))
+    is_pce = bool(re.search(r"PCE", combo, re.I))
+    is_mom = bool(re.search(r"m/m|MoM|月增", combo, re.I)) and not bool(re.search(r"y/y|YoY|年增", combo, re.I))
+
+    c_y_now, c_y_prev = float(core_yoy.iloc[-1]), float(core_yoy.iloc[-2])
+    c_m_now, c_m_prev = float(core_mom.iloc[-1]), float(core_mom.iloc[-2])
+    h_y_now, h_y_prev = float(cpi_yoy.iloc[-1]), float(cpi_yoy.iloc[-2])
+    h_m_now = float(cpi_mom.iloc[-1])
+    data_m = core_yoy.index[-1]
+    data_month_zh = f"{data_m.month} 月"
+
+    # Align oil monthly averages against the released data month (and current month live spot)
+    oil_data_m = float(oil_m.loc[data_m]) if data_m in oil_m.index else float(oil_m.iloc[-2])
+    prev_m_ts = data_m - pd.DateOffset(months=1)
+    prev2_m_ts = data_m - pd.DateOffset(months=2)
+    oil_prev_m = float(oil_m.loc[prev_m_ts]) if prev_m_ts in oil_m.index else float(oil_m.iloc[-3])
+    oil_prev2_m = float(oil_m.loc[prev2_m_ts]) if prev2_m_ts in oil_m.index else oil_prev_m
+    oil_m_chg = ((oil_data_m / oil_prev_m - 1.0) * 100.0) if oil_prev_m > 0 else 0.0
+    oil_live = float(radar.wti_oil_usd) if radar is not None else float(oil_s.iloc[-1])
+
+    base_prev = prev_val if prev_val is not None else (fc_val or 0.0)
+    base_fc = fc_val if fc_val is not None else base_prev
+
+    if is_core and is_pce and not is_mom:
+        core_delta = c_y_now - c_y_prev
+        oil_adj = -0.02 if (oil_m_chg <= -8.0 and c_m_now < c_m_prev) else (0.03 if (oil_m_chg >= 8.0 and c_m_now > c_m_prev) else 0.0)
+        est_val = base_prev + core_delta + oil_adj
+        lo_r, hi_r = round(est_val - 0.05, 1), round(est_val + 0.05, 1)
+        if lo_r == hi_r:
+            hi_r = round(lo_r + 0.1, 1)
+        range_str = f"{lo_r:.1f}% ～ {hi_r:.1f}%"
+        est_str = f"{est_val:.2f}%"
+        title_zh = f"🛢️ 油價 × 核心CPI 量化落點預估（{data_month_zh}核心 PCE 年增）"
+        oil_link_zh = (
+            f"核心 PCE 剔除直接油價，且本份為 {data_month_zh} 數據（近期 WTI 跌至 ${oil_live:.1f} 尚未計入，要下個月才會反映）；"
+            f"前 1~2 月油價曾升至 ${oil_prev2_m:.0f}～${oil_prev_m:.0f} 透過運費／機票間接推升 {data_month_zh}核心 CPI 年增至 {c_y_now:.2f}% ({core_delta:+.2f}%)，"
+            f"但當月核心月增已放緩至 {c_m_now:+.2f}%（前月 {c_m_prev:+.2f}%），月均油價亦自 ${oil_prev_m:.1f} 回落至 ${oil_data_m:.1f} ({oil_m_chg:+.1f}%)，二次惡化壓力收斂。"
+        )
+        tail_note = f"爆表 ≥{base_fc + 0.1:.1f}% 的尾部風險約 20~25%（須防醫療／金融服務細項意外跳升）。"
+    elif is_core and is_pce and is_mom:
+        est_val = max(0.0, c_m_now * 0.85)
+        lo_r, hi_r = round(max(0.0, est_val - 0.05), 1), round(est_val + 0.05, 1)
+        range_str = f"{lo_r:.1f}% ～ {hi_r:.1f}%"
+        est_str = f"{est_val:.2f}%"
+        title_zh = f"🛢️ 油價 × 核心CPI 量化落點預估（{data_month_zh}核心 PCE 月增）"
+        oil_link_zh = (
+            f"參考 {data_month_zh} 核心 CPI 月增 {c_m_now:+.2f}%（前月 {c_m_prev:+.2f}%）及當月 WTI 月均 {oil_m_chg:+.1f}% 變化，"
+            f"核心 PCE 波幅通常略小於核心 CPI（排除部分權重差異），當前動能偏向溫和。"
+        )
+        tail_note = "須防服務類細項（醫療／機票／資產管理費）單月異常跳升。"
+    elif (not is_core) and (not is_mom):
+        # Headline YoY (direct oil impact)
+        h_delta = h_y_now - h_y_prev
+        oil_dir_adj = 0.10 if oil_m_chg >= 8.0 else (-0.10 if oil_m_chg <= -8.0 else 0.0)
+        est_val = base_prev + (h_delta * 0.6) + oil_dir_adj
+        lo_r, hi_r = round(est_val - 0.1, 1), round(est_val + 0.1, 1)
+        range_str = f"{lo_r:.1f}% ～ {hi_r:.1f}%"
+        est_str = f"{est_val:.2f}%"
+        title_zh = "🛢️ 油價傳導量化落點預估（整體通膨年增）"
+        oil_link_zh = (
+            f"整體通膨直接計入能源：對照 WTI 月均由 ${oil_prev_m:.1f} → ${oil_data_m:.1f}（{oil_m_chg:+.1f}%）、"
+            f"最新整體 CPI 年增 {h_y_now:.2f}%（月增 {h_m_now:+.2f}%），油價走勢直接牽動本次結果。"
+        )
+        tail_note = "能源價格單月波動大，實際公布可能出現 ±0.1% 意外差。"
+    elif (not is_core) and is_mom:
+        oil_m_est = 0.015 * oil_m_chg
+        est_val = h_m_now * 0.5 + oil_m_est
+        lo_r, hi_r = round(est_val - 0.1, 1), round(est_val + 0.1, 1)
+        range_str = f"{lo_r:.1f}% ～ {hi_r:.1f}%"
+        est_str = f"{est_val:+.2f}%"
+        title_zh = "🛢️ 油價傳導量化落點預估（整體通膨月增）"
+        oil_link_zh = (
+            f"整體月增直接反映當月油價變動：WTI 月均變化 {oil_m_chg:+.1f}%，疊加近期整體月增 {h_m_now:+.2f}%。"
+        )
+        tail_note = "汽油與食品單月波動可能造成短線跳針。"
+    elif is_core and not is_mom:
+        est_val = c_y_now + (0.05 if (oil_m_chg >= 8.0 and c_m_now > c_m_prev) else (-0.05 if (oil_m_chg <= -8.0 and c_m_now < c_m_prev) else 0.0))
+        lo_r, hi_r = round(est_val - 0.05, 1), round(est_val + 0.05, 1)
+        range_str = f"{lo_r:.1f}% ～ {hi_r:.1f}%"
+        est_str = f"{est_val:.2f}%"
+        title_zh = "🛢️ 油價 × 趨勢量化落點預估（核心 CPI 年增）"
+        oil_link_zh = (
+            f"核心 CPI 不含直接油價，但受 1~2 月前油價（${oil_prev_m:.1f} → ${oil_data_m:.1f}, {oil_m_chg:+.1f}%）間接影響運費與機票；"
+            f"目前核心月增 {c_m_now:+.2f}%（前月 {c_m_prev:+.2f}%）。"
+        )
+        tail_note = "房租與核心服務黏性仍是最大變數。"
+    else:
+        est_val = c_m_now
+        lo_r, hi_r = round(max(0.0, est_val - 0.05), 1), round(est_val + 0.05, 1)
+        range_str = f"{lo_r:.1f}% ～ {hi_r:.1f}%"
+        est_str = f"{est_val:+.2f}%"
+        title_zh = "🛢️ 油價 × 趨勢量化落點預估（核心 CPI 月增）"
+        oil_link_zh = f"近期核心月增 {c_m_now:+.2f}%（前月 {c_m_prev:+.2f}%），WTI 月均變化 {oil_m_chg:+.1f}%。"
+        tail_note = "單月細項噪音大，公布後仍以 4H 收盤確認方向。"
+
+    diff = est_val - base_fc
+    if diff <= -0.08:
+        lean_lbl, lean_cls = "🟢 傾向低於預期（偏利多）", "badge-green"
+        lean_short = f"低於預期 {base_fc:.1f}%"
+    elif diff <= -0.02:
+        lean_lbl, lean_cls = "🟢 傾向符合～略低於預期（偏溫和利多）", "badge-cyan"
+        lean_short = f"符合 {base_fc:.1f}% ～ 略低"
+    elif diff >= 0.08:
+        lean_lbl, lean_cls = "🔴 傾向高於預期（偏利空）", "badge-red"
+        lean_short = f"高於預期 {base_fc:.1f}%"
+    elif diff >= 0.02:
+        lean_lbl, lean_cls = "🟡 傾向符合～略高於預期（防偏熱）", "badge-amber"
+        lean_short = f"符合 {base_fc:.1f}% ～ 略高"
+    else:
+        lean_lbl, lean_cls = "🟡 傾向緊貼市場預期", "badge-amber"
+        lean_short = f"緊貼預期 {base_fc:.1f}%"
+
+    verdict_zh = (
+        f"模型量化推估落點約 {est_str}（區間 {range_str}），對比市場預期 {ev_forecast}（前值 {ev_previous}），"
+        f"整體偏向「{lean_short}」；{tail_note}"
+    )
+
+    return {
+        "title_zh": title_zh,
+        "range_str": range_str,
+        "est_str": est_str,
+        "lean_lbl": lean_lbl,
+        "lean_cls": lean_cls,
+        "oil_link_zh": oil_link_zh,
+        "verdict_zh": verdict_zh,
+    }
+
+
 def render_next_event_forecast_card_html(
     blackout: Any,
     now_utc: datetime,
@@ -4078,6 +4259,30 @@ def render_next_event_forecast_card_html(
         if radar is not None else ""
     )
 
+    infl_est = compute_inflation_event_preestimate(
+        ev_title_zh=ev_title_zh,
+        ev_title_en=ev_title_en,
+        ev_forecast=ev_forecast,
+        ev_previous=ev_previous,
+        radar=radar,
+    )
+    if infl_est is not None:
+        preest_box_html = f"""
+      <div class="ne-preest-box" id="event-inflation-preestimate">
+        <div class="ne-preest-head">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <strong>{html.escape(infl_est['title_zh'])}</strong>
+            <span class="badge {infl_est['lean_cls']}" style="font-size:0.71rem;padding:2px 8px;">{html.escape(infl_est['lean_lbl'])}</span>
+          </div>
+          <span class="ne-preest-range">推估落點 <strong class="cyan">{html.escape(infl_est['range_str'])}</strong></span>
+        </div>
+        <div class="ne-preest-body">{html.escape(infl_est['oil_link_zh'])}</div>
+        <div class="ne-preest-verdict">{html.escape(infl_est['verdict_zh'])}</div>
+      </div>
+        """
+    else:
+        preest_box_html = ""
+
     return f"""
     <section class="card next-event-forecast-card" id="next-event-forecast-card" style="margin-bottom:12px;border-left:3px solid {border_col};">
       <div class="sec-head" style="margin-bottom:6px;">
@@ -4100,6 +4305,7 @@ def render_next_event_forecast_card_html(
       </div>
       {ctx_html}
       {front_run_bar_html}
+      {preest_box_html}
       <div class="scenario-grid">
         <div class="sc-card sc-bull">
           <div class="sc-head">🟢 利多情境 <span>{html.escape(bull_cond)}</span></div>
