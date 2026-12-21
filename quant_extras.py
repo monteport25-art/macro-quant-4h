@@ -1224,6 +1224,10 @@ def strategy_zh_name(strategy: str) -> str:
         return "順勢布林外軌深回踩"
     if strategy == "D_EMA50_DeepPB":
         return "順勢 EMA50 深回踩"
+    if strategy == "E_LeadInflect":
+        return "領先拐點前瞻(EMA21+跨資產斜率)"
+    if strategy == "E_MacroChain":
+        return "大局因果鏈前瞻(油價→通膨→就業→美債×美元×位階)"
     if strategy == "WATCH_ONLY":
         return "大盤風向觀察"
     return strategy
@@ -2433,6 +2437,11 @@ def fetch_spatiotemporal_radar(
         d_df["dxy"] = macro_daily_df["DX-Y.NYB"].reindex(cal).ffill().fillna(103.0)
     else:
         d_df["dxy"] = 103.0
+    if "NQ=F" in macro_daily_df.columns:
+        d_df["nq_close"] = macro_daily_df["NQ=F"].reindex(cal).ffill()
+        d_df["nq_roc5"] = (d_df["nq_close"].pct_change(5) * 100.0).fillna(0.0)
+    else:
+        d_df["nq_roc5"] = 0.0
 
     d_df["DGS10"] = d_df["DGS10"].ffill().fillna(4.35)
     d_df["DGS2"] = d_df["DGS2"].fillna(d_df["DGS10"]).ffill().fillna(4.25)
@@ -2443,6 +2452,8 @@ def fetch_spatiotemporal_radar(
     d_df["T10Y2Y"] = d_df["T10Y2Y"].fillna(d_df["DGS10"] - d_df["DGS2"]).ffill().fillna(0.0)
     d_df["BAMLH0A0HYM2"] = d_df["BAMLH0A0HYM2"].ffill().fillna(3.25)
     d_df["DCOILWTICO"] = d_df["DCOILWTICO"].ffill().fillna(75.0)
+    d_df["dxy_roc5"] = (d_df["dxy"].pct_change(5) * 100.0).fillna(0.0)
+    d_df["oil_roc5"] = (d_df["DCOILWTICO"].pct_change(5) * 100.0).fillna(0.0)
 
     d_df["fed_hike_spread"] = d_df["DGS2"] - d_df["DFF"]
     d_df["hike_spd_chg15"] = (d_df["fed_hike_spread"] - d_df["fed_hike_spread"].shift(15)).fillna(0.0)
@@ -2517,6 +2528,40 @@ def fetch_spatiotemporal_radar(
     st["score_lag1"] = macro_daily_df["score_lag1"].reindex(cal).ffill().fillna(0.0)
     st["dff_chg60"] = (st["DFF"] - st["DFF"].shift(60)).fillna(0.0)
     st["cpi_cooling"] = (st["cpi_yoy"] < st["cpi_yoy"].shift(35)) | (st["t10yie_chg20"] <= -0.05)
+
+    # Strictly zero-lookahead Leading Inflection Series (computed on shift(1)-lagged `st`)
+    rate_lead = np.where(
+        (st["hike_spd_chg15"] <= -0.10) | ((st["fed_hike_spread"] - st["hike_spd_max25"]) <= -0.15),
+        1.5,
+        np.where((st["hike_spd_chg15"] >= 0.10) | (st["dgs2_chg5"] >= 0.10), -1.5, 0.0),
+    )
+    real_lead = np.where(st["real10_chg5"] <= -0.05, 1.0, np.where(st["real10_chg5"] >= 0.05, -1.0, 0.0))
+    nq_lead = np.where(st["nq_roc5"] >= 2.0, 1.2, np.where(st["nq_roc5"] <= -2.0, -1.2, 0.0))
+    dxy_lead = np.where(st["dxy_roc5"] <= -0.5, 1.0, np.where(st["dxy_roc5"] >= 0.5, -1.0, 0.0))
+    oil_lead = np.where(
+        st["oil_roc5"] <= -3.0,
+        0.8,
+        np.where((st["oil_roc5"] >= 3.0) | (st["DCOILWTICO"] >= 80.0), -0.8, 0.0),
+    )
+    st["lead_inflect_score_lag1"] = rate_lead + real_lead + nq_lead + dxy_lead + oil_lead
+    st["lead_bull_inflect_lag1"] = (st["lead_inflect_score_lag1"] >= 1.2) & (st["hy_vs_ma60"] < 0.35)
+    st["lead_bear_inflect_lag1"] = st["lead_inflect_score_lag1"] <= -1.2
+
+    # Strictly zero-lookahead 5-Link Structural Macro Causal Chain flags (on shift(1)-lagged `st`)
+    oil_hi60 = st["DCOILWTICO"].rolling(60, min_periods=20).max()
+    oil_lo60 = st["DCOILWTICO"].rolling(60, min_periods=20).min()
+    st["oil_from_hi60_pct"] = ((st["DCOILWTICO"] / oil_hi60.replace(0.0, np.nan) - 1.0) * 100.0).fillna(0.0)
+    st["oil_from_lo60_pct"] = ((st["DCOILWTICO"] / oil_lo60.replace(0.0, np.nan) - 1.0) * 100.0).fillna(0.0)
+
+    infl_hot = (st["oil_from_lo60_pct"] >= 15.0) | (st["DCOILWTICO"] >= 85.0) | ((st["cpi_yoy"] >= 3.4) & (st["T5YIE"] >= 2.30))
+    infl_cool = (st["oil_from_hi60_pct"] <= -12.0) | (st["DCOILWTICO"] <= 72.0) | (st["T5YIE"] <= 2.25)
+    jobs_firm = (st["unrate"] <= 4.3) & (st["nfp_3m"] >= 35.0)
+    fed_tight = (st["fed_hike_spread"] >= 0.15) | (st["DFII10"] >= 2.25)
+    fed_ease = (st["fed_hike_spread"] <= -0.15) | (st["real10_chg20"] <= -0.12)
+
+    st["chain_top_short_lag1"] = infl_hot & jobs_firm & fed_tight & (st["pos120"] >= 0.50)
+    st["chain_bot_long_lag1"] = infl_cool & fed_ease & (st["pos120"] <= 0.55) & (st["hy_vs_ma60"] < 0.35)
+    st["chain_late_bear_lag1"] = infl_cool & fed_tight & (st["pos120"] <= 0.25)
 
     # ==========================================================================
     # 4-Dimensional De-Duplicated Transmission + Cross-Counterbalance Veto
@@ -3121,6 +3166,465 @@ def _compute_macro_bias_and_delta(
     }
 
 
+def compute_macro_causal_cycle_forecast(
+    radar: Optional[SpatiotemporalRadarSnapshot],
+    gold_radar: Optional[GoldMacroRadarSnapshot] = None,
+    macro_snap: Any = None,
+    vix_snap: Any = None,
+) -> Dict[str, Any]:
+    """
+    5-Link Structural Macro Causal Chain Engine (1-3 month cycle view):
+      1. Source Inflation (WTI 60d swing + 5Y Breakeven) -> next 1-2m CPI direction
+      2. Labor & Curve (NFP 3m avg + UNRATE + 10Y-2Y) -> Fed hike headroom vs cut pressure
+      3. Treasury Yields (2Y-FF + 10Y nominal + 10Y REAL yield + CME) -> discount-rate gravity
+      4. Dollar DXY x Credit/VIX (DXY + HY OAS + VIX) -> global liquidity faucet
+      5. Asset Positioning (BTC 120d + Gold 120d) -> cycle playbook & next-turn puzzle
+    """
+    if radar is None:
+        return {
+            "stage_code": "TRANSITION_CYCLE",
+            "stage_label_zh": "⚖️ 劇本：大局資料載入中",
+            "stage_badge_cls": "badge-slate",
+            "links": [],
+            "narrative_zh": "尚無完整跨資產總經資料。",
+            "puzzle_title_zh": "下一輪大拐點觀察拼圖",
+            "puzzle_pills": [],
+            "front_run_note_zh": "待大局因果鏈載入後顯示公布前推演。",
+        }
+
+    st_df = radar.daily_df
+    last_r = st_df.iloc[-1] if (st_df is not None and not st_df.empty) else {}
+    comps = getattr(macro_snap, "components", {}) if macro_snap is not None else {}
+
+    wti_oil = float(radar.wti_oil_usd)
+    oil_from_hi60 = float(last_r.get("oil_from_hi60_pct", 0.0)) if hasattr(last_r, "get") else 0.0
+    oil_from_lo60 = float(last_r.get("oil_from_lo60_pct", 0.0)) if hasattr(last_r, "get") else 0.0
+    cpi_yoy = float(radar.cpi_yoy_pct)
+    t5yie = float(radar.t5yie_pct)
+    nfp_3m = float(radar.nfp_3m_avg_k)
+    unrate = float(radar.unrate_pct)
+    t10y2y = float(radar.us10y_2y_spread)
+    dff = float(radar.fed_funds_rate)
+    us2y = float(radar.us2y_yield)
+    hike_spd = float(radar.fed_hike_spread)
+    tnx_10y = (
+        float(comps.get("^TNX", {}).get("close"))
+        if isinstance(comps, dict) and comps.get("^TNX", {}).get("close") is not None
+        else (us2y + t10y2y)
+    )
+    real10 = float(radar.us10y_real_yield)
+    real10_chg20 = float(last_r.get("real10_chg20", 0.0)) if hasattr(last_r, "get") else 0.0
+    fw_6m = float(radar.fed_watch.six_m_hikes_priced) if radar.fed_watch else (hike_spd / 0.25)
+
+    dxy = float(radar.dxy_close)
+    dxy_pos120 = float(radar.dxy_pos120)
+    dxy_ma50 = float(gold_radar.dxy_ma50) if gold_radar is not None else round(dxy * 0.975, 2)
+    hy_oas = float(radar.hy_credit_spread)
+    hy_vs_ma60 = float(radar.hy_vs_ma60)
+    vix_close = float(getattr(vix_snap, "close", 18.0)) if vix_snap is not None else 18.0
+
+    btc_close = float(radar.btc_close_lag1)
+    btc_pos120 = float(radar.btc_pos120)
+    btc_ret20 = float(radar.btc_ret20_pct)
+    gold_pos120 = float(gold_radar.gold_pos120) if gold_radar is not None else 0.50
+
+    # --- Link 1: Source Inflation -> Future CPI ---
+    infl_hot = (oil_from_lo60 >= 15.0) or (wti_oil >= 85.0) or (cpi_yoy >= 3.4 and t5yie >= 2.30)
+    infl_cool = (oil_from_hi60 <= -12.0) or (wti_oil <= 72.0) or (t5yie <= 2.20)
+    if infl_hot and not (oil_from_hi60 <= -12.0):
+        l1_cls, l1_st = "badge-red", "🔴 源頭偏熱"
+        l1_ded = f"油價自60日低點漲 {oil_from_lo60:+.1f}%（${wti_oil:.1f}），預告未來 1~2 月 CPI 能源壓力再起"
+    elif infl_cool:
+        l1_cls, l1_st = "badge-green", "🟢 源頭已降溫"
+        l1_ded = f"WTI 自60日高點跌 {oil_from_hi60:.1f}% 至 ${wti_oil:.1f}、5Y通膨壓回 {t5yie:.2f}%，預告未來 1~2 月 CPI 退潮"
+    else:
+        l1_cls, l1_st = "badge-amber", "🟡 源頭拉鋸"
+        l1_ded = f"油價 ${wti_oil:.1f} 與通膨預期 {t5yie:.2f}% 處中段，留意是否突破 $80 再燃通膨"
+
+    # --- Link 2: Labor & Yield Curve -> Fed Headroom ---
+    jobs_firm = (unrate <= 4.3) and (nfp_3m >= 35.0)
+    if nfp_3m >= 80.0 and unrate <= 4.2:
+        l2_cls, l2_st = "badge-red", "🔴 過熱撐升息"
+        l2_ded = f"非農3月均 {nfp_3m:+.0f}k、失業率 {unrate:.1f}%，強勁就業給足 Fed 升息底氣"
+    elif nfp_3m < 10.0 or unrate >= 4.4:
+        l2_cls, l2_st = "badge-green", "🟢 轉弱逼降息"
+        l2_ded = f"非農降至 {nfp_3m:+.0f}k／失業率 {unrate:.1f}%，景氣降溫將迫使 Fed 轉鴿護盤"
+    else:
+        l2_cls, l2_st = "badge-amber", "🟡 降溫但仍穩"
+        l2_ded = f"非農 {nfp_3m:+.0f}k（已離過熱）、失業率 {unrate:.1f}% 穩健，暫無衰退迫降壓力"
+
+    # --- Link 3: Treasury Yields -> Discount-Rate Gravity ---
+    fed_tight = (hike_spd >= 0.15) or (real10 >= 2.25)
+    fed_ease = (hike_spd <= -0.15) or (real10_chg20 <= -0.12)
+    if hike_spd >= 0.15 or real10 >= 2.35:
+        l3_cls, l3_st = "badge-red", "🔴 高息壓估值"
+        l3_ded = f"10Y實質 {real10:.2f}%＋2Y-FF {hike_spd:+.2f}% 高企，大幅墊高無息資產（BTC/黃金）持有成本"
+    elif fed_ease:
+        l3_cls, l3_st = "badge-green", "🟢 殖利率轉鬆"
+        l3_ded = f"2Y-FF {hike_spd:+.2f}% 邁向降息定價、實質利率走低，資金地心引力轉為順風"
+    else:
+        l3_cls, l3_st = "badge-amber", "🟡 利率觀望"
+        l3_ded = "美債殖利率處過渡區，等待下波通膨與非農給出方向"
+
+    # --- Link 4: Dollar DXY x Credit / VIX -> Liquidity Faucet ---
+    if dxy_pos120 >= 0.72 or hy_vs_ma60 >= 0.15 or vix_close >= 24.0:
+        l4_cls, l4_st = "badge-red", "🔴 強美元吸血"
+        l4_ded = f"高美債利差吸金推升 DXY ({dxy:.1f})，疊加 HY 利差 {hy_oas:.2f}% 偏緊，壓抑風險資產反彈"
+    elif dxy_pos120 <= 0.35 and hy_vs_ma60 <= 0.0 and vix_close < 20.0:
+        l4_cls, l4_st = "badge-green", "🟢 流動性順風"
+        l4_ded = f"弱美元 ({dxy:.1f})＋信用利差平穩，熱錢回流股市、黃金與幣圈"
+    else:
+        l4_cls, l4_st = "badge-amber", "🟡 流動性中性"
+        l4_ded = f"DXY 位階 {dxy_pos120*100:.0f}%、VIX {vix_close:.1f}，尚無極端失血或放水"
+
+    # --- Link 5: Asset Positioning -> Structural Cycle Playbook ---
+    if infl_hot and jobs_firm and fed_tight and btc_pos120 >= 0.50:
+        stage_code = "TOP_SHORT_CYCLE"
+        stage_label_zh = "🟥 劇本：高位築頂・提前佈局大空"
+        stage_badge_cls = "badge-red"
+        l5_cls, l5_st = "badge-red", "🔴 高位風險區"
+        l5_ded = f"BTC 高位 {btc_pos120*100:.0f}% 遇上「油價漲→通膨→強就業→升息」共振，大空頭賠率極佳"
+        narrative_zh = (
+            f"典型的「緊縮築頂劇本」：油價推升通膨預期、就業仍強撐住 Fed 升息底氣，"
+            f"推高 10Y 實質利率 ({real10:.2f}%) 與美元 ({dxy:.1f})；此時 BTC 在高位 ({btc_pos120*100:.0f}%)，應提前鎖定順勢做空機會。"
+        )
+        puzzle_title_zh = "大空頭確認與防反轉觀察"
+        puzzle_pills = [
+            (f"🔥 1. 源頭高熱（WTI ${wti_oil:.1f} · T5Y {t5yie:.2f}%）", "badge-red"),
+            (f"🔥 2. 強就業撐升息（非農 {nfp_3m:+.0f}k · 2Y-FF {hike_spd:+.2f}%）", "badge-red"),
+            (f"👀 3. 反轉信號：等油價跌破高點12%或 10Y實質轉跌", "badge-slate"),
+        ]
+        front_run_note_zh = (
+            "目前處於「高位緊縮築頂」大週期：市場對通膨重燃高度敏感，"
+            "事件前大資金傾向先避險壓低風險資產；若數據再超預期將引爆主跌段。"
+        )
+    elif infl_cool and fed_tight and btc_pos120 <= 0.30:
+        stage_code = "LATE_BEAR_COOLING"
+        stage_label_zh = "🟧 劇本：緊縮主跌末段・源頭已先降溫"
+        stage_badge_cls = "badge-amber"
+        l5_cls, l5_st = "badge-cyan", "🟠 地板待反轉"
+        l5_ded = f"BTC 已宣洩至地板區 ({btc_pos120*100:.0f}%、20日 {btc_ret20:+.1f}%)；債市仍在反映舊通膨，先盯反轉拼圖"
+        narrative_zh = (
+            f"源頭油價已自 60 日高點大跌 {oil_from_hi60:.1f}% 至 ${wti_oil:.1f}（預告未來 1~2 月通膨降溫），"
+            f"但美債 10Y 實質利率 ({real10:.2f}%) 與強美元 DXY ({dxy:.1f}) 仍在滯後收水。此時在地板區追空勝率遞減，重點盯緊下面 3 塊「反轉大底拼圖」何時湊齊！"
+        )
+        puzzle_title_zh = "下一輪大底反轉 3 塊拼圖進度"
+        puzzle_pills = [
+            (f"✅ 1. 源頭已降溫（WTI 距高點 {oil_from_hi60:.0f}% · T5Y {t5yie:.2f}%）", "badge-green"),
+            (f"🟡 2. 就業臨界（非農 {nfp_3m:+.0f}k · 看失業率 >4.2%）", "badge-amber"),
+            (f"⏳ 3. 等債市與美元放手（10Y實質 <2.50% · 2Y-FF <+0.35% · DXY <{dxy_ma50:.1f}）", "badge-slate"),
+        ]
+        front_run_note_zh = (
+            f"大局已進入「緊縮主跌末段」（WTI 距高點 {oil_from_hi60:.0f}%、BTC 已跌至 {btc_pos120*100:.0f}% 地板）；"
+            "市場對高通膨已高度定價，若本次數據未超預期惡化，配合能源降溫預期將加速醞釀空頭回補與築底。"
+        )
+    elif infl_cool and fed_ease and btc_pos120 <= 0.55:
+        stage_code = "BOTTOM_LONG_CYCLE"
+        stage_label_zh = "🟩 劇本：低位築底・提前佈局大多"
+        stage_badge_cls = "badge-green"
+        l5_cls, l5_st = "badge-green", "🟢 底部順風區"
+        l5_ded = f"BTC 位階 {btc_pos120*100:.0f}% 搭配「油價退→利率降→流動性回暖」，有利大波段多頭啟動"
+        narrative_zh = (
+            f"通膨源頭降溫且美債進入寬鬆定價（2Y-FF {hike_spd:+.2f}%、10Y實質 {real10:.2f}%），"
+            f"BTC 尚在中低位階 ({btc_pos120*100:.0f}%)，是歷史上勝率較佳的大週期佈局多單窗口。"
+        )
+        puzzle_title_zh = "大波段多頭健康檢查"
+        puzzle_pills = [
+            (f"✅ 1. 通膨源頭受控（WTI ${wti_oil:.1f} · T5Y {t5yie:.2f}%）", "badge-green"),
+            (f"✅ 2. 債市進入寬鬆（2Y-FF {hike_spd:+.2f}%）", "badge-green"),
+            (f"👀 3. 確認 DXY <{dxy_ma50:.1f} & HY 利差平穩 ({hy_oas:.2f}%)", "badge-cyan"),
+        ]
+        front_run_note_zh = (
+            "大局處於「降溫寬鬆築底期」：事件前大資金傾向逢回承接，若數據符合或低於預期，易加速突破均線壓力。"
+        )
+    elif infl_hot and btc_pos120 >= 0.70:
+        stage_code = "LATE_BULL_WARNING"
+        stage_label_zh = "🟨 劇本：牛市高檔・防通膨回馬槍見頂"
+        stage_badge_cls = "badge-amber"
+        l5_cls, l5_st = "badge-amber", "🟡 高檔警覺區"
+        l5_ded = f"BTC 高位 {btc_pos120*100:.0f}% 但油價/通膨源頭再起，慎防債市轉鷹觸發急殺"
+        narrative_zh = (
+            f"資產已漲至高位 ({btc_pos120*100:.0f}%)，但油價 (${wti_oil:.1f}) 與通膨預期 ({t5yie:.2f}%) 有重燃跡象。"
+            "若美債殖利率與 DXY 同步轉強，容易出現高檔見頂回調，建議收緊多單止損、別追高。"
+        )
+        puzzle_title_zh = "見頂風險警戒拼圖"
+        puzzle_pills = [
+            (f"⚠️ 1. 源頭偏熱（WTI ${wti_oil:.1f} · 距低點 {oil_from_lo60:+.0f}%）", "badge-amber"),
+            (f"👀 2. 緊盯 2Y-FF 是否翻正 (+0.15%) 確認轉鷹", "badge-slate"),
+            (f"👀 3. 緊盯 DXY 轉強破 MA50 ({dxy_ma50:.1f})", "badge-slate"),
+        ]
+        front_run_note_zh = (
+            "高檔遇通膨隱憂，事件前市場容易提前獲利了結，若數據僅符合預期也可能利多出盡。"
+        )
+    else:
+        stage_code = "TRANSITION_CYCLE"
+        stage_label_zh = "⚖️ 劇本：大週期過渡平衡期"
+        stage_badge_cls = "badge-slate"
+        l5_cls, l5_st = "badge-slate", "⚪ 中段觀望"
+        l5_ded = f"BTC 位階 {btc_pos120*100:.0f}% · 黃金位階 {gold_pos120*100:.0f}%，宏觀未形成單邊極端共振"
+        narrative_zh = (
+            "目前通膨源頭、就業與美債定價尚未形成單邊大週期極端共振，"
+            "操作上維持嚴格紀律、以 4H 技術結構與震盪收割檔應對，靜待 3 塊關鍵拼圖表態。"
+        )
+        puzzle_title_zh = "下個單邊大週期觸發拼圖"
+        puzzle_pills = [
+            (f"① 源頭：WTI ${wti_oil:.1f}（破 $85 轉熱／<$72 降溫）", "badge-slate"),
+            (f"② 美債：10Y實質 {real10:.2f}%（<$2.25 寬鬆）", "badge-slate"),
+            (f"③ 美元：DXY {dxy:.1f} vs MA50 ({dxy_ma50:.1f})", "badge-slate"),
+        ]
+        front_run_note_zh = (
+            "目前大局處於週期過渡期，市場在重大數據前傾向壓縮波動等待新方向。"
+        )
+
+    links = [
+        {
+            "step": "① 源頭物價 → 預判CPI",
+            "badge_cls": l1_cls,
+            "status_zh": l1_st,
+            "metrics_html": f"WTI <b>${wti_oil:.1f}</b> ({oil_from_hi60:+.0f}%距60高)<br>CPI <b>{cpi_yoy:.2f}%</b> · T5Y <b>{t5yie:.2f}%</b>",
+            "deduction_zh": l1_ded,
+        },
+        {
+            "step": "② 就業景氣 → Fed空間",
+            "badge_cls": l2_cls,
+            "status_zh": l2_st,
+            "metrics_html": f"非農3均 <b>{nfp_3m:+.0f}k</b> · 失業 <b>{unrate:.1f}%</b><br>10Y-2Y曲線 <b>{t10y2y:+.2f}%</b>",
+            "deduction_zh": l2_ded,
+        },
+        {
+            "step": "③ 美債收益率 → 估值錨",
+            "badge_cls": l3_cls,
+            "status_zh": l3_st,
+            "metrics_html": f"2Y-FF <b>{hike_spd:+.2f}%</b> · 10Y <b>{tnx_10y:.2f}%</b><br><b>10Y實質 {real10:.2f}%</b> · CME {fw_6m:+.1f}碼",
+            "deduction_zh": l3_ded,
+        },
+        {
+            "step": "④ 美元×信用VIX → 流動性",
+            "badge_cls": l4_cls,
+            "status_zh": l4_st,
+            "metrics_html": f"<b>DXY {dxy:.1f}</b> ({dxy_pos120*100:.0f}%位階)<br>HY <b>{hy_oas:.2f}%</b> · VIX <b>{vix_close:.1f}</b>",
+            "deduction_zh": l4_ded,
+        },
+        {
+            "step": "⑤ 資產位階 → 大局戰略",
+            "badge_cls": l5_cls,
+            "status_zh": l5_st,
+            "metrics_html": f"BTC <b>${btc_close:,.0f}</b> ({btc_pos120*100:.0f}%位階)<br>黃金120日位階 <b>{gold_pos120*100:.0f}%</b>",
+            "deduction_zh": l5_ded,
+        },
+    ]
+
+    return {
+        "stage_code": stage_code,
+        "stage_label_zh": stage_label_zh,
+        "stage_badge_cls": stage_badge_cls,
+        "links": links,
+        "narrative_zh": narrative_zh,
+        "puzzle_title_zh": puzzle_title_zh,
+        "puzzle_pills": puzzle_pills,
+        "front_run_note_zh": front_run_note_zh,
+    }
+
+
+def compute_forward_leading_forecast(
+    radar: Optional[SpatiotemporalRadarSnapshot],
+    gold_radar: Optional[GoldMacroRadarSnapshot] = None,
+    macro_snap: Any = None,
+    vix_snap: Any = None,
+    bias_info: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Synthesize live cross-asset leading slopes (2Y spread, CME futures, 10Y real yield,
+    NQ100, DXY, WTI oil, VIX, HY credit) vs lagging price positioning to infer the
+    next 24H-72H inflection risk & pre-event front-run behavior.
+    """
+    if radar is None:
+        return {
+            "code": "CONSOLIDATION_TUG",
+            "label_zh": "⚖️ 領先指標載入中",
+            "badge_cls": "badge-slate",
+            "net_score": 0.0,
+            "bull_drivers": [],
+            "bear_drivers": [],
+            "forecast_24_72h_zh": "尚無完整跨資產領先資料。",
+            "front_run_note_zh": "待領先指標更新後顯示公布前偷跑推斷。",
+            "bull_trigger_zh": "—",
+            "bear_trigger_zh": "—",
+        }
+
+    comps = getattr(macro_snap, "components", {}) if macro_snap is not None else {}
+    nq_roc5 = float(comps.get("NQ=F", {}).get("roc5_pct", 0.0)) if isinstance(comps, dict) else 0.0
+    dxy_roc5 = float(comps.get("DX-Y.NYB", {}).get("roc5_pct", 0.0)) if isinstance(comps, dict) else 0.0
+    oil_roc5 = float(comps.get("CL=F", {}).get("roc5_pct", 0.0)) if isinstance(comps, dict) else 0.0
+    vix_roc5 = float(getattr(vix_snap, "roc5_pct", 0.0)) if vix_snap is not None else 0.0
+    macro_score = float(getattr(macro_snap, "lag1_score", 0.0)) if macro_snap is not None else 0.0
+
+    hike_chg15 = float(radar.hike_spd_chg15)
+    peak_delta25 = float(radar.hike_spd_peak_delta25)
+    dgs2_chg5 = float(radar.dgs2_chg5)
+    real10 = float(radar.us10y_real_yield)
+    real10_chg5 = float(radar.real10_chg5)
+    dxy_close = float(radar.dxy_close)
+    dxy_pos120 = float(radar.dxy_pos120)
+    wti_oil = float(radar.wti_oil_usd)
+    hy_oas = float(radar.hy_credit_spread)
+    hy_vs_ma60 = float(radar.hy_vs_ma60)
+    btc_pos120 = float(radar.btc_pos120)
+    btc_ret20 = float(radar.btc_ret20_pct)
+    fw_5d_bps = float(radar.fed_watch.five_d_chg_bps) if radar.fed_watch else 0.0
+
+    fw_hike_dropped = False
+    bias_score = macro_score
+    if isinstance(bias_info, dict):
+        bias_score = float(bias_info.get("bias_score", macro_score))
+        prev_st = bias_info.get("prev_state") or {}
+        curr_st = bias_info.get("curr_state") or {}
+        if prev_st.get("fw_hike_prob") is not None and curr_st.get("fw_hike_prob") is not None:
+            if float(curr_st["fw_hike_prob"]) - float(prev_st["fw_hike_prob"]) <= -5.0:
+                fw_hike_dropped = True
+
+    bull_pts = 0.0
+    bear_pts = 0.0
+    bull_drivers: List[str] = []
+    bear_drivers: List[str] = []
+
+    # Bullish leading / easing signals
+    if hike_chg15 <= -0.10 or peak_delta25 <= -0.15:
+        bull_pts += 1.5
+        bull_drivers.append(f"2Y利差15日 {hike_chg15:+.2f}%")
+    if fw_5d_bps <= -3.0 or fw_hike_dropped:
+        bull_pts += 1.0
+        bull_drivers.append("CME加息預期退溫")
+    if nq_roc5 >= 2.0:
+        bull_pts += 1.5
+        bull_drivers.append(f"NQ100 5日 {nq_roc5:+.1f}%")
+    if vix_roc5 <= -10.0:
+        bull_pts += 1.0
+        bull_drivers.append(f"VIX 5日 {vix_roc5:+.1f}%")
+    if real10_chg5 <= -0.05:
+        bull_pts += 1.0
+        bull_drivers.append(f"10Y實質5日 {real10_chg5:+.2f}%")
+    if dxy_roc5 <= -0.5:
+        bull_pts += 1.0
+        bull_drivers.append(f"DXY 5日 {dxy_roc5:+.1f}%")
+    if oil_roc5 <= -3.0:
+        bull_pts += 0.8
+        bull_drivers.append(f"WTI油價5日 {oil_roc5:+.1f}%")
+
+    # Bearish leading / tightening signals
+    if hike_chg15 >= 0.10 or dgs2_chg5 >= 0.10:
+        bear_pts += 1.5
+        bear_drivers.append(f"2Y利率跳升 {dgs2_chg5:+.2f}%")
+    if fw_5d_bps >= 3.0:
+        bear_pts += 1.0
+        bear_drivers.append(f"CME 5日 {fw_5d_bps:+.1f}bps")
+    if nq_roc5 <= -2.0:
+        bear_pts += 1.5
+        bear_drivers.append(f"NQ100 5日 {nq_roc5:+.1f}%")
+    if vix_roc5 >= 12.0:
+        bear_pts += 1.0
+        bear_drivers.append(f"VIX 5日 {vix_roc5:+.1f}%")
+    if real10_chg5 >= 0.05:
+        bear_pts += 1.0
+        bear_drivers.append(f"10Y實質5日 {real10_chg5:+.2f}%")
+    if dxy_roc5 >= 0.5 or dxy_pos120 >= 0.85:
+        bear_pts += 1.0
+        bear_drivers.append(f"強美元 DXY {dxy_close:.1f}")
+    if oil_roc5 >= 3.0 or wti_oil >= 80.0:
+        bear_pts += 1.0
+        bear_drivers.append(f"WTI油價 ${wti_oil:.1f} (5日{oil_roc5:+.1f}%)")
+    if hy_vs_ma60 >= 0.15:
+        bear_pts += 1.0
+        bear_drivers.append(f"HY利差 {hy_oas:.2f}%")
+
+    net_score = round(bull_pts - bear_pts, 1)
+    static_bear = (macro_score <= -1.0) or (bias_score <= -1.5)
+    static_bull = (macro_score >= 1.0) or (bias_score >= 1.5)
+
+    if static_bear and btc_pos120 <= 0.35 and (net_score >= 0.5 or len(bull_drivers) >= 3):
+        code = "SHORT_EXHAUST_FRONT_RUN"
+        label_zh = "⚡ 空頭鈍化・反彈拐點偷跑中"
+        badge_cls = "badge-cyan"
+        forecast_24_72h_zh = (
+            f"靜態總經仍偏空，但已有 {len(bull_drivers)} 項領先指標提前轉暖（BTC 位於低位 {btc_pos120*100:.0f}%、20日 {btc_ret20:+.1f}%）。"
+            f"未來 24H~72H 高機率出現「空頭回補急反抽或築底震盪」；追空勝率下降，反彈靠近均線壓力時仍防高空阻力。"
+        )
+        front_run_note_zh = (
+            "公布前空頭動能已鈍化、風險偏好（美股/VIX/利率斜率）搶先修復；"
+            "市場偏向押注「數據不比預期更差」，事件前易回測支撐後震盪偏強墊高，慎防提前軋空。"
+        )
+    elif static_bull and btc_pos120 >= 0.65 and (net_score <= -0.5 or len(bear_drivers) >= 3):
+        code = "LONG_EXHAUST_FRONT_RUN"
+        label_zh = "⚠️ 多頭鈍化・高檔見頂回調警報"
+        badge_cls = "badge-amber"
+        forecast_24_72h_zh = (
+            f"盤面看似強勢，但已有 {len(bear_drivers)} 項領先因子提前轉緊（BTC 高位 {btc_pos120*100:.0f}%、20日 {btc_ret20:+.1f}%）。"
+            f"未來 24H~72H 易高檔震盪派發並預防獲利回吐，建議收緊多單止損、切忌追高。"
+        )
+        front_run_note_zh = (
+            "公布前多頭已提前搶跑，但債市/美元/油價等領先資金出現背離訊號；"
+            "事件前高檔震盪、一旦數據僅「符合預期」極易出現利多出盡急殺。"
+        )
+    elif net_score <= -1.5:
+        code = "BEAR_ACCEL_FRONT_RUN"
+        label_zh = "🔥 領先指標緊縮加速・提前破底警報"
+        badge_cls = "badge-red"
+        forecast_24_72h_zh = (
+            "跨資產領先指標（利率/美元/油價/美股期貨）同步轉緊，資金正不等數據提前撤出風險資產。"
+            "未來 24H~72H 續探前低機率偏高，順勢空單續抱追蹤止損、嚴禁接刀。"
+        )
+        front_run_note_zh = (
+            "大資金已在事件前搶先定價偏空劇本（提前拋售避險）；"
+            "公布前走勢偏弱承壓，除非數據大幅低於預期反轉，否則反彈皆易遭逢高壓制。"
+        )
+    elif net_score >= 1.5 and not radar.veto_long_active:
+        code = "BULL_ACCEL_FRONT_RUN"
+        label_zh = "🚀 領先指標寬鬆共振・主升提前啟動"
+        badge_cls = "badge-green"
+        forecast_24_72h_zh = (
+            "利率回落、美元降溫與美股期貨走強形成共振，未來 24H~72H 有望領先突破上方區間。"
+            "順勢留意突破與回踩 EMA21 的低風險做多機會。"
+        )
+        front_run_note_zh = (
+            "寬鬆預期與風險資產已同步搶跑偏多；公布前易呈回踩有撐、緩步推升格局。"
+        )
+    else:
+        code = "CONSOLIDATION_TUG"
+        label_zh = "⚖️ 領先多空互抵・事件前區間壓縮"
+        badge_cls = "badge-slate"
+        forecast_24_72h_zh = (
+            "領先寬鬆訊號與緊縮阻力暫時拉鋸，大資金傾向等待關鍵催化定價。"
+            "未來 24H~72H 以箱型壓縮洗盤為主，適合嚴守紀律、不追假突破。"
+        )
+        front_run_note_zh = (
+            "多空領先指標互有消長，市場在事件前傾向觀望壓縮波動、等待實際值給出方向。"
+        )
+
+    dxy_ma20 = float(gold_radar.dxy_ma20) if gold_radar is not None else round(dxy_close * 0.99, 2)
+    real10_trig = max(1.80, round(real10 - 0.08, 2))
+    bull_trigger_zh = (
+        f"DXY 跌破 MA20 ({dxy_ma20:.2f}) 或 10Y 實質利率回落 < {real10_trig:.2f}% ➔ 幣圈與黃金將不等數據搶先上攻"
+    )
+    bear_trigger_zh = (
+        "WTI 油價站上 $80.00 且 2Y 利率斜率翻紅 ➔ 提前計價通膨失控，慎防破底加速"
+        if wti_oil < 80.0
+        else f"WTI 油價續飆 (${wti_oil:.1f} 已破 $80) 且 VIX 轉升 ➔ 通膨二次升溫警報，嚴防下殺加速"
+    )
+
+    return {
+        "code": code,
+        "label_zh": label_zh,
+        "badge_cls": badge_cls,
+        "net_score": net_score,
+        "bull_drivers": bull_drivers,
+        "bear_drivers": bear_drivers,
+        "forecast_24_72h_zh": forecast_24_72h_zh,
+        "front_run_note_zh": front_run_note_zh,
+        "bull_trigger_zh": bull_trigger_zh,
+        "bear_trigger_zh": bear_trigger_zh,
+    }
+
+
 def render_top_macro_diff_card_html(
     radar: Optional[SpatiotemporalRadarSnapshot],
     gold_radar: Optional[GoldMacroRadarSnapshot] = None,
@@ -3266,6 +3770,57 @@ def render_top_macro_diff_card_html(
     else:
         unchanged_html = ""
 
+    chain = compute_macro_causal_cycle_forecast(
+        radar,
+        gold_radar=gold_radar,
+        macro_snap=macro_snap,
+        vix_snap=vix_snap,
+    )
+    chain_steps_html = "".join(
+        f"""
+        <div class="chain-step">
+          <div class="cs-top">
+            <span class="cs-title">{html.escape(lk['step'])}</span>
+            <span class="badge {lk['badge_cls']}" style="font-size:0.64rem;padding:1px 6px;">{html.escape(lk['status_zh'])}</span>
+          </div>
+          <div class="cs-metrics">{lk['metrics_html']}</div>
+          <div class="cs-ded">{html.escape(lk['deduction_zh'])}</div>
+        </div>
+        """
+        for lk in chain["links"]
+    )
+    puzzle_pills_html = "".join(
+        f'<span class="badge {p_cls}" style="font-size:0.71rem;padding:2px 8px;">{html.escape(p_txt)}</span>'
+        for p_txt, p_cls in chain["puzzle_pills"]
+    )
+    fwd_box_html = f"""
+      <div class="macro-causal-chain-box" id="macro-causal-chain-box">
+        <div class="fwd-head">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <strong>🧭 環環相扣 5 步大局推演（1~3 個月宏觀週期預測）</strong>
+            <span class="badge {chain['stage_badge_cls']}" style="font-size:0.73rem;padding:2px 9px;">{html.escape(chain['stage_label_zh'])}</span>
+          </div>
+          <span class="muted" style="font-size:0.72rem;">源頭先行 → 債市定價 → 流動性 → 位階</span>
+        </div>
+        <div class="chain-5-grid">{chain_steps_html}</div>
+        <div class="fwd-body" style="margin-top:7px;">{html.escape(chain['narrative_zh'])}</div>
+        <div class="chain-puzzle-row">
+          <span class="muted" style="font-size:0.73rem;font-weight:700;">🧩 {html.escape(chain['puzzle_title_zh'])}：</span>
+          {puzzle_pills_html}
+        </div>
+        <details class="chain-guide">
+          <summary>📖 白話秒懂：油價 ➔ CPI ➔ 非農 ➔ 美債收益率 ➔ 美元 DXY ➔ HY利差/VIX 怎麼環環相扣？</summary>
+          <div class="guide-body" style="margin-top:6px;">
+            <div><b>① 油價 ➔ 未來 1~2 月 CPI：</b>原油是運費與製造業總成本，漲價通常領先官方通膨 CPI 約 1~2 個月；油價大跌時 CPI 則會晚一步才退潮。</div>
+            <div><b>② 非農／失業率 ➔ Fed 敢不敢升息：</b>就業強（失業率低）代表經濟扛得住高利率，Fed 才敢放手抗通膨升息；一旦就業惡化，Fed 就得被迫轉鴿降息救經濟。</div>
+            <div><b>③ 美債收益率（2Y / 10Y / 10Y實質利率）：</b><b>2Y</b> 是華爾街提前押注 Fed 未來半年會升還是降的雷達（看 2Y−基準利率）；<b>10Y 實質利率</b>（扣除通膨後的真實報酬）是全球資產地心引力——越飆高，把錢存美債領無風險利息越香，沒配息的 <b>BTC 與黃金</b> 就越被壓著打。</div>
+            <div><b>④ 美元指數 (DXY)：</b>全球買美債、還美元債都要換美元。美債殖利率飆高會吸引全球熱錢湧入美國買美債 ➔ 推升美元指數 ➔ 抽乾其他市場流動性，幣圈、黃金與新興市場同步失血承壓。</div>
+            <div><b>⑤ 額外關鍵護盾（HY 信用利差・10Y-2Y 曲線・VIX）：</b><b>HY 高收益債利差</b>反映企業會不會倒債（飆高代表大資金真恐慌，假反彈別信）；<b>10Y-2Y 曲線</b>反映衰退風險；<b>VIX</b> 是美股恐慌溫度計。這三者能幫你分辨「是真的轉多」還是「死貓跳」。</div>
+          </div>
+        </details>
+      </div>
+    """
+
     border_col = "rgba(239, 68, 68, 0.42)" if bias_info["dir_code"] == "BEAR" else ("rgba(16, 185, 129, 0.42)" if bias_info["dir_code"] == "BULL" else "rgba(56, 189, 248, 0.38)")
     return f"""
     <section class="card top-macro-diff-card" id="top-macro-diff-card" style="margin-bottom:12px;border-left:3px solid {border_col};">
@@ -3292,7 +3847,7 @@ def render_top_macro_diff_card_html(
       </div>
       {diff_body_html}
       {unchanged_html}
-      <div class="diff-verdict-line">💡 <strong>一句結論：</strong>{html.escape(radar.verdict_reason_zh)}</div>
+      {fwd_box_html}
     </section>
     """
 
@@ -3511,6 +4066,18 @@ def render_next_event_forecast_card_html(
         + f'</div>'
     ) if ctx_bits else ""
 
+    chain_ev = compute_macro_causal_cycle_forecast(
+        radar,
+        gold_radar=gold_radar,
+        macro_snap=macro_snap,
+        vix_snap=vix_snap,
+    )
+    front_run_bar_html = (
+        f'<div class="ne-frontrun-bar"><strong>⚡ 大局週期視角 × 公布前偷跑推斷：</strong>'
+        f'{html.escape(chain_ev["front_run_note_zh"])}</div>'
+        if radar is not None else ""
+    )
+
     return f"""
     <section class="card next-event-forecast-card" id="next-event-forecast-card" style="margin-bottom:12px;border-left:3px solid {border_col};">
       <div class="sec-head" style="margin-bottom:6px;">
@@ -3532,6 +4099,7 @@ def render_next_event_forecast_card_html(
         </div>
       </div>
       {ctx_html}
+      {front_run_bar_html}
       <div class="scenario-grid">
         <div class="sc-card sc-bull">
           <div class="sc-head">🟢 利多情境 <span>{html.escape(bull_cond)}</span></div>

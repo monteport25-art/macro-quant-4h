@@ -57,6 +57,7 @@ SQUEEZE_CSV_PATH = DOCS_DIR / "squeeze_signals.csv"
 EXPANSION_CSV_PATH = DOCS_DIR / "expansion_signals.csv"
 BSTOCKS_CSV_PATH = DOCS_DIR / "bstocks_signals.csv"
 DEEP_PB_CSV_PATH = DOCS_DIR / "deep_pullback_signals.csv"
+LEAD_INFLECT_CSV_PATH = DOCS_DIR / "lead_inflect_signals.csv"
 HTML_PATH = DOCS_DIR / "index.html"
 NOTIFY_STATE_PATH = DOCS_DIR / "last_notify.json"
 
@@ -348,6 +349,51 @@ DEEP_PB_ASSETS: List[AssetConfig] = [
     ),
 ]
 
+# Shadow Macro Causal Chain Forward Sleeve (parallel live arena ledger: docs/lead_inflect_signals.csv)
+# Uses strictly zero-lookahead 5-link macro causal chain (Oil -> CPI -> NFP -> Yields -> DXY/Credit x BTC Pos)
+# to unlock high-conviction top shorts & bottom longs before lagging macro regime flips.
+LEAD_INFLECT_ASSETS: List[AssetConfig] = [
+    AssetConfig(
+        symbol="GOLD",
+        name="Gold Perpetual (大局因果)",
+        requested_inst_id="XAUT-USDT-SWAP",
+        candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
+        strategy="E_MacroChain",
+        strategy_label="大局因果鏈前瞻解鎖｜高位通膨緊縮提前放空・低位降溫寬鬆提前做多",
+        use_macro_filter=False,
+        use_funding_filter=False,
+        is_gold=True,
+        watch_only=False,
+        price_decimals=2,
+    ),
+    AssetConfig(
+        symbol="SOL",
+        name="Solana (大局因果)",
+        requested_inst_id="SOL-USDT-SWAP",
+        candidate_inst_ids=("SOL-USDT-SWAP",),
+        strategy="E_MacroChain",
+        strategy_label="大局因果鏈前瞻解鎖｜高位通膨緊縮提前放空・低位降溫寬鬆提前做多",
+        use_macro_filter=False,
+        use_funding_filter=True,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=2,
+    ),
+    AssetConfig(
+        symbol="ETH",
+        name="Ethereum (大局因果)",
+        requested_inst_id="ETH-USDT-SWAP",
+        candidate_inst_ids=("ETH-USDT-SWAP",),
+        strategy="E_MacroChain",
+        strategy_label="大局因果鏈前瞻解鎖｜高位通膨緊縮提前放空・低位降溫寬鬆提前做多",
+        use_macro_filter=False,
+        use_funding_filter=True,
+        is_gold=False,
+        watch_only=False,
+        price_decimals=2,
+    ),
+]
+
 # Shadow Expansion 8-Coin Sleeve (parallel live arena ledger: docs/expansion_signals.csv)
 # Selected via Round 1 & Round 2 2-year blind IS(70%)/OOS(30%) + OKX cross-validation + portfolio synergy
 EXPANSION_ASSETS: List[AssetConfig] = [
@@ -609,6 +655,14 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
         "risk_pct": 0.02,
         "slots": [("DEEP_PB", "GOLD"), ("DEEP_PB", "SOL"), ("DEEP_PB", "ETH")],
         "tag": "🎯 波段高低點影子池",
+    },
+    {
+        "code": "P",
+        "name": "方案 P｜大局因果鏈前瞻戰隊",
+        "desc": "以「油價→CPI→非農→美債實質利率→美元×信用 × BTC位階」5環因果鏈提前解鎖高位做空／低位做多（與方案 A 同 2% 風險盲測 PK）",
+        "risk_pct": 0.02,
+        "slots": [("LEAD_INFLECT", "GOLD"), ("LEAD_INFLECT", "SOL"), ("LEAD_INFLECT", "ETH")],
+        "tag": "🧭 大局因果實驗池",
     },
 ]
 
@@ -1443,8 +1497,21 @@ def set_spatiotemporal_gear_map(radar: Optional["qx.SpatiotemporalRadarSnapshot"
         _RADAR_GEAR_DAILY = None
         _RADAR_OVERRIDE = "AUTO"
         return
-    g = radar.daily_df[["big_fish_long_lag1", "big_fish_short_lag1"]].copy()
-    g.columns = ["big_fish_long", "big_fish_short"]
+    keep_cols = ["big_fish_long_lag1", "big_fish_short_lag1"]
+    rename_cols = ["big_fish_long", "big_fish_short"]
+    for src_c, dst_c in (
+        ("lead_inflect_score_lag1", "lead_inflect_score"),
+        ("lead_bull_inflect_lag1", "lead_bull_inflect"),
+        ("lead_bear_inflect_lag1", "lead_bear_inflect"),
+        ("chain_top_short_lag1", "chain_top_short"),
+        ("chain_bot_long_lag1", "chain_bot_long"),
+        ("chain_late_bear_lag1", "chain_late_bear"),
+    ):
+        if src_c in radar.daily_df.columns:
+            keep_cols.append(src_c)
+            rename_cols.append(dst_c)
+    g = radar.daily_df[keep_cols].copy()
+    g.columns = rename_cols
     g.index = pd.to_datetime(g.index).astype("datetime64[ns]")
     g.index.name = "bar_ny_date"
     _RADAR_GEAR_DAILY = g.reset_index().sort_values("bar_ny_date")
@@ -1476,13 +1543,33 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
     if _RADAR_GEAR_DAILY is None or "bar_ny_date" not in out.columns:
         out["big_fish_long"] = True
         out["big_fish_short"] = True
+        out["lead_inflect_score"] = 0.0
+        out["lead_bull_inflect"] = False
+        out["lead_bear_inflect"] = False
+        out["chain_top_short"] = False
+        out["chain_bot_long"] = False
+        out["chain_late_bear"] = False
     else:
-        base = out.drop(columns=[c for c in ("big_fish_long", "big_fish_short") if c in out.columns])
+        li_cols = (
+            "big_fish_long", "big_fish_short",
+            "lead_inflect_score", "lead_bull_inflect", "lead_bear_inflect",
+            "chain_top_short", "chain_bot_long", "chain_late_bear",
+        )
+        base = out.drop(columns=[c for c in li_cols if c in out.columns])
         out = pd.merge_asof(
             base.sort_values("bar_ny_date"), _RADAR_GEAR_DAILY, on="bar_ny_date", direction="backward"
         ).sort_values("ts_ms").reset_index(drop=True)
         out["big_fish_long"] = out["big_fish_long"].fillna(False).astype(bool)
         out["big_fish_short"] = out["big_fish_short"].fillna(False).astype(bool)
+        if "lead_inflect_score" not in out.columns:
+            out["lead_inflect_score"] = 0.0
+        else:
+            out["lead_inflect_score"] = pd.to_numeric(out["lead_inflect_score"], errors="coerce").fillna(0.0)
+        for bcol in ("lead_bull_inflect", "lead_bear_inflect", "chain_top_short", "chain_bot_long", "chain_late_bear"):
+            if bcol not in out.columns:
+                out[bcol] = False
+            else:
+                out[bcol] = out[bcol].fillna(False).astype(bool)
 
     if _GOLD_RADAR_DAILY is None or "bar_ny_date" not in out.columns:
         out["gold_macro_score_lag1"] = out.get("macro_score_lag1", 0.0)
@@ -1840,6 +1927,52 @@ def compute_strategy_signals(
         )
         sig[long_cond] = 1
         sig[short_cond] = -1
+
+    elif strategy == "E_LeadInflect":
+        # Zero-lookahead leading-inflection breakout (2Y spread, 10Y real, NQ100, DXY, WTI lagged shift(1))
+        high = df["high"].to_numpy()
+        low = df["low"].to_numpy()
+        p_high = df["prev_high"].to_numpy()
+        p_low = df["prev_low"].to_numpy()
+        atr = np.maximum(df["atr14"].to_numpy(), 1e-9)
+        rsi = df["rsi14"].to_numpy()
+        lb = df["lead_bull_inflect"].to_numpy(dtype=bool) if "lead_bull_inflect" in df.columns else np.zeros(n, dtype=bool)
+        ls = df["lead_bear_inflect"].to_numpy(dtype=bool) if "lead_bear_inflect" in df.columns else np.zeros(n, dtype=bool)
+        rng = np.maximum(high - low, 1e-9)
+        cloc_l = (close - low) / rng
+        cloc_s = (high - close) / rng
+        ext_l = (close - ema21) / atr
+        ext_s = (ema21 - close) / atr
+
+        if "is_gold_dead_weekend" in df.columns:
+            dead = df["is_gold_dead_weekend"].to_numpy(dtype=bool)
+            g_sc = df["gold_macro_score_lag1"].to_numpy() if "gold_macro_score_lag1" in df.columns else np.zeros(n)
+            bull_gate = (~dead) & (lb | (g_sc >= 1.5)) & (g_sc > -3.5)
+            bear_gate = (~dead) & (ls | (g_sc <= -1.5)) & (g_sc < 3.5)
+        else:
+            bull_gate = lb
+            bear_gate = ls
+
+        long_cond = (
+            bull_gate
+            & (close > ema21)
+            & (close > open_)
+            & (close > p_high)
+            & (ext_l <= 1.8)
+            & (rsi <= 65.0)
+            & (cloc_l >= 0.50)
+        )
+        short_cond = (
+            bear_gate
+            & (close < ema21)
+            & (close < open_)
+            & (close < p_low)
+            & (ext_s <= 1.8)
+            & (rsi >= 35.0)
+            & (cloc_s >= 0.50)
+        )
+        sig[long_cond] = 1
+        sig[short_cond] = -1
     else:
         raise ValueError(f"Unsupported strategy: {strategy}")
 
@@ -1852,6 +1985,34 @@ def compute_strategy_signals(
             sig = np.where(df["is_gold_dead_weekend"].to_numpy(), 0, sig).astype(np.int8)
 
     return sig
+
+
+def compute_macro_chain_signals(
+    df: pd.DataFrame,
+    base_asset: AssetConfig,
+) -> np.ndarray:
+    """
+    Plan P (`E_MacroChain`) — strictly zero-lookahead 5-link macro causal unlock:
+    Uses Plan A's exact base entry signals and standard macro regime filter,
+    EXCEPT when the structural causal chain unlocks early:
+      - `LONG` unlocked on `chain_bot_long` (cooling inflation + easing yields + low BTC + calm credit)
+      - `SHORT` unlocked on `chain_top_short` (hot inflation + firm jobs + tight yields + high BTC)
+    """
+    base_sig = compute_asset_signals(df, base_asset, block_weekend=base_asset.is_gold)
+    reg_col = "gold_macro_regime_lag1" if (base_asset.is_gold and "gold_macro_regime_lag1" in df.columns) else "macro_regime_lag1"
+    reg_arr = df[reg_col].to_numpy() if reg_col in df.columns else np.full(len(df), "NEUTRAL")
+    ch_s = df["chain_top_short"].to_numpy(dtype=bool) if "chain_top_short" in df.columns else np.zeros(len(df), dtype=bool)
+    ch_l = df["chain_bot_long"].to_numpy(dtype=bool) if "chain_bot_long" in df.columns else np.zeros(len(df), dtype=bool)
+
+    out = np.zeros(len(df), dtype=np.int8)
+    for i in range(len(df)):
+        b = int(base_sig[i])
+        r = str(reg_arr[i])
+        if b == 1 and (r not in ("RISK_OFF", "GOLD_BEAR") or ch_l[i]):
+            out[i] = 1
+        elif b == -1 and (r not in ("RISK_ON", "GOLD_BULL") or ch_s[i]):
+            out[i] = -1
+    return out
 
 
 def compute_asset_signals(
@@ -2970,6 +3131,7 @@ def compute_arena_live_stats(
     bstocks_rows: Optional[List[Dict[str, str]]] = None,
     latest_prices: Optional[Dict[str, float]] = None,
     deep_pb_rows: Optional[List[Dict[str, str]]] = None,
+    lead_inflect_rows: Optional[List[Dict[str, str]]] = None,
 ) -> Dict[str, Any]:
     """Aggregate real forward-test ledger metrics (realized + live open uPnL) for an arena portfolio."""
     scale = (float(portfolio_cfg["risk_pct"]) / RISK_PCT) if RISK_PCT > 0 else 1.0
@@ -2989,6 +3151,7 @@ def compute_arena_live_stats(
         ("EXPANSION", expansion_rows or []),
         ("BSTOCKS", bstocks_rows or []),
         ("DEEP_PB", deep_pb_rows or []),
+        ("LEAD_INFLECT", lead_inflect_rows or []),
     )
     for sleeve_tag, rows in sleeve_pairs:
         for r in rows:
@@ -3004,6 +3167,8 @@ def compute_arena_live_stats(
                     short_tag = "蓄力"
                 elif sleeve_tag == "BSTOCKS":
                     short_tag = "美股現貨"
+                elif sleeve_tag == "LEAD_INFLECT":
+                    short_tag = "大局因果"
                 elif sleeve_tag == "EXPANSION":
                     st_name = r.get("strategy", "")
                     if st_name == "C_VolSqueeze":
@@ -4668,6 +4833,8 @@ def generate_html_report(
     vix_snap: Optional[qx.VixSnapshot] = None,
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
+    asset_frames: Optional[Dict[str, pd.DataFrame]] = None,
+    exp_frames: Optional[Dict[str, pd.DataFrame]] = None,
 ) -> None:
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     updated_tw = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8")
@@ -6449,6 +6616,147 @@ def generate_html_report(
         macro_snap=macro_snap,
         vix_snap=vix_snap,
     )
+    def _build_presignal_proximity_html() -> str:
+        """Compute closest macro-permitted 4H entry trigger distances (Pre-Signal Proximity Radar)."""
+        if not asset_frames and not exp_frames:
+            return ""
+        open_sym_set = {
+            r.get("symbol", "")
+            for r in (list(ledger_rows or []) + list(expansion_ledger_rows or []))
+            if r.get("status") == "OPEN"
+        }
+        pool_specs: List[Tuple[str, AssetConfig, Optional[pd.DataFrame]]] = []
+        for a_cfg in ASSETS:
+            if not a_cfg.watch_only and asset_frames and a_cfg.symbol in asset_frames:
+                pool_specs.append(("主力", a_cfg, asset_frames[a_cfg.symbol]))
+        for a_cfg in EXPANSION_ASSETS:
+            if exp_frames and a_cfg.symbol in exp_frames:
+                pool_specs.append(("擴充", a_cfg, exp_frames[a_cfg.symbol]))
+
+        g_reg = gold_radar_snap.gold_regime_lag1 if gold_radar_snap is not None else "GOLD_NEUTRAL"
+        c_reg = macro_snap.lag1_regime
+        cands: List[Dict[str, Any]] = []
+
+        for grp_lbl, a_cfg, df_p in pool_specs:
+            if df_p is None or len(df_p) < WARMUP_BARS or a_cfg.symbol in open_sym_set:
+                continue
+            lat = df_p.iloc[-1]
+            c_p = float(lat["close"])
+            if c_p <= 0 or math.isnan(c_p):
+                continue
+            d_p = a_cfg.price_decimals
+            eff_reg = g_reg if a_cfg.is_gold else c_reg
+
+            # Effective strategy based on lagged Big-Fish gear
+            bf_l = bool(lat["gold_bf_long"]) if (a_cfg.is_gold and "gold_bf_long" in df_p.columns) else (
+                bool(lat["big_fish_long"]) if "big_fish_long" in df_p.columns else True
+            )
+            bf_s = bool(lat["gold_bf_short"]) if (a_cfg.is_gold and "gold_bf_short" in df_p.columns) else (
+                bool(lat["big_fish_short"]) if "big_fish_short" in df_p.columns else (not a_cfg.is_gold)
+            )
+            st_long = a_cfg.strategy if (bf_l or not a_cfg.chop_strategy) else a_cfg.chop_strategy
+            st_short = a_cfg.strategy if (bf_s or not a_cfg.chop_strategy) else a_cfg.chop_strategy
+
+            e21 = float(lat["ema21"])
+            e50 = float(lat["ema50"])
+            e100 = float(lat["ema100"])
+            dc_h = float(lat["dc_high20"]) if pd.notna(lat.get("dc_high20")) else math.nan
+            dc_l = float(lat["dc_low20"]) if pd.notna(lat.get("dc_low20")) else math.nan
+            bb_u = float(lat["bb_u20"]) if pd.notna(lat.get("bb_u20")) else math.nan
+            bb_l = float(lat["bb_l20"]) if pd.notna(lat.get("bb_l20")) else math.nan
+            is_sqz = bool(
+                pd.notna(lat.get("bb_width")) and pd.notna(lat.get("bb_width_q25_prev"))
+                and float(lat["bb_width"]) <= float(lat["bb_width_q25_prev"])
+            )
+
+            best_dir_cand: Optional[Dict[str, Any]] = None
+            for dir_i, st_name in ((1, st_long), (-1, st_short)):
+                ok_gate, _ = check_macro_and_funding_gate(dir_i, a_cfg, eff_reg, None)
+                if not ok_gate:
+                    continue
+                trig_p: Optional[float] = None
+                hint_zh = ""
+                if st_name in ("A_Donchian", "H_DC20_SQZ"):
+                    if dir_i == 1 and not math.isnan(dc_h):
+                        lvl = max(dc_h, e100)
+                        if c_p < lvl:
+                            trig_p, hint_zh = lvl, "突破上沿做多"
+                    elif dir_i == -1 and not math.isnan(dc_l):
+                        lvl = min(dc_l, e100)
+                        if c_p > lvl:
+                            trig_p, hint_zh = lvl, "跌破下沿做空"
+                elif st_name == "D_BB_TrendPB":
+                    if dir_i == 1 and e50 > e100 and not math.isnan(bb_l) and c_p >= bb_l:
+                        trig_p, hint_zh = bb_l, "回踩布林下軌低接"
+                    elif dir_i == -1 and e50 < e100 and not math.isnan(bb_u) and c_p <= bb_u:
+                        trig_p, hint_zh = bb_u, "反彈布林上軌高空"
+                elif st_name == "D_EMA50_DeepPB":
+                    if dir_i == 1 and e50 > e100 and c_p >= e50 * 0.998:
+                        trig_p, hint_zh = e50, "深回踩 EMA50 做多"
+                    elif dir_i == -1 and e50 < e100 and c_p <= e50 * 1.002:
+                        trig_p, hint_zh = e50, "深反彈 EMA50 做空"
+                elif st_name == "B_RightPullback":
+                    if dir_i == 1 and e21 > e50 and c_p >= e21 * 0.998:
+                        trig_p, hint_zh = e21, "回踩 EMA21 做多"
+                    elif dir_i == -1 and e21 < e50 and c_p <= e21 * 1.002:
+                        trig_p, hint_zh = e21, "反彈 EMA21 做空"
+                elif st_name == "C_VolSqueeze":
+                    sqz_tag = "⚡已壓縮·" if is_sqz else ""
+                    if dir_i == 1 and not math.isnan(bb_u) and c_p < bb_u:
+                        trig_p, hint_zh = bb_u, f"{sqz_tag}蓄力突破上軌做多"
+                    elif dir_i == -1 and not math.isnan(bb_l) and c_p > bb_l:
+                        trig_p, hint_zh = bb_l, f"{sqz_tag}蓄力跌破下軌做空"
+
+                if trig_p is None or trig_p <= 0:
+                    continue
+                dist_pct = abs(trig_p - c_p) / c_p * 100.0
+                if best_dir_cand is None or dist_pct < best_dir_cand["dist_pct"]:
+                    best_dir_cand = {
+                        "sym": a_cfg.symbol,
+                        "grp": grp_lbl,
+                        "dir": dir_i,
+                        "close": c_p,
+                        "trig": trig_p,
+                        "dist_pct": dist_pct,
+                        "dec": d_p,
+                        "hint": hint_zh,
+                    }
+            if best_dir_cand is not None:
+                cands.append(best_dir_cand)
+
+        if not cands:
+            return ""
+        cands.sort(key=lambda x: x["dist_pct"])
+        chips = []
+        for it in cands[:5]:
+            is_hot = it["dist_pct"] <= 2.5
+            d_cls = "pos" if it["dir"] == 1 else "neg"
+            d_lbl = "多" if it["dir"] == 1 else "空"
+            hot_cls = " ps-hot" if is_hot else ""
+            chips.append(
+                f'<span class="ps-chip{hot_cls}">'
+                f'<b>{html.escape(it["sym"])}</b> <span class="muted">({it["grp"]})</span> '
+                f'<b class="{d_cls}">{d_lbl}</b> '
+                f'觸發 <b>${fmt_price(it["trig"], it["dec"])}</b> '
+                f'<span class="{"amber-txt" if is_hot else "muted"}">差 {it["dist_pct"]:.2f}%</span> '
+                f'<span class="muted" style="font-size:0.69rem;">{html.escape(it["hint"])}</span>'
+                f'</span>'
+            )
+        hot_cnt = sum(1 for x in cands[:5] if x["dist_pct"] <= 2.5)
+        badge_txt = f"🔥 {hot_cnt} 檔距觸發 ≤2.5%" if hot_cnt > 0 else "監視 Top 5"
+        badge_c = "badge-amber" if hot_cnt > 0 else "badge-slate"
+        return f"""
+        <div class="presignal-strip" id="presignal-radar-strip">
+          <div class="ps-head">
+            <span><strong>⚡ 下一根 4H 即將觸發預警（Pre-Signal）</strong> <span class="badge {badge_c}" style="font-size:0.66rem;padding:1px 6px;">{badge_txt}</span></span>
+            <span class="muted" style="font-size:0.71rem;">已過濾總經禁用方向與已持倉標的｜先做好掛單心理準備</span>
+          </div>
+          <div class="ps-list">{''.join(chips)}</div>
+        </div>
+        """
+
+    presignal_radar_html = _build_presignal_proximity_html()
+
     radar_banner_html = qx.render_spatiotemporal_radar_banner_html(
         radar_snap,
         macro_snap=macro_snap,
@@ -6746,6 +7054,51 @@ def generate_html_report(
     .pp-lbl {{ font-size: 0.71rem; color: var(--muted); }}
     .pp-val {{ font-size: 1.06rem; font-weight: 800; }}
     .pp-sub {{ font-size: 0.78rem; color: #cbd5e1; margin-top: 3px; }}
+
+    /* 5-Link Structural Macro Causal Chain + Pre-Event Bar + 4H Pre-Signal Strip */
+    .macro-causal-chain-box {{
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(56, 189, 248, 0.32);
+    }}
+    .chain-5-grid {{ display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin-top: 6px; }}
+    @media (max-width: 980px) {{ .chain-5-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+    @media (max-width: 560px) {{ .chain-5-grid {{ grid-template-columns: 1fr; }} }}
+    .chain-step {{
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 8px; display: flex; flex-direction: column; gap: 4px;
+    }}
+    .cs-top {{ display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }}
+    .cs-title {{ font-size: 0.71rem; font-weight: 800; color: #f8fafc; }}
+    .cs-metrics {{ font-size: 0.72rem; color: #cbd5e1; line-height: 1.4; }}
+    .cs-metrics b {{ color: #f8fafc; }}
+    .cs-ded {{ font-size: 0.69rem; color: var(--muted); line-height: 1.38; margin-top: auto; }}
+    .chain-puzzle-row {{
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+      margin-top: 7px; padding-top: 7px; border-top: 1px dashed rgba(148, 163, 184, 0.22);
+    }}
+    .chain-guide {{
+      margin-top: 8px; font-size: 0.74rem; color: var(--cyan);
+      background: rgba(56, 189, 248, 0.05); border: 1px solid rgba(56, 189, 248, 0.20);
+      border-radius: 7px; padding: 6px 9px;
+    }}
+    .chain-guide summary {{ cursor: pointer; font-weight: 700; user-select: none; }}
+    .fwd-head {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.80rem; margin-bottom: 5px; }}
+    .fwd-body {{ font-size: 0.79rem; color: #e2e8f0; line-height: 1.5; margin-bottom: 4px; }}
+    .ne-frontrun-bar {{
+      font-size: 0.77rem; color: #fde68a; line-height: 1.5; padding: 6px 10px; margin-bottom: 9px;
+      border-radius: 8px; background: rgba(245, 158, 11, 0.08); border: 1px dashed rgba(245, 158, 11, 0.40);
+    }}
+    .presignal-strip {{
+      background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--amber);
+      border-radius: 10px; padding: 9px 12px; margin-bottom: 12px;
+    }}
+    .ps-head {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.82rem; margin-bottom: 7px; }}
+    .ps-list {{ display: flex; flex-wrap: wrap; gap: 7px; }}
+    .ps-chip {{
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 4px 9px; font-size: 0.74rem; color: #e2e8f0; display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;
+    }}
+    .ps-chip.ps-hot {{ border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.10); }}
   </style>
 </head>
 <body>
@@ -6772,6 +7125,8 @@ def generate_html_report(
 
     {priority_standby_html}
 
+    {presignal_radar_html}
+
     <div class="sig-grid">{''.join(active_signal_cards)}</div>
 
     {btc_watch_html}
@@ -6780,7 +7135,7 @@ def generate_html_report(
       <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 主實盤帳本 (持倉 {len(open_rows)})</button>
       <button class="tab-btn" id="tab-bstocks" onclick="switchTab('bstocks')">🇺🇸 幣安美股現貨 (6檔｜持倉 {len(bs_open_rows)})</button>
       <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 每日財經與財報日曆 ({len(blackout.calendar_items)})</button>
-      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A~O｜13套方案)</button>
+      <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A~P｜14套方案)</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經與恐慌指標 ({macro_snap.lag1_score:+.1f}分)</button>
       <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年盲測驗證 (盲測 {portfolio_oos.total_return_pct:+.1f}%)</button>
       <button class="tab-btn" id="tab-guide" onclick="switchTab('guide')">📖 指標白話百科與指南</button>
@@ -6874,7 +7229,7 @@ def generate_html_report(
 
     <div class="tab-panel" id="panel-arena">
       <div class="sec-head">
-        <h2>🏆 多策略跨市場實盤平行賽場（A ~ N 共 12 套方案：含幣圈＋黃金＋幣安美股現貨全天候組合）</h2>
+        <h2>🏆 多策略跨市場實盤平行賽場（A ~ P 共 14 套方案：含領先拐點前瞻戰隊與幣股金全天候組合）</h2>
         <div class="filter-btns">
           <button class="btn" onclick="switchTab('bstocks')">🇺🇸 幣安美股現貨 (持倉 {len(bs_open_rows)})</button>
           <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 低波蓄力組 (持倉 {len(sq_open_rows)})</button>
@@ -8179,6 +8534,74 @@ def main() -> int:
         dp_ledger_rows, dp_live_signals, now_utc, DEEP_PB_CSV_PATH, id_prefix="DP"
     )
 
+    # 7B-3. Parallel 5-Link Macro Causal Chain Sleeve (docs/lead_inflect_signals.csv — Plan P)
+    base_cfg_by_sym = {a.symbol: a for a in active_assets}
+    li_ledger_rows = load_ledger(LEAD_INFLECT_CSV_PATH)
+    li_signals_map: Dict[str, np.ndarray] = {}
+    li_backtests: Dict[str, AssetBacktestPair] = {}
+    for li_asset in LEAD_INFLECT_ASSETS:
+        df_li = asset_frames[li_asset.symbol]
+        li_sigs = compute_macro_chain_signals(df_li, base_cfg_by_sym[li_asset.symbol])
+        li_signals_map[li_asset.symbol] = li_sigs
+        tot_li = len(df_li)
+        spl_li = WARMUP_BARS + int((tot_li - WARMUP_BARS) * IS_RATIO)
+        li_is_m = run_single_asset_segment(df_li, li_sigs, li_asset, WARMUP_BARS, spl_li, f"{li_asset.symbol} LI IS")
+        li_oos_m = run_single_asset_segment(df_li, li_sigs, li_asset, spl_li, tot_li, f"{li_asset.symbol} LI OOS")
+        li_backtests[li_asset.symbol] = AssetBacktestPair(
+            symbol=li_asset.symbol,
+            inst_id=resolved_ids[li_asset.symbol],
+            strategy_label=li_asset.strategy_label,
+            total_bars=tot_li,
+            start_str=df_li["open_time_utc"].iloc[0].strftime("%Y-%m-%d"),
+            short_listing=tot_li < TARGET_4H_BARS_ACTIVE,
+            is_metrics=li_is_m,
+            oos_metrics=li_oos_m,
+        )
+
+    li_ledger_rows, _ = reconcile_open_positions(
+        li_ledger_rows, asset_frames, asset_decimals, now_utc,
+        active_bars=active_bars, funding_histories=main_funding_hist, asset_fees=main_fees,
+    )
+    li_live_equity = _conservative_sizing_equity(li_ledger_rows, asset_frames)
+    li_open_by_sym = {r["symbol"]: r for r in li_ledger_rows if r.get("status") == "OPEN"}
+    li_last_closed_by_sym: Dict[str, datetime] = {}
+    for r in li_ledger_rows:
+        if r.get("status") == "CLOSED":
+            ex_dt = parse_tw_to_utc(r.get("exit_time_tw", ""))
+            sym = r.get("symbol", "")
+            if ex_dt is not None and sym:
+                prev_dt = li_last_closed_by_sym.get(sym)
+                if prev_dt is None or ex_dt > prev_dt:
+                    li_last_closed_by_sym[sym] = ex_dt
+
+    li_live_signals: List[LiveSignal] = []
+    for li_asset in LEAD_INFLECT_ASSETS:
+        li_sig = build_live_signal(
+            df=asset_frames[li_asset.symbol],
+            signals_arr=li_signals_map[li_asset.symbol],
+            asset=li_asset,
+            resolved_inst_id=resolved_ids[li_asset.symbol],
+            live_funding=live_fundings[li_asset.symbol],
+            oi_usd=live_ois[li_asset.symbol],
+            macro_snap=macro_snap,
+            blackout=blackout,
+            open_ledger_row=li_open_by_sym.get(li_asset.symbol),
+            current_live_equity=li_live_equity,
+            last_closed_exit_utc=li_last_closed_by_sym.get(li_asset.symbol),
+            backtest_pair=li_backtests.get(li_asset.symbol),
+            now_utc=now_utc,
+            active_bar=active_bars.get(li_asset.symbol),
+            vix_snap=vix_snap,
+        )
+        li_live_signals.append(li_sig)
+
+    apply_live_portfolio_risk_guards(
+        li_live_signals, li_ledger_rows, li_live_equity, max_same_dir=3, max_leverage=MAX_LEVERAGE
+    )
+    li_ledger_rows, _ = append_new_ledger_signals(
+        li_ledger_rows, li_live_signals, now_utc, LEAD_INFLECT_CSV_PATH, id_prefix="LI"
+    )
+
     # 7C. Parallel Expansion 8-Coin Sleeve (concurrent OKX fetch + incremental cache)
     exp_frames: Dict[str, pd.DataFrame] = {}
     exp_signals_map: Dict[str, np.ndarray] = {}
@@ -8441,10 +8864,11 @@ def main() -> int:
         bs_ledger_rows, bstocks_live_signals, now_utc, BSTOCKS_CSV_PATH, id_prefix="BS"
     )
 
-    # 7E. Multi-Strategy & Cross-Market Arena Portfolios (A ~ O)
+    # 7E. Multi-Strategy & Cross-Market Arena Portfolios (A ~ P)
     trend_cfg_by_sym = {a.symbol: a for a in active_assets}
     sq_cfg_by_sym = {a.symbol: a for a in SQUEEZE_ASSETS}
     dp_cfg_by_sym = {a.symbol: a for a in DEEP_PB_ASSETS}
+    li_cfg_by_sym = {a.symbol: a for a in LEAD_INFLECT_ASSETS}
     exp_cfg_by_sym = {a.symbol: a for a in EXPANSION_ASSETS}
     bs_cfg_by_sym = {a.symbol: a for a in BSTOCKS_ASSETS}
     arena_frames: Dict[str, pd.DataFrame] = {**asset_frames, **exp_frames, **bs_frames}
@@ -8466,6 +8890,8 @@ def main() -> int:
                     slot_specs.append((f"{sym}_Squeeze", sq_cfg_by_sym[sym], squeeze_signals_map[sym]))
                 elif sleeve_tag == "DEEP_PB":
                     slot_specs.append((f"{sym}_DeepPB", dp_cfg_by_sym[sym], dp_signals_map[sym]))
+                elif sleeve_tag == "LEAD_INFLECT":
+                    slot_specs.append((f"{sym}_LeadInflect", li_cfg_by_sym[sym], li_signals_map[sym]))
                 elif sleeve_tag == "EXPANSION":
                     slot_specs.append((f"{sym}_Exp", exp_cfg_by_sym[sym], exp_signals_map[sym]))
                 elif sleeve_tag == "BSTOCKS":
@@ -8487,6 +8913,7 @@ def main() -> int:
                 bstocks_rows=bs_ledger_rows,
                 latest_prices=latest_prices_all,
                 deep_pb_rows=dp_ledger_rows,
+                lead_inflect_rows=li_ledger_rows,
             ),
         })
 
@@ -8515,6 +8942,8 @@ def main() -> int:
         vix_snap=vix_snap,
         radar_snap=radar_snap,
         gold_radar_snap=gold_radar_snap,
+        asset_frames=asset_frames,
+        exp_frames=exp_frames,
     )
 
     # 9. Discord Rich Embed & Optional Telegram Push (covering ALL 4 sleeves!)
@@ -8546,7 +8975,7 @@ def main() -> int:
         macro_snap, blackout, signals, asset_backtests, portfolio_is, portfolio_oos, ledger_rows,
         bstocks_signals=bstocks_live_signals, vix_snap=vix_snap, gold_radar_snap=gold_radar_snap,
     )
-    print("\n[🏆 多策略跨市場平行賽場 (A ~ N 共 12 套方案) 2年盲測 vs 實盤成績]")
+    print("\n[🏆 多策略跨市場平行賽場 (A ~ P 共 14 套方案) 2年盲測 vs 實盤成績]")
     for item in arena_results:
         c = item["cfg"]
         o = item["bt_oos"]
