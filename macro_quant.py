@@ -4187,7 +4187,15 @@ def build_discord_embed_payload(
         + " ｜ ".join(comp_parts)
     )
     if radar_snap is not None:
-        bias_info = qx._compute_macro_bias_and_delta(radar_snap, macro_snap, vix_snap, persist=False)
+        bar_key_embed = signals[0].candle_close_tw if signals else ""
+        bias_info = qx._compute_macro_bias_and_delta(
+            radar_snap,
+            macro_snap,
+            vix_snap,
+            persist=False,
+            bar_key=bar_key_embed,
+            gold_radar=gold_radar_snap,
+        )
         fw_txt = f"📊 CME加息預期：`{radar_snap.fed_watch.label_zh}`" if radar_snap.fed_watch else ""
         fs_txt = f"🗣️ Fed官員：`{radar_snap.fed_speak.stance_label_zh}` (`{radar_snap.fed_speak.stance_score:+.2f}`)" if radar_snap.fed_speak else ""
         extra_bits = " ｜ ".join([x for x in (fw_txt, fs_txt) if x])
@@ -4512,7 +4520,14 @@ def send_notifications(
             f"🌐 總經：{reg_zh} ({macro_snap.lag1_score:+.1f}/±8.0) ｜ 單筆風險：{RISK_PCT*100:.0f}%",
         ]
         if radar_snap is not None:
-            tg_bias = qx._compute_macro_bias_and_delta(radar_snap, macro_snap, vix_snap, persist=False)
+            tg_bias = qx._compute_macro_bias_and_delta(
+                radar_snap,
+                macro_snap,
+                vix_snap,
+                persist=False,
+                bar_key=latest_bar_tw,
+                gold_radar=gold_radar_snap,
+            )
             tg_lines.append(f"🎯 多空速判：{tg_bias['dir_lbl']} ｜ {tg_bias['trend_lbl']}")
             fw_s = f"CME {radar_snap.fed_watch.label_zh}" if radar_snap.fed_watch else ""
             fs_s = f"Fed語氣 {radar_snap.fed_speak.stance_label_zh}" if radar_snap.fed_speak else ""
@@ -6201,17 +6216,44 @@ def generate_html_report(
             """)
 
     total_all_open = len(open_board_rows)
+    total_upnl_cls = "pos" if total_init_upnl > 0 else ("neg" if total_init_upnl < 0 else "cyan")
+    total_upnl_str = f"${total_init_upnl:+.2f}" if holding_count > 0 else "$0.00"
+    all_pool_upnl_str = f"${all_pool_init_upnl:+.2f}" if total_all_open > 0 else "$0.00"
+    all_pool_upnl_cls = "pos" if all_pool_init_upnl > 0 else ("neg" if all_pool_init_upnl < 0 else "cyan")
+
+    pnl_strip_html = f"""
+    <div class="pos-pnl-strip">
+      <div class="pp-item">
+        <span class="pp-lbl">主帳本即時浮盈虧 <span class="live-mini-tag" id="total-upnl-tag">4H</span></span>
+        <strong class="{total_upnl_cls} pp-val" id="total-live-upnl">{total_upnl_str}</strong>
+      </div>
+      <div class="pp-item">
+        <span class="pp-lbl">全策略池即時浮盈虧</span>
+        <strong class="{all_pool_upnl_cls} pp-val" id="all-pool-live-upnl">{all_pool_upnl_str}</strong>
+      </div>
+      <div class="pp-item">
+        <span class="pp-lbl">主帳本已結算累計</span>
+        <strong class="{'pos' if cum_realized >= 0 else 'neg'} pp-val">${cum_realized:+.2f}</strong>
+      </div>
+      <div class="pp-item">
+        <span class="pp-lbl">各池持倉數</span>
+        <span class="pp-sub">主趨勢 <b>{len(open_rows)}</b> · 美股 <b>{len(bs_open_rows)}</b> · 蓄力 <b>{len(sq_open_rows)}</b> · 擴充 <b>{len(exp_open_rows)}</b></span>
+      </div>
+    </div>
+    """
+
     if open_board_rows:
         open_positions_board_html = f"""
         <div class="card priority-board" id="open-positions-board" style="margin-bottom:14px;">
           <div class="sec-head" style="margin-bottom:8px;">
-            <h2>📌 全策略池實盤開倉總覽（共 {total_all_open} 筆持倉中｜主趨勢 {len(open_rows)} · 美股現貨 {len(bs_open_rows)} · 低波蓄力 {len(sq_open_rows)} · 擴充池 {len(exp_open_rows)}）</h2>
+            <h2>📌 全策略池實盤開倉總覽（共 {total_all_open} 筆持倉中）</h2>
             <div class="filter-btns">
               <button class="btn" onclick="switchTab('bstocks', true)">🇺🇸 幣安美股現貨 ({len(bs_open_rows)})</button>
               <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 蓄力組 ({len(sq_open_rows)})</button>
               <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 ({len(exp_open_rows)})</button>
             </div>
           </div>
+          {pnl_strip_html}
           <div class="table-wrap">
             <table>
               <thead><tr><th>標的 / 策略組別</th><th>方向 / 狀態</th><th>進場價 / 時間</th><th>交易所即時價</th><th>即時浮動盈虧</th><th>動態止損 / 動態止盈 (每4H更新)</th><th>信心與盲測體質</th><th>明細跳轉</th></tr></thead>
@@ -6222,14 +6264,15 @@ def generate_html_report(
         """
     else:
         open_positions_board_html = f"""
-        <div class="card" id="open-positions-board" style="margin-bottom:14px;padding:10px 14px;">
-          <div class="sec-head" style="margin-bottom:0;">
-            <span style="font-size:0.86rem;">📌 <strong>全策略池實盤開倉總覽：</strong>目前主趨勢 (0) · 幣安美股現貨 (0) · 低波蓄力組 (0) · 擴充 8 幣組 (0) 皆空手待命</span>
+        <div class="card" id="open-positions-board" style="margin-bottom:14px;padding:12px 14px;">
+          <div class="sec-head" style="margin-bottom:8px;">
+            <span style="font-size:0.9rem;">📌 <strong>全策略池實盤開倉總覽：</strong>目前主趨勢 (0) · 幣安美股現貨 (0) · 低波蓄力組 (0) · 擴充 8 幣組 (0) 皆空手待命</span>
             <div class="filter-btns">
               <button class="btn" onclick="switchTab('bstocks', true)">看幣安美股現貨 ›</button>
               <button class="btn" onclick="switchTab('arena', true)">看多策略賽場 ›</button>
             </div>
           </div>
+          {pnl_strip_html}
         </div>
         """
 
@@ -6270,7 +6313,7 @@ def generate_html_report(
               <td><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('{p_tab}', '{html.escape(p_card)}')">看卡片 ›</button></td>
             </tr>
             """)
-        priority_board_html = f"""
+        priority_hot_html = f"""
         <div class="card priority-board priority-hot" style="margin-bottom:14px;">
           <div class="sec-head" style="margin-bottom:8px;">
             <h2>🏆 本輪開倉優先挑選排行（共 {len(new_pool_entries)} 筆新訊號｜依信心指數由高到低）</h2>
@@ -6285,8 +6328,9 @@ def generate_html_report(
           <div class="muted" style="font-size:0.72rem;margin-top:8px;">{scoring_legend}</div>
         </div>
         """
+        priority_standby_html = ""
     else:
-        # Standby quality radar: top 6 coins by historical OOS PF across all 11 unique coins
+        # Standby quality radar: collapsed single-line drawer so it doesn't clutter the homepage
         standby_candidates = [
             (grp, s) for grp, s in all_pool_slots
             if grp != "低波蓄力" and s.hist_oos_pf is not None
@@ -6304,15 +6348,15 @@ def generate_html_report(
                 f'<span class="muted">({html.escape(tier_txt)})</span> '
                 f'盲測勝率 <b>{s.hist_oos_wr_pct:.0f}%</b> · 獲利因子 <b class="cyan">{fmt_pf(s.hist_oos_pf)}</b></span>'
             )
-        priority_board_html = f"""
-        <div class="card priority-board" style="margin-bottom:14px;">
-          <div class="sec-head" style="margin-bottom:6px;">
-            <h2>🏆 開倉優先選股／選幣雷達（本輪無新進場訊號｜下根 4H 出訊號時自動依信心排序）</h2>
-            <span class="muted">目前全池（幣圈＋黃金＋美股現貨）盲測體質 Top 6 待命</span>
+        priority_hot_html = ""
+        priority_standby_html = f"""
+        <details class="guide-drawer" style="margin-bottom:12px;">
+          <summary>🏆 本輪無新進場訊號｜點擊展開全池盲測體質 Top 6 待命名單</summary>
+          <div class="guide-body">
+            <div class="meta-pills">{''.join(top_pills)}</div>
+            <div class="muted" style="font-size:0.72rem;">{scoring_legend}</div>
           </div>
-          <div class="meta-pills" style="margin-bottom:6px;">{''.join(top_pills)}</div>
-          <div class="muted" style="font-size:0.72rem;">{scoring_legend}</div>
-        </div>
+        </details>
         """
 
     # Top 3-Box Glance Strip values (100% Traditional Chinese)
@@ -6389,14 +6433,29 @@ def generate_html_report(
         if digest_rows_html else ""
     )
 
-    total_upnl_cls = "pos" if total_init_upnl > 0 else ("neg" if total_init_upnl < 0 else "cyan")
-    total_upnl_str = f"${total_init_upnl:+.2f}" if holding_count > 0 else "$0.00"
-    all_pool_upnl_str = f"${all_pool_init_upnl:+.2f}" if total_all_open > 0 else "$0.00"
-
+    top_macro_diff_html = qx.render_top_macro_diff_card_html(
+        radar_snap,
+        gold_radar=gold_radar_snap,
+        macro_snap=macro_snap,
+        vix_snap=vix_snap,
+        bar_key=latest_bar_tw,
+        persist=True,
+    )
+    next_event_forecast_html = qx.render_next_event_forecast_card_html(
+        blackout=blackout,
+        now_utc=now_utc,
+        radar=radar_snap,
+        gold_radar=gold_radar_snap,
+        macro_snap=macro_snap,
+        vix_snap=vix_snap,
+    )
     radar_banner_html = qx.render_spatiotemporal_radar_banner_html(
         radar_snap,
         macro_snap=macro_snap,
         vix_snap=vix_snap,
+        bar_key=latest_bar_tw,
+        persist=False,
+        gold_radar=gold_radar_snap,
     )
     gold_radar_banner_html = qx.render_gold_macro_radar_banner_html(gold_radar_snap)
 
@@ -6626,6 +6685,67 @@ def generate_html_report(
     .ev-nums span {{ color: var(--muted); display: block; font-size: 0.70rem; }}
     .ev-nums strong {{ font-size: 0.88rem; color: var(--text); }}
     .ev-meta-box {{ font-size: 0.76rem; color: #cbd5e1; line-height: 1.5; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(148, 163, 184, 0.2); }}
+
+    /* Clean Top Hierarchy: Macro Diff + Next Event Forecast + Consolidated PnL Strip */
+    .macro-mini-grid {{ gap: 10px; }}
+    .macro-mini-tile {{
+      background: var(--panel-2); border: 1px solid var(--border); border-top: 3px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px;
+    }}
+    .mm-head {{ display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.76rem; color: var(--muted); font-weight: 600; }}
+    .mm-main {{ display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 0.92rem; }}
+    .mm-sub {{ font-size: 0.75rem; color: var(--muted); line-height: 1.4; }}
+    .compact-diff-table {{ min-width: 560px; font-size: 0.80rem; }}
+    .compact-diff-table th, .compact-diff-table td {{ padding: 6px 10px; }}
+    .diff-flat-note {{
+      margin-top: 10px; padding: 8px 11px; border-radius: 8px; font-size: 0.80rem;
+      background: var(--panel-2); border: 1px solid var(--border); color: #cbd5e1;
+    }}
+    .diff-unchanged-line {{
+      margin-top: 8px; font-size: 0.74rem; color: var(--muted); line-height: 1.55;
+      padding: 6px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px dashed rgba(148, 163, 184, 0.18);
+    }}
+    .diff-unchanged-line b {{ color: #cbd5e1; }}
+    .diff-verdict-line {{
+      margin-top: 8px; font-size: 0.78rem; color: #dbeafe; line-height: 1.5;
+      padding: 7px 10px; border-radius: 8px; background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.22);
+    }}
+    .ne-event-bar {{
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
+    }}
+    .ne-event-title-wrap {{ flex: 1; min-width: 240px; }}
+    .ne-title {{ font-size: 0.98rem; font-weight: 800; color: #f8fafc; }}
+    .ne-time {{ font-size: 0.78rem; color: #cbd5e1; margin-top: 2px; }}
+    .amber-txt {{ color: var(--amber); }}
+    .ne-nums {{ display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }}
+    .ne-num-item {{ text-align: right; min-width: 72px; }}
+    .ne-num-item span {{ display: block; font-size: 0.70rem; color: var(--muted); }}
+    .ne-num-item strong {{ font-size: 1.02rem; }}
+    .ne-context {{
+      font-size: 0.78rem; color: #cbd5e1; line-height: 1.5; padding: 7px 11px; margin-bottom: 9px;
+      border-radius: 8px; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(148, 163, 184, 0.18);
+    }}
+    .scenario-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }}
+    @media (max-width: 820px) {{ .scenario-grid {{ grid-template-columns: 1fr; }} }}
+    .sc-card {{ border-radius: 10px; padding: 9px 11px; border: 1px solid var(--border); font-size: 0.77rem; line-height: 1.5; }}
+    .sc-bull {{ background: rgba(16, 185, 129, 0.08); border-color: rgba(16, 185, 129, 0.35); }}
+    .sc-neu {{ background: rgba(245, 158, 11, 0.07); border-color: rgba(245, 158, 11, 0.32); }}
+    .sc-bear {{ background: rgba(239, 68, 68, 0.08); border-color: rgba(239, 68, 68, 0.35); }}
+    .sc-head {{ font-weight: 800; color: #f8fafc; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }}
+    .sc-head span {{ font-size: 0.72rem; font-weight: 700; color: #cbd5e1; background: rgba(15, 23, 42, 0.65); padding: 1px 6px; border-radius: 5px; }}
+    .sc-body {{ color: #e2e8f0; }}
+    .ne-footer-preview {{ margin-top: 8px; font-size: 0.74rem; color: var(--muted); }}
+    .ne-footer-preview strong {{ color: #cbd5e1; }}
+    .pos-pnl-strip {{
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px;
+      padding: 8px 10px; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--border);
+    }}
+    @media (max-width: 820px) {{ .pos-pnl-strip {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+    .pp-item {{ display: flex; flex-direction: column; gap: 2px; }}
+    .pp-lbl {{ font-size: 0.71rem; color: var(--muted); }}
+    .pp-val {{ font-size: 1.06rem; font-weight: 800; }}
+    .pp-sub {{ font-size: 0.78rem; color: #cbd5e1; margin-top: 3px; }}
   </style>
 </head>
 <body>
@@ -6636,38 +6756,21 @@ def generate_html_report(
         <span class="pill" id="live-feed-pill"><span class="live-dot" id="live-dot"></span><strong id="live-feed-status">雙交易所連線中...</strong></span>
         <span class="pill">下次 4H 收盤 <strong id="next-4h-countdown" class="cyan">--:--:--</strong></span>
         <span class="pill">4H 確認基準 <strong>{html.escape(latest_bar_tw)}</strong></span>
-        <span class="pill">戰報更新 <strong>{html.escape(updated_tw)}</strong></span>
         <span class="pill" style="cursor:pointer;border-color:rgba(56,189,248,0.45);color:var(--cyan);" onclick="switchTab('guide', true)">📖 新手／指標白話百科 ›</span>
       </div>
     </header>
 
-    <div class="glance-strip">
-      <div class="glance-box" onclick="switchTab('macro', true)">
-        <div class="g-lbl"><span>華爾街總經風向（零未來函數）</span><span>看 5 大指標解讀 ›</span></div>
-        <div class="g-val {regime_color_cls}">{regime_short} <span style="font-size:0.95rem;color:var(--text);">{macro_snap.lag1_score:+.1f} / ±8分</span></div>
-        <div class="g-sub">{regime_hint} ｜ 基準 {html.escape(macro_snap.lag1_date_str)}</div>
-      </div>
-      <div class="glance-box" onclick="switchTab('calendar', true)">
-        <div class="g-lbl"><span>財經數據／聯準會談話與鎖倉狀態</span><span>看互動月曆 ›</span></div>
-        <div class="g-val">{window_val_html}</div>
-        <div class="g-sub">{window_sub_html}</div>
-      </div>
-      <div class="glance-box" onclick="jumpToOpenPositions()">
-        <div class="g-lbl"><span>主帳本即時浮盈虧 <span class="live-mini-tag" id="total-upnl-tag">4H</span></span><span>全池浮盈虧 <strong id="all-pool-live-upnl" class="cyan">{all_pool_upnl_str}</strong> ›</span></div>
-        <div class="g-val {total_upnl_cls}" id="total-live-upnl">{total_upnl_str}</div>
-        <div class="g-sub">主帳本持倉 {len(open_rows)}（已結算累計 ${cum_realized:+.2f}）｜ 美股 {len(bs_open_rows)} · 蓄力 {len(sq_open_rows)} · 擴充 {len(exp_open_rows)}</div>
-      </div>
-    </div>
+    {top_macro_diff_html}
+
+    {next_event_forecast_html}
 
     <div class="callout {action_banner_cls}">{action_banner_html}</div>
 
-    {radar_banner_html}
-
-    {gold_radar_banner_html}
+    {priority_hot_html}
 
     {open_positions_board_html}
 
-    {priority_board_html}
+    {priority_standby_html}
 
     <div class="sig-grid">{''.join(active_signal_cards)}</div>
 
@@ -6874,6 +6977,7 @@ def generate_html_report(
 
     <div class="tab-panel" id="panel-macro">
       {radar_banner_html}
+      {gold_radar_banner_html}
       <div class="sec-head">
         <h2>🌐 華爾街跨資產總經環境與 VIX 恐慌指標（嚴格隔日生效・零未來函數）</h2>
         <span class="muted">生效日線基準：{html.escape(macro_snap.lag1_date_str)} ｜ 最新美股收盤日：{html.escape(macro_snap.latest_date_str)}</span>
@@ -7011,7 +7115,7 @@ def generate_html_report(
     </div>
 
     <footer>
-      華爾街總經 × 幣圈・黃金・幣安美股現貨 4H 量化實戰系統 v2 ｜ 單筆風險 {RISK_PCT*100:.0f}%・2.5倍ATR吊燈移動止損 ｜ 數據源：Yahoo Finance・OKX V5・Binance Spot・TradingView 財經日曆
+      戰報更新 {html.escape(updated_tw)} ｜ 華爾街總經 × 幣圈・黃金・幣安美股現貨 4H 量化實戰系統 v2 ｜ 單筆風險 {RISK_PCT*100:.0f}%・2.5倍ATR吊燈移動止損 ｜ 數據源：Yahoo Finance・OKX V5・Binance Spot・TradingView 財經日曆
     </footer>
   </div>
   <script>
@@ -7342,6 +7446,27 @@ __LIVE_SCRIPT__
               const bm = Math.floor(diffSec / 60);
               const bs = String(diffSec % 60).padStart(2, '0');
               boEl.textContent = bm + ' 分 ' + bs + ' 秒';
+            }
+          }
+        }
+
+        const neEl = document.getElementById('next-event-countdown');
+        if (neEl) {
+          const targetMs = Number(neEl.getAttribute('data-target-ms') || '0');
+          if (targetMs > 0) {
+            const remE = Math.floor((targetMs - now) / 1000);
+            if (remE <= 0) {
+              neEl.textContent = '已公布／即將揭曉';
+            } else {
+              const ed = Math.floor(remE / 86400);
+              const eh = Math.floor((remE % 86400) / 3600);
+              const em = Math.floor((remE % 3600) / 60);
+              const es = remE % 60;
+              if (ed > 0) {
+                neEl.textContent = ed + '天 ' + eh + '小時 ' + em + '分';
+              } else {
+                neEl.textContent = eh + '小時 ' + em + '分 ' + String(es).padStart(2, '0') + '秒';
+              }
             }
           }
         }

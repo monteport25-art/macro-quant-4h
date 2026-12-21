@@ -2850,25 +2850,39 @@ def fetch_spatiotemporal_radar(
     )
 
 
+def _short_bar_label(bar_str: str) -> str:
+    """Shorten '2026-12-21 12:00 UTC+8' -> '12-21 12:00' for compact UI labels."""
+    s = (bar_str or "").strip().replace(" UTC+8", "")
+    m = re.match(r"^\d{4}-(\d{2}-\d{2}\s+\d{2}:\d{2})", s)
+    return m.group(1) if m else s
+
+
 def _compute_macro_bias_and_delta(
     radar: SpatiotemporalRadarSnapshot,
     macro_snap: Any,
     vix_snap: Any,
     persist: bool = True,
+    bar_key: Optional[str] = None,
+    gold_radar: Any = None,
 ) -> Dict[str, Any]:
     """
     Compute an at-a-glance Bullish/Bearish verdict and compare against the previous
-    saved run (docs/last_macro_state.json) so the trader immediately sees:
-      1) Is the current environment 利多 or 利空?
-      2) Compared to last update, is it 更空 / 更利多 / 緩和 / 持平?
+    4H-anchored snapshot (docs/last_macro_state.json) so reruns within the same 4H bar
+    never wipe out the comparison baseline.
     """
     state_path = BASE_DIR / "docs" / "last_macro_state.json"
     macro_score = float(getattr(macro_snap, "lag1_score", 0.0)) if macro_snap is not None else 0.0
+    comps = getattr(macro_snap, "components", {}) if macro_snap is not None else {}
+    oil_comp = comps.get("CL=F", {}) if isinstance(comps, dict) else {}
+    oil_roc5 = float(oil_comp.get("roc5_pct", 0.0)) if isinstance(oil_comp, dict) else 0.0
     fs_score = float(radar.fed_speak.stance_score) if radar.fed_speak else 0.0
     fw_hike = float(radar.fed_watch.next_hike_prob_pct) if radar.fed_watch else 0.0
     fw_6m = float(radar.fed_watch.six_m_hikes_priced) if radar.fed_watch else (radar.fed_hike_spread / 0.25)
     fw_5d_bps = float(radar.fed_watch.five_d_chg_bps) if radar.fed_watch else 0.0
     vix_val = float(getattr(vix_snap, "close", 18.0)) if vix_snap is not None else 18.0
+    gold_score: Optional[float] = (
+        round(float(gold_radar.gold_score_lag1), 2) if gold_radar is not None else None
+    )
 
     # Unified signed bias score: negative = 利空 (bearish), positive = 利多 (bullish), range -10..+10
     radar_net = float(radar.bull_macro_pts - radar.bear_macro_pts)  # e.g. 0.85 - 4.35 = -3.50
@@ -2877,12 +2891,15 @@ def _compute_macro_bias_and_delta(
         2,
     )
 
-    curr_state = {
+    norm_bar_key = (bar_key or "").strip()
+    curr_state: Dict[str, Any] = {
+        "bar_close_tw": norm_bar_key,
         "updated_tw": datetime.now(TW_TZ).strftime("%Y-%m-%d %H:%M"),
         "bias_score": unified_bias,
         "macro_score": round(macro_score, 1),
         "bear_pts": round(radar.bear_macro_pts, 2),
         "bull_pts": round(radar.bull_macro_pts, 2),
+        "wti_oil": round(float(radar.wti_oil_usd), 2),
         "cpi": round(radar.cpi_yoy_pct, 2),
         "fed_speak": round(fs_score, 2),
         "fw_hike_prob": round(fw_hike, 0),
@@ -2892,24 +2909,41 @@ def _compute_macro_bias_and_delta(
         "hy_oas": round(radar.hy_credit_spread, 2),
         "vix": round(vix_val, 2),
         "btc_pos120": round(radar.btc_pos120 * 100.0, 1),
+        "gold_score": gold_score,
     }
 
-    prev_state: Optional[Dict[str, Any]] = None
+    loaded: Optional[Dict[str, Any]] = None
     if state_path.exists():
         try:
-            loaded = json.loads(state_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and "bias_score" in loaded:
-                prev_state = loaded
+            raw_loaded = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(raw_loaded, dict):
+                loaded = raw_loaded
         except Exception:
-            prev_state = None
+            loaded = None
 
-    # Save current state for the next 4H run (preserve previous in prev_snapshot if same minute re-run)
+    # 4H-bar-anchored baseline selection: same 4H bar keeps prev_4h_snapshot frozen
+    prev_state: Optional[Dict[str, Any]] = None
+    if loaded is not None:
+        nested_prev = loaded.get("prev_4h_snapshot")
+        if norm_bar_key:
+            if loaded.get("bar_close_tw") == norm_bar_key:
+                if isinstance(nested_prev, dict) and "bias_score" in nested_prev:
+                    prev_state = nested_prev
+            elif "bias_score" in loaded:
+                prev_state = {k: v for k, v in loaded.items() if k != "prev_4h_snapshot"}
+        else:
+            if isinstance(nested_prev, dict) and "bias_score" in nested_prev:
+                prev_state = nested_prev
+            elif "bias_score" in loaded:
+                prev_state = {k: v for k, v in loaded.items() if k != "prev_4h_snapshot"}
+
     if persist:
         try:
             state_path.parent.mkdir(parents=True, exist_ok=True)
             to_save = dict(curr_state)
-            if prev_state and prev_state.get("updated_tw") != curr_state["updated_tw"]:
-                to_save["prev_updated_tw"] = prev_state.get("updated_tw")
+            if prev_state is not None:
+                to_save["prev_4h_snapshot"] = prev_state
+                to_save["prev_updated_tw"] = prev_state.get("bar_close_tw") or prev_state.get("updated_tw")
             state_path.write_text(json.dumps(to_save, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass
@@ -2922,17 +2956,19 @@ def _compute_macro_bias_and_delta(
     else:
         dir_code, dir_lbl, dir_cls = "NEUTRAL", "🟡 中性拉鋸（多空互抵）", "badge-amber"
 
-    # Compute vs-last-update delta (fallback to 5d/15d momentum if first run or no change)
+    # Compute vs-last-4H-bar delta (fallback to 5d/15d momentum if no prior snapshot exists)
     used_prev = False
     delta_bias = 0.0
     prev_label_ref = "近 5~15 日動能"
     if prev_state is not None:
         delta_bias = round(unified_bias - float(prev_state.get("bias_score", unified_bias)), 2)
-        prev_label_ref = f"上次更新 ({prev_state.get('updated_tw', '')})"
+        if prev_state.get("bar_close_tw"):
+            prev_label_ref = f"上根 4H ({_short_bar_label(str(prev_state.get('bar_close_tw')))})"
+        elif prev_state.get("updated_tw"):
+            prev_label_ref = f"上次基準 ({prev_state.get('updated_tw')})"
         used_prev = True
 
     if not used_prev:
-        # Use real short-term slope (CME 5d bps + 2Y 15d slope + VIX 5d) as initial momentum reference
         mom_delta = -(fw_5d_bps / 25.0) * 0.5 - radar.hike_spd_chg15 * 1.2 - (float(getattr(vix_snap, "roc5_pct", 0.0)) / 20.0 if vix_snap else 0.0)
         delta_bias = round(mom_delta, 2)
 
@@ -2961,7 +2997,7 @@ def _compute_macro_bias_and_delta(
     def _tag_delta(curr_v: float, prev_v: Optional[float], higher_is_bear: bool, eps: float = 0.05) -> str:
         if prev_v is None:
             return "＝持平"
-        d = curr_v - prev_v
+        d = curr_v - float(prev_v)
         if abs(d) < eps:
             return "＝持平"
         more_bear = (d > 0) if higher_is_bear else (d < 0)
@@ -2978,27 +3014,90 @@ def _compute_macro_bias_and_delta(
         "nq": _tag_delta(curr_state["macro_score"], p.get("macro_score"), False, 0.5),
     }
 
+    def _fmt_metric_val(v: float, unit: str, key: str) -> str:
+        if unit == "$":
+            return f"${v:.2f}"
+        if key == "fw_hike_prob":
+            return f"{v:.0f}%"
+        return f"{v:.2f}{unit}"
+
+    def _fmt_metric_delta(d: float, unit: str, key: str) -> str:
+        if unit == "$":
+            return f"{d:+.2f}"
+        if key == "fw_hike_prob":
+            return f"{d:+.0f}%"
+        return f"{d:+.2f}{unit}"
+
+    factor_specs: List[Tuple[str, str, Optional[float], Optional[float], str, bool, float, str, str]] = [
+        ("wti_oil", "🛢️ WTI 原油（油價）", curr_state["wti_oil"], p.get("wti_oil"), "$", True, 0.30, "通膨成本升溫", "通膨成本舒緩"),
+        ("cpi", "CPI 通膨年增率", curr_state["cpi"], p.get("cpi"), "%", True, 0.05, "通膨壓力上升", "通膨降溫"),
+        ("real10", "10Y 實質利率", curr_state["real10"], p.get("real10"), "%", True, 0.03, "壓抑風險資產與黃金", "估值壓力緩解"),
+        ("fw_hike_prob", "CME 加息機率", curr_state["fw_hike_prob"], p.get("fw_hike_prob"), "%", True, 2.0, "緊縮預期升溫", "加息壓力緩和"),
+        ("hy_oas", "高收益債 HY 利差", curr_state["hy_oas"], p.get("hy_oas"), "%", True, 0.08, "信用避險升溫", "信用風險回穩"),
+        ("dxy", "美元指數 DXY", curr_state["dxy"], p.get("dxy"), "", True, 0.20, "強美元吸血承壓", "美元轉弱順風"),
+        ("vix", "VIX 恐慌指數", curr_state["vix"], p.get("vix"), "", True, 0.50, "市場恐慌升高", "恐慌回落"),
+        ("fed_speak", "Fed 官員語氣", curr_state["fed_speak"], p.get("fed_speak"), "", True, 0.15, "官員口風轉鷹", "官員口風轉鴿"),
+    ]
+    if gold_score is not None:
+        factor_specs.append(
+            ("gold_score", "🥇 黃金總經分數", curr_state["gold_score"], p.get("gold_score"), "分", False, 0.25, "黃金壓力擴大", "黃金環境轉強")
+        )
+
+    diff_rows: List[Dict[str, Any]] = []
+    changed_rows: List[Dict[str, Any]] = []
+    unchanged_rows: List[Dict[str, Any]] = []
     diff_chips: List[str] = []
-    if prev_state:
-        checks = [
-            ("CME加息機率", curr_state["fw_hike_prob"], p.get("fw_hike_prob"), "%", True, 2.0),
-            ("Fed官員語氣", curr_state["fed_speak"], p.get("fed_speak"), "", True, 0.15),
-            ("10Y實質利率", curr_state["real10"], p.get("real10"), "%", True, 0.03),
-            ("DXY美元", curr_state["dxy"], p.get("dxy"), "", True, 0.20),
-            ("VIX恐慌", curr_state["vix"], p.get("vix"), "", True, 0.50),
-        ]
-        for lbl, cv, pv, unit, hi_bear, eps in checks:
-            if pv is None:
-                continue
-            d = cv - float(pv)
-            if abs(d) >= eps:
-                cls = "neg" if ((d > 0) == hi_bear) else "pos"
-                diff_chips.append(f'{lbl} <b class="{cls}">{d:+.2f}{unit}</b>')
+
+    for key, lbl, cv_opt, pv_opt, unit, hi_bear, eps, bear_note, bull_note in factor_specs:
+        if cv_opt is None:
+            continue
+        cv = float(cv_opt)
+        pv_f = float(pv_opt) if pv_opt is not None else None
+        curr_str = _fmt_metric_val(cv, unit, key)
+        if pv_f is not None:
+            d = cv - pv_f
+            prev_str = _fmt_metric_val(pv_f, unit, key)
+            changed = abs(d) >= eps
+            if changed:
+                more_bear = (d > 0) == hi_bear
+                imp_cls = "neg" if more_bear else "pos"
+                imp_zh = f"🔴 更空（{bear_note}）" if more_bear else f"🟢 緩和（{bull_note}）"
+                delta_str = _fmt_metric_delta(d, unit, key)
+                diff_chips.append(f'{lbl.replace("🛢️ ", "").replace("🥇 ", "")} <b class="{imp_cls}">{delta_str}</b>')
+            else:
+                imp_cls = "muted"
+                imp_zh = "持平"
+                delta_str = "0"
+        else:
+            prev_str = "—"
+            changed = False
+            imp_cls = "muted"
+            imp_zh = "尚無前期基準"
+            delta_str = "—"
+
+        row_obj = {
+            "key": key,
+            "label": lbl,
+            "prev_val": pv_f,
+            "curr_val": cv,
+            "prev_str": prev_str,
+            "curr_str": curr_str,
+            "delta_str": delta_str,
+            "changed": changed,
+            "impact_cls": imp_cls,
+            "impact_zh": imp_zh,
+        }
+        diff_rows.append(row_obj)
+        if changed:
+            changed_rows.append(row_obj)
+        else:
+            unchanged_rows.append(row_obj)
+
     if not diff_chips:
         diff_chips = [
+            f'WTI原油 <b>${radar.wti_oil_usd:.2f}</b> (5日 <b class="{"neg" if oil_roc5 > 0 else "pos"}">{oil_roc5:+.1f}%</b>)',
             f'CME 5日 <b class="{"neg" if fw_5d_bps > 0 else "pos"}">{fw_5d_bps:+.1f}bps</b>',
             f'2Y利差 15日 <b class="{"neg" if radar.hike_spd_chg15 > 0 else "pos"}">{radar.hike_spd_chg15:+.2f}%</b>',
-            f'VIX 5日 <b class="{"neg" if (vix_snap and vix_snap.roc5_pct > 0) else "pos"}">{(vix_snap.roc5_pct if vix_snap else 0.0):+.1f}%</b>',
         ]
 
     return {
@@ -3012,13 +3111,453 @@ def _compute_macro_bias_and_delta(
         "diff_summary_html": " ｜ ".join(diff_chips),
         "node_deltas": node_deltas,
         "used_prev": used_prev,
+        "curr_state": curr_state,
+        "prev_state": prev_state,
+        "prev_label_ref": prev_label_ref,
+        "diff_rows": diff_rows,
+        "changed_rows": changed_rows,
+        "unchanged_rows": unchanged_rows,
+        "oil_roc5": oil_roc5,
     }
+
+
+def render_top_macro_diff_card_html(
+    radar: Optional[SpatiotemporalRadarSnapshot],
+    gold_radar: Optional[GoldMacroRadarSnapshot] = None,
+    macro_snap: Any = None,
+    vix_snap: Any = None,
+    bar_key: Optional[str] = None,
+    persist: bool = True,
+) -> str:
+    """
+    Homepage Block 1: Clean 4H-anchored Macro Diff Summary + WTI Oil highlight
+    (replaces the cluttered bubble SVG at the top of the page).
+    """
+    if radar is None:
+        return ""
+
+    bias_info = _compute_macro_bias_and_delta(
+        radar,
+        macro_snap,
+        vix_snap,
+        persist=persist,
+        bar_key=bar_key,
+        gold_radar=gold_radar,
+    )
+    prev_st = bias_info["prev_state"] or {}
+    curr_st = bias_info["curr_state"]
+    prev_ref = bias_info["prev_label_ref"]
+    changed_rows = bias_info["changed_rows"]
+    unchanged_rows = bias_info["unchanged_rows"]
+
+    macro_score = float(getattr(macro_snap, "lag1_score", 0.0)) if macro_snap is not None else 0.0
+    macro_reg = str(getattr(macro_snap, "lag1_regime", "NEUTRAL")) if macro_snap is not None else "NEUTRAL"
+    macro_date = str(getattr(macro_snap, "lag1_date_str", "")) if macro_snap is not None else ""
+    comps = getattr(macro_snap, "components", {}) if macro_snap is not None else {}
+    oil_comp = comps.get("CL=F", {}) if isinstance(comps, dict) else {}
+    oil_score = float(oil_comp.get("score", 0.0)) if isinstance(oil_comp, dict) else 0.0
+    oil_roc5 = float(bias_info["oil_roc5"])
+
+    # Tile 1: Crypto / US Macro Summary
+    prev_bias_opt = prev_st.get("bias_score")
+    if prev_bias_opt is not None:
+        pb = float(prev_bias_opt)
+        db = float(bias_info["delta_bias"])
+        db_cls = "neg" if db <= -0.20 else ("pos" if db >= 0.20 else "muted")
+        bias_pair_html = (
+            f'<span class="muted" style="font-size:0.86rem;">{pb:+.2f}</span>'
+            f' <span class="muted">→</span> '
+            f'<strong class="{ "neg" if bias_info["bias_score"] < 0 else ("pos" if bias_info["bias_score"] > 0 else "neu") }" style="font-size:1.18rem;">{bias_info["bias_score"]:+.2f}</strong>'
+            f' <span class="{db_cls}" style="font-size:0.78rem;font-weight:700;">({db:+.2f})</span>'
+        )
+    else:
+        bias_pair_html = (
+            f'<strong class="cyan" style="font-size:1.18rem;">{bias_info["bias_score"]:+.2f}</strong>'
+            f' <span class="muted" style="font-size:0.75rem;">/ ±10</span>'
+        )
+    reg_filter_zh = (
+        "禁逆勢空" if macro_reg == "RISK_ON"
+        else ("禁追多・美股抱現金" if macro_reg == "RISK_OFF" else "多空雙向")
+    )
+    is_bf = radar.active_gear_code != "CHOP_HARVEST"
+    gear_cls = "badge-amber" if radar.active_gear_code == "BIG_FISH_SHORT" else ("badge-green" if is_bf else "badge-cyan")
+
+    # Tile 2: WTI Oil highlight
+    oil_px = float(radar.wti_oil_usd)
+    oil_pct = float(radar.oil_pct252) * 100.0
+    if oil_px >= 80.0:
+        oil_cls, oil_tone = "neg", "高油價推升通膨・偏空"
+    elif oil_px <= 72.0:
+        oil_cls, oil_tone = "pos", "油價溫和・舒緩通膨利多"
+    else:
+        oil_cls, oil_tone = "neu", "偏高觀察・留意通膨黏性"
+    prev_oil_opt = prev_st.get("wti_oil")
+    if prev_oil_opt is not None:
+        doil = oil_px - float(prev_oil_opt)
+        if abs(doil) >= 0.30:
+            doil_cls = "neg" if doil > 0 else "pos"
+            oil_delta_html = f'<span class="{doil_cls}" style="font-size:0.76rem;font-weight:700;">上根 ${float(prev_oil_opt):.2f} → {doil:+.2f}</span>'
+        else:
+            oil_delta_html = f'<span class="muted" style="font-size:0.75rem;">4H 持平 · 近5日 <b class="{"neg" if oil_roc5 > 0 else "pos"}">{oil_roc5:+.1f}%</b></span>'
+    else:
+        oil_delta_html = f'<span class="muted" style="font-size:0.75rem;">近5日 <b class="{"neg" if oil_roc5 > 0 else "pos"}">{oil_roc5:+.1f}%</b></span>'
+
+    # Tile 3: Gold Dedicated Macro Summary
+    if gold_radar is not None:
+        g_reg = gold_radar.gold_regime_lag1
+        g_cls = "badge-green" if g_reg == "GOLD_BULL" else ("badge-red" if g_reg == "GOLD_BEAR" else "badge-amber")
+        g_reg_zh = regime_zh_short(g_reg)
+        prev_g_opt = prev_st.get("gold_score")
+        if prev_g_opt is not None and abs(float(gold_radar.gold_score_lag1) - float(prev_g_opt)) >= 0.25:
+            dg = float(gold_radar.gold_score_lag1) - float(prev_g_opt)
+            dg_cls = "pos" if dg > 0 else "neg"
+            g_delta_html = f' <span class="{dg_cls}" style="font-size:0.75rem;font-weight:700;">({float(prev_g_opt):+.1f} → {gold_radar.gold_score_lag1:+.1f})</span>'
+        else:
+            g_delta_html = ""
+        g_gear_zh = "🐟 戰術空 0.48R" if gold_radar.short_harvest_active else "🐋 深空頭大魚檔"
+        g_gear_cls = "badge-cyan" if gold_radar.short_harvest_active else "badge-amber"
+        gold_tile_html = f"""
+        <div class="macro-mini-tile" style="border-top-color:#eab308;">
+          <div class="mm-head"><span>🥇 黃金專屬總經</span><span class="badge {g_gear_cls}" style="font-size:0.65rem;padding:1px 6px;">{g_gear_zh}</span></div>
+          <div class="mm-main"><span class="badge {g_cls}" style="font-size:0.76rem;padding:2px 8px;">{html.escape(g_reg_zh)}</span> <strong>{gold_radar.gold_score_lag1:+.2f}</strong><span class="muted" style="font-size:0.73rem;">/±8</span>{g_delta_html}</div>
+          <div class="mm-sub">10Y實質 <b>{gold_radar.real_yield_10y:.2f}%</b> · DXY <b>{gold_radar.dxy_close:.1f}</b> · 位階 <b>{gold_radar.gold_pos120*100:.0f}%</b></div>
+        </div>
+        """
+    else:
+        gold_tile_html = ""
+
+    # Diff Table (only changed rows!)
+    if changed_rows:
+        tr_parts = []
+        for r in changed_rows:
+            tr_parts.append(
+                f'<tr>'
+                f'<td><strong>{html.escape(r["label"])}</strong></td>'
+                f'<td class="muted">{html.escape(r["prev_str"])}</td>'
+                f'<td><strong>{html.escape(r["curr_str"])}</strong></td>'
+                f'<td><strong class="{r["impact_cls"]}">{html.escape(r["delta_str"])}</strong></td>'
+                f'<td class="{r["impact_cls"]}" style="font-size:0.76rem;">{html.escape(r["impact_zh"])}</td>'
+                f'</tr>'
+            )
+        diff_body_html = f"""
+        <div class="table-wrap" style="margin-top:10px;">
+          <table class="compact-diff-table">
+            <thead>
+              <tr><th>本根 4H 有變動的指標</th><th>{html.escape(prev_ref)}</th><th>本次 4H</th><th>變化</th><th>市場解讀</th></tr>
+            </thead>
+            <tbody>{''.join(tr_parts)}</tbody>
+          </table>
+        </div>
+        """
+    else:
+        no_chg_msg = (
+            f"✅ 本根 4H 各項核心總經指標與 {html.escape(prev_ref)} 持平（無新增突發變動）"
+            if bias_info["used_prev"]
+            else "ℹ️ 已建立本根 4H 總經基準快照；下根 4H 收盤更新時將自動列出前後變化。"
+        )
+        diff_body_html = f'<div class="diff-flat-note">{no_chg_msg}</div>'
+
+    if unchanged_rows:
+        flat_chips = [
+            f'<span>{html.escape(r["label"].replace("🛢️ ", "").replace("🥇 ", ""))} <b>{html.escape(r["curr_str"])}</b></span>'
+            for r in unchanged_rows
+        ]
+        unchanged_html = f'<div class="diff-unchanged-line"><span class="muted">無變動：</span>{" · ".join(flat_chips)}</div>'
+    else:
+        unchanged_html = ""
+
+    border_col = "rgba(239, 68, 68, 0.42)" if bias_info["dir_code"] == "BEAR" else ("rgba(16, 185, 129, 0.42)" if bias_info["dir_code"] == "BULL" else "rgba(56, 189, 248, 0.38)")
+    return f"""
+    <section class="card top-macro-diff-card" id="top-macro-diff-card" style="margin-bottom:12px;border-left:3px solid {border_col};">
+      <div class="sec-head" style="margin-bottom:8px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2>📊 總經變動快報（對比上根 4H 收盤）</h2>
+          <span class="pill" style="font-size:0.72rem;padding:2px 9px;">對比：<strong>{html.escape(prev_ref)}</strong></span>
+          <span class="badge {bias_info['trend_cls']}" style="font-size:0.72rem;padding:2px 8px;">{html.escape(bias_info['trend_lbl'])}</span>
+        </div>
+        <button type="button" class="btn" onclick="switchTab('macro', true)">看完整總經與泡泡圖 ›</button>
+      </div>
+      <div class="grid-3 macro-mini-grid">
+        <div class="macro-mini-tile" style="border-top-color:{'var(--red)' if bias_info['dir_code'] == 'BEAR' else ('var(--green)' if bias_info['dir_code'] == 'BULL' else 'var(--amber)')};">
+          <div class="mm-head"><span>🌐 幣圈／美股總經</span><span class="badge {gear_cls}" style="font-size:0.65rem;padding:1px 6px;">{html.escape(radar.active_gear_label_zh.split('（')[0])}</span></div>
+          <div class="mm-main"><span class="badge {bias_info['dir_cls']}" style="font-size:0.76rem;padding:2px 8px;">{html.escape(bias_info['dir_lbl'].split('（')[0])}</span> {bias_pair_html}</div>
+          <div class="mm-sub">總經評分 <b>{macro_score:+.1f}/±8</b>（{html.escape(reg_filter_zh)}）· VIX <b>{float(curr_st['vix']):.1f}</b>{f' · {html.escape(macro_date)}' if macro_date else ''}</div>
+        </div>
+        <div class="macro-mini-tile" style="border-top-color:{'var(--red)' if oil_cls == 'neg' else ('var(--green)' if oil_cls == 'pos' else 'var(--amber)')};">
+          <div class="mm-head"><span>🛢️ WTI 原油（油價先行錨）</span><span class="score-pill {oil_cls}" style="font-size:0.65rem;padding:1px 6px;">貢獻 {oil_score:+.1f}分</span></div>
+          <div class="mm-main"><strong class="{oil_cls}" style="font-size:1.30rem;">${oil_px:.2f}</strong> {oil_delta_html}</div>
+          <div class="mm-sub"><b class="{oil_cls}">{oil_tone}</b> · 年內位階 <b>{oil_pct:.0f}%</b></div>
+        </div>
+        {gold_tile_html}
+      </div>
+      {diff_body_html}
+      {unchanged_html}
+      <div class="diff-verdict-line">💡 <strong>一句結論：</strong>{html.escape(radar.verdict_reason_zh)}</div>
+    </section>
+    """
+
+
+def render_next_event_forecast_card_html(
+    blackout: Any,
+    now_utc: datetime,
+    radar: Optional[SpatiotemporalRadarSnapshot] = None,
+    gold_radar: Optional[GoldMacroRadarSnapshot] = None,
+    macro_snap: Any = None,
+    vix_snap: Any = None,
+) -> str:
+    """
+    Homepage Block 2: Next Major Event Analysis + Bullish / In-Line / Bearish Scenario Forecast.
+    """
+    cal_items: List[CalendarItem] = list(getattr(blackout, "calendar_items", []) or [])
+
+    target_ev: Any = None
+    is_active_bo = bool(getattr(blackout, "is_blackout", False) and getattr(blackout, "active_event", None))
+    if is_active_bo:
+        target_ev = blackout.active_event
+    else:
+        target_ev = getattr(blackout, "next_event", None) or getattr(blackout, "next_watch_event", None)
+        if target_ev is None and cal_items:
+            future_hi = [
+                it for it in cal_items
+                if it.category in ("macro", "fed") and it.event_utc > now_utc and it.importance >= 3
+            ]
+            if not future_hi:
+                future_hi = [
+                    it for it in cal_items
+                    if it.category in ("macro", "fed") and it.event_utc > now_utc and it.importance >= 2
+                ]
+            if future_hi:
+                future_hi.sort(key=lambda x: (x.event_utc, -x.importance))
+                target_ev = future_hi[0]
+
+    if target_ev is None:
+        return """
+        <section class="card next-event-forecast-card" id="next-event-forecast-card" style="margin-bottom:12px;">
+          <div class="sec-head" style="margin-bottom:0;">
+            <h2>⏳ 下一個重要財經事件：近期無待公布重磅美元數據</h2>
+            <button type="button" class="btn" onclick="switchTab('calendar', true)">查看完整月曆 ›</button>
+          </div>
+        </section>
+        """
+
+    # Extract normalized fields from either MacroEvent or CalendarItem
+    ev_utc: datetime = target_ev.event_utc
+    ev_title_zh: str = (
+        getattr(target_ev, "display_title", None)
+        or getattr(target_ev, "title_zh", None)
+        or getattr(target_ev, "title", "重要經濟數據")
+    )
+    ev_title_en: str = str(getattr(target_ev, "title_en", None) or getattr(target_ev, "title", "") or "")
+    ev_forecast: str = str(getattr(target_ev, "forecast", None) or getattr(target_ev, "forecast_str", "") or "—")
+    ev_previous: str = str(getattr(target_ev, "previous", None) or getattr(target_ev, "previous_str", "") or "—")
+    ev_what = ""
+    ev_guide = ""
+    ev_cat = str(getattr(target_ev, "category", "") or "")
+
+    # Enrich by matching against full CalendarItem list (within 30 min)
+    matched_ci: Optional[CalendarItem] = None
+    for ci in cal_items:
+        if abs((ci.event_utc - ev_utc).total_seconds()) <= 1800:
+            if (
+                ev_title_zh in ci.title_zh
+                or ci.title_zh in ev_title_zh
+                or (ev_title_en and ev_title_en.lower()[:12] in ci.title_en.lower())
+            ):
+                matched_ci = ci
+                break
+    if matched_ci is None:
+        for ci in cal_items:
+            if abs((ci.event_utc - ev_utc).total_seconds()) <= 900 and ci.category in ("macro", "fed") and ci.importance >= 3:
+                matched_ci = ci
+                break
+    if matched_ci is not None:
+        ev_title_en = ev_title_en or matched_ci.title_en
+        ev_title_zh = matched_ci.title_zh or ev_title_zh
+        if ev_forecast in ("", "—"):
+            ev_forecast = matched_ci.forecast_str or "—"
+        if ev_previous in ("", "—"):
+            ev_previous = matched_ci.previous_str or "—"
+        ev_what = matched_ci.what_is_it
+        ev_guide = matched_ci.impact_guide
+        ev_cat = matched_ci.category
+
+    # Second upcoming distinct major event preview
+    next2_html = ""
+    cand_next2 = [
+        ci for ci in cal_items
+        if ci.category in ("macro", "fed")
+        and ci.importance >= 3
+        and ci.event_utc > ev_utc + timedelta(hours=1)
+        and ci.event_utc <= now_utc + timedelta(days=10)
+    ]
+    if cand_next2:
+        cand_next2.sort(key=lambda x: (x.event_utc, -x.importance))
+        c2 = cand_next2[0]
+        w_names = ("週一", "週二", "週三", "週四", "週五", "週六", "週日")
+        c2_tw = c2.event_tw
+        next2_html = (
+            f'<div class="ne-footer-preview">'
+            f'⏭️ 再下一個：{w_names[c2_tw.weekday()]} {c2_tw.strftime("%m-%d %H:%M")} '
+            f'<strong>{html.escape(c2.title_zh)}</strong>（預期 {html.escape(c2.forecast_str)} · 前值 {html.escape(c2.previous_str)}）'
+            f'</div>'
+        )
+
+    # Traditional Chinese weekday + countdown
+    weekdays_zh = ("週一", "週二", "週三", "週四", "週五", "週六", "週日")
+    ev_tw = ev_utc.astimezone(TW_TZ)
+    ev_time_label = f"{weekdays_zh[ev_tw.weekday()]} {ev_tw.strftime('%Y-%m-%d %H:%M')} UTC+8"
+    diff_sec = int((ev_utc - now_utc).total_seconds())
+    if diff_sec <= 0:
+        cd_init_txt = "已公布／解讀中"
+    else:
+        d_rem = diff_sec // 86400
+        h_rem = (diff_sec % 86400) // 3600
+        m_rem = (diff_sec % 3600) // 60
+        cd_init_txt = f"{d_rem}天 {h_rem}小時 {m_rem}分" if d_rem > 0 else f"{h_rem}小時 {m_rem}分"
+    target_ms = int(ev_utc.timestamp() * 1000)
+
+    # Classify event type for tailored scenario forecasts
+    combo_txt = f"{ev_title_en} {ev_title_zh}"
+    fc_has_val = ev_forecast not in ("", "—", "待定")
+    if re.search(r"Core PCE|PCE Price|Core CPI|\bCPI\b|Inflation Rate|Core PPI|\bPPI\b|Average Hourly Earnings", combo_txt, re.I):
+        ev_kind = "INFLATION"
+    elif re.search(r"FOMC.*(Decision|Rate)|Interest Rate Decision|Federal Funds Rate", combo_txt, re.I):
+        ev_kind = "FOMC_RATE"
+    elif ev_cat == "fed" or re.search(r"Fed .*Speaks|Powell|Warsh|FOMC Minutes|Press Conference|Meeting Minutes", combo_txt, re.I):
+        ev_kind = "FED_SPEECH"
+    elif re.search(r"Unemployment Rate|Jobless Claims", combo_txt, re.I):
+        ev_kind = "UNEMP"
+    elif re.search(r"Non-?Farm|\bNFP\b|\bGDP\b|Retail Sales|PMI|Consumer Sentiment|Consumer Confidence|Durable Goods", combo_txt, re.I):
+        ev_kind = "NFP_GROWTH"
+    elif re.search(r"Crude Oil|EIA Crude", combo_txt, re.I):
+        ev_kind = "OIL"
+    elif ev_cat == "earnings":
+        ev_kind = "EARNINGS"
+    else:
+        ev_kind = "GENERIC"
+
+    # Build live market context analysis
+    ctx_bits: List[str] = []
+    pos_diag = ""
+    if radar is not None:
+        btc_pos = radar.btc_pos120 * 100.0
+        btc_ret = radar.btc_ret20_pct
+        ctx_bits.append(f"BTC 120日位階 <b>{btc_pos:.0f}%</b>（20日 <b>{btc_ret:+.1f}%</b>）")
+        if radar.fed_watch:
+            ctx_bits.append(f"CME 加息機率 <b>{radar.fed_watch.next_hike_prob_pct:.0f}%</b>")
+        ctx_bits.append(f"DXY <b>{radar.dxy_close:.1f}</b>")
+        ctx_bits.append(f"10Y實質 <b>{radar.us10y_real_yield:.2f}%</b>")
+        if ev_kind in ("INFLATION", "OIL"):
+            ctx_bits.append(f"🛢️ WTI油價 <b>${radar.wti_oil_usd:.2f}</b>")
+        if btc_pos <= 25.0 and btc_ret <= -10.0:
+            pos_diag = "空頭已提前大幅宣洩（低位擁擠），一旦數據<b>低於預期或未惡化</b>，容易引爆空頭回補急彈；但若高於預期仍會破底加速。"
+        elif btc_pos >= 75.0 and btc_ret >= 10.0:
+            pos_diag = "多頭已提前搶跑（高位擁擠），慎防「利多出盡」賣事實；除非數據明顯優於預期，否則公布後易回吐。"
+        else:
+            pos_diag = "目前大盤位階相對均衡，公布後走勢將主要跟隨「實際值 vs 預期值」的預期差方向擴散。"
+    if gold_radar is not None:
+        ctx_bits.append(f"黃金位階 <b>{gold_radar.gold_pos120*100:.0f}%</b>")
+
+    if ev_kind == "INFLATION":
+        fc_lt = f"< {ev_forecast}" if fc_has_val else "低於市場預期"
+        fc_eq = f"= {ev_forecast}" if fc_has_val else "符合市場預期"
+        fc_gt = f"> {ev_forecast}" if fc_has_val else "高於市場預期"
+        oil_watch = (
+            f"（搭配目前油價 ${radar.wti_oil_usd:.1f}，{'油價偏高需防能源外溢推升黏性' if radar.wti_oil_usd >= 78 else '油價暫未失控'}）"
+            if radar is not None else ""
+        )
+        bull_cond, bull_body = fc_lt, f"通膨確定降溫{oil_watch} → 10Y 實質利率與 DXY 回落 → <b>幣圈強勢空頭回補急彈</b>、<b>黃金止跌反抽</b>、<b>美股科技股轉強</b>。操作：收緊空單止損保護，等 4H 收盤確認再順勢接多，不追瞬間長紅。"
+        neu_cond, neu_body = fc_eq, "數據無意外 → 公布瞬間易上下插針雙殺槓桿；因高利率壓力仍在但部分利空已 Priced-in，短線區間震盪洗盤為主。操作：維持震盪收割檔，有賺分批落袋。"
+        bear_cond, bear_body = fc_gt, "通膨黏性超預期 → 強化聯準會偏鷹／加息預期 → DXY 與 10Y 實質利率續衝 → <b>幣圈承壓續探前低</b>、<b>黃金延續空頭壓制</b>、<b>美股現貨抱 USDT 避險</b>。操作：空單續抱追蹤止損，嚴禁逆勢抄底。"
+    elif ev_kind == "FOMC_RATE":
+        bull_cond, bull_body = "降息／轉鴿點陣圖", "資金成本下修、流動性預期打開 → DXY 急貶 → <b>幣圈、黃金、美股同步大漲</b>。等 4H 收盤確立趨勢突破再進場。"
+        neu_cond, neu_body = "按兵不動＋中性聲明", "市場回到既有趨勢與經濟數據驅動，記者會問答環節易來回掃單，建議空手觀望。"
+        bear_cond, bear_body = "升息／鷹派點陣圖", "緊縮超出預期 → 風險資產估值重壓 → <b>幣圈與美股破位下殺</b>、<b>黃金受實質利率壓制</b>，保留現金防禦。"
+    elif ev_kind == "FED_SPEECH":
+        bull_cond, bull_body = "口風偏鴿（淡化通膨）", "市場下調加息預期 → 美債殖利率回落 → <b>幣圈與黃金反彈修復</b>，留意空單追蹤止損。"
+        neu_cond, neu_body = "重申依賴數據", "缺乏明確方向指引 → 維持目前技術面結構與總經檔位，區間震盪為主。"
+        bear_cond, bear_body = "口風偏鷹（抗通膨優先）", "推升 DXY 與殖利率 → <b>風險資產承壓走弱</b>，順勢空單續抱，避免搶短反彈。"
+    elif ev_kind == "UNEMP":
+        bull_cond, bull_body = "溫和小升（略鬆）", "勞動市場溫和降溫 → 舒緩緊縮壓力 → <b>美股、黃金、幣圈偏多反應</b>。"
+        neu_cond, neu_body = "符合預期", "未改變利率定價路徑 → 公布後短震回歸原趨勢。"
+        bear_cond, bear_body = "驟降過熱 或 失控飆升", "過熱推升鷹派加息風險；失控飆升則引爆衰退恐慌（風險資產重挫、唯黃金具避險買盤）。"
+    elif ev_kind == "NFP_GROWTH":
+        bull_cond, bull_body = "溫和略優於預期", "符合「軟著陸」劇本（景氣穩、又不逼 Fed 轉鷹）→ <b>美股科技股與幣圈偏多</b>。"
+        neu_cond, neu_body = "符合預期", "預期已提前消化 → 短線雙向洗盤後回歸技術面支撐壓力。"
+        bear_cond, bear_body = "過熱大超 或 明顯失速", "過熱推高殖利率壓抑幣股；明顯失速引發衰退擔憂（風險資產承壓，黃金避險分流）。"
+    elif ev_kind == "OIL":
+        bull_cond, bull_body = "庫存大增（壓低油價）", "緩解未來通膨預期 → 舒緩美債殖利率壓力 → <b>對幣圈與美股偏利多</b>。"
+        neu_cond, neu_body = "符合預期", "油價維持區間波動 → 總經通膨分數不變。"
+        bear_cond, bear_body = "庫存大減（推升油價）", "WTI 走高推升通膨黏性 → 若突破 $80 將進一步扣總經分數，<b>壓抑風險資產</b>。"
+    else:
+        bull_cond = f"優於預期（{ev_forecast}）" if fc_has_val else "優於市場預期"
+        neu_cond = f"符合預期（{ev_forecast}）" if fc_has_val else "符合市場預期"
+        bear_cond = f"低於預期（{ev_forecast}）" if fc_has_val else "低於市場預期"
+        bull_body = html.escape(ev_guide) if ev_guide else "市場風險偏好回溫，關注 4H 收盤能否放量突破壓力區。"
+        neu_body = "多數預期已提前反映，公布瞬間防插針洗盤，以既有追蹤止損與技術結構為主。"
+        bear_body = "預期差轉空將放大波動，嚴守止損紀律、等 4H 收盤確認後再動作。"
+
+    border_col = "rgba(239, 68, 68, 0.58)" if is_active_bo else "rgba(245, 158, 11, 0.48)"
+    lock_pill_html = (
+        '<span class="badge badge-red">🚨 熔斷鎖倉生效中</span>'
+        if is_active_bo
+        else '<span class="badge badge-green">🟢 目前可交易（公布前2H～後1H鎖倉）</span>'
+    )
+    what_html = f'<div class="muted" style="font-size:0.75rem;margin-top:4px;">📌 {html.escape(ev_what)}</div>' if ev_what else ""
+    ctx_html = (
+        f'<div class="ne-context">'
+        f'<strong>盤面脈絡：</strong>{" · ".join(ctx_bits)}'
+        + (f'<br><span style="color:#e2e8f0;">{pos_diag}</span>' if pos_diag else "")
+        + f'</div>'
+    ) if ctx_bits else ""
+
+    return f"""
+    <section class="card next-event-forecast-card" id="next-event-forecast-card" style="margin-bottom:12px;border-left:3px solid {border_col};">
+      <div class="sec-head" style="margin-bottom:6px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2>🎯 下一個重要事件分析與走勢預測</h2>
+          {lock_pill_html}
+        </div>
+        <button type="button" class="btn" onclick="switchTab('calendar', true)">查看完整日曆 ›</button>
+      </div>
+      <div class="ne-event-bar">
+        <div class="ne-event-title-wrap">
+          <div class="ne-title">{html.escape(ev_title_zh)}</div>
+          <div class="ne-time">{html.escape(ev_time_label)} ｜ 倒數 <strong id="next-event-countdown" class="amber-txt" data-target-ms="{target_ms}">{html.escape(cd_init_txt)}</strong></div>
+          {what_html}
+        </div>
+        <div class="ne-nums">
+          <div class="ne-num-item"><span>市場預期</span><strong class="cyan">{html.escape(ev_forecast)}</strong></div>
+          <div class="ne-num-item"><span>前值</span><strong>{html.escape(ev_previous)}</strong></div>
+        </div>
+      </div>
+      {ctx_html}
+      <div class="scenario-grid">
+        <div class="sc-card sc-bull">
+          <div class="sc-head">🟢 利多情境 <span>{html.escape(bull_cond)}</span></div>
+          <div class="sc-body">{bull_body}</div>
+        </div>
+        <div class="sc-card sc-neu">
+          <div class="sc-head">🟡 符合預期 <span>{html.escape(neu_cond)}</span></div>
+          <div class="sc-body">{neu_body}</div>
+        </div>
+        <div class="sc-card sc-bear">
+          <div class="sc-head">🔴 利空情境 <span>{html.escape(bear_cond)}</span></div>
+          <div class="sc-body">{bear_body}</div>
+        </div>
+      </div>
+      {next2_html}
+    </section>
+    """
 
 
 def render_spatiotemporal_radar_banner_html(
     radar: Optional[SpatiotemporalRadarSnapshot],
     macro_snap: Any = None,
     vix_snap: Any = None,
+    bar_key: Optional[str] = None,
+    persist: bool = True,
+    gold_radar: Any = None,
 ) -> str:
     if radar is None:
         return ""
@@ -3143,7 +3682,14 @@ def render_spatiotemporal_radar_banner_html(
     oil_roc5 = float(oil_comp.get("roc5_pct", 0.0))
     vix_close = float(getattr(vix_snap, "close", 18.0)) if vix_snap is not None else 18.0
     vix_roc5 = float(getattr(vix_snap, "roc5_pct", 0.0)) if vix_snap is not None else 0.0
-    bias_info = _compute_macro_bias_and_delta(radar, macro_snap, vix_snap)
+    bias_info = _compute_macro_bias_and_delta(
+        radar,
+        macro_snap,
+        vix_snap,
+        persist=persist,
+        bar_key=bar_key,
+        gold_radar=gold_radar,
+    )
     bias_banner_border = "rgba(239, 68, 68, 0.45)" if bias_info["dir_code"] == "BEAR" else ("rgba(16, 185, 129, 0.45)" if bias_info["dir_code"] == "BULL" else "rgba(245, 158, 11, 0.45)")
     bias_banner_bg = "rgba(239, 68, 68, 0.10)" if bias_info["dir_code"] == "BEAR" else ("rgba(16, 185, 129, 0.10)" if bias_info["dir_code"] == "BULL" else "rgba(245, 158, 11, 0.08)")
 
