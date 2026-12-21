@@ -213,7 +213,7 @@ ASSETS: List[AssetConfig] = [
         requested_inst_id="XAUT-USDT-SWAP",
         candidate_inst_ids=("XAUT-USDT-SWAP", "XAU-USDT-SWAP", "XAUT-USDT"),
         strategy="H_DC20_SQZ",
-        strategy_label="雙檔開倉｜大魚：COMEX有效盤突破(20)+蓄力 · 震盪空：EMA50深回踩高空｜大局因果前瞻解鎖",
+        strategy_label="雙檔開倉｜大魚：COMEX有效盤突破(20)+蓄力 · 震盪空：EMA50深回踩高空｜黃金專屬5環大局因果前瞻解鎖（脫鉤BTC）",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=True,
@@ -1582,6 +1582,16 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
         if "gold_pos120_lag1" in gold_radar.daily_df.columns
         else 0.5
     )
+    gdf["gold_chain_top_short_lag1"] = (
+        gold_radar.daily_df["gold_chain_top_short_lag1"].fillna(False).astype(bool)
+        if "gold_chain_top_short_lag1" in gold_radar.daily_df.columns
+        else False
+    )
+    gdf["gold_chain_bot_long_lag1"] = (
+        gold_radar.daily_df["gold_chain_bot_long_lag1"].fillna(False).astype(bool)
+        if "gold_chain_bot_long_lag1" in gold_radar.daily_df.columns
+        else False
+    )
     gdf = gdf[[
         "gold_macro_score_lag1",
         "gold_macro_regime_lag1",
@@ -1589,6 +1599,8 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
         "gold_bf_short",
         "gold_floor_guard_lag1",
         "gold_pos120_lag1",
+        "gold_chain_top_short_lag1",
+        "gold_chain_bot_long_lag1",
     ]]
     gdf.index = pd.to_datetime(gdf.index).astype("datetime64[ns]")
     gdf.index.name = "bar_ny_date"
@@ -1640,6 +1652,8 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
         out["gold_bf_short"] = False
         out["gold_floor_guard_lag1"] = False
         out["gold_pos120_lag1"] = 0.5
+        out["gold_chain_top_short_lag1"] = False
+        out["gold_chain_bot_long_lag1"] = False
     else:
         g_cols = (
             "gold_macro_score_lag1",
@@ -1648,6 +1662,8 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
             "gold_bf_short",
             "gold_floor_guard_lag1",
             "gold_pos120_lag1",
+            "gold_chain_top_short_lag1",
+            "gold_chain_bot_long_lag1",
         )
         base_g = out.drop(columns=[c for c in g_cols if c in out.columns])
         out = pd.merge_asof(
@@ -1659,6 +1675,8 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
         out["gold_bf_short"] = out["gold_bf_short"].fillna(False).astype(bool)
         out["gold_floor_guard_lag1"] = out["gold_floor_guard_lag1"].fillna(False).astype(bool)
         out["gold_pos120_lag1"] = pd.to_numeric(out["gold_pos120_lag1"], errors="coerce").fillna(0.5)
+        out["gold_chain_top_short_lag1"] = out["gold_chain_top_short_lag1"].fillna(False).astype(bool)
+        out["gold_chain_bot_long_lag1"] = out["gold_chain_bot_long_lag1"].fillna(False).astype(bool)
     return out
 
 
@@ -2081,8 +2099,10 @@ def compute_macro_chain_signals(
     base_sig = compute_asset_signals(df, base_asset, block_weekend=base_asset.is_gold)
     reg_col = "gold_macro_regime_lag1" if (base_asset.is_gold and "gold_macro_regime_lag1" in df.columns) else "macro_regime_lag1"
     reg_arr = df[reg_col].to_numpy() if reg_col in df.columns else np.full(len(df), "NEUTRAL")
-    ch_s = df["chain_top_short"].to_numpy(dtype=bool) if "chain_top_short" in df.columns else np.zeros(len(df), dtype=bool)
-    ch_l = df["chain_bot_long"].to_numpy(dtype=bool) if "chain_bot_long" in df.columns else np.zeros(len(df), dtype=bool)
+    chs_col = "gold_chain_top_short_lag1" if (base_asset.is_gold and "gold_chain_top_short_lag1" in df.columns) else "chain_top_short"
+    chl_col = "gold_chain_bot_long_lag1" if (base_asset.is_gold and "gold_chain_bot_long_lag1" in df.columns) else "chain_bot_long"
+    ch_s = df[chs_col].to_numpy(dtype=bool) if chs_col in df.columns else np.zeros(len(df), dtype=bool)
+    ch_l = df[chl_col].to_numpy(dtype=bool) if chl_col in df.columns else np.zeros(len(df), dtype=bool)
 
     out = np.zeros(len(df), dtype=np.int8)
     for i in range(len(df)):
@@ -2588,8 +2608,10 @@ def run_single_asset_segment(
     regimes = df[reg_col].to_numpy()
     bf_longs = (df[bfl_col] if bfl_col in df.columns else pd.Series(True, index=df.index)).to_numpy()
     bf_shorts = (df[bfs_col] if bfs_col in df.columns else pd.Series(True, index=df.index)).to_numpy()
-    ch_top_s = (df["chain_top_short"] if "chain_top_short" in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
-    ch_bot_l = (df["chain_bot_long"] if "chain_bot_long" in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
+    chs_col = "gold_chain_top_short_lag1" if (asset.is_gold and "gold_chain_top_short_lag1" in df.columns) else "chain_top_short"
+    chl_col = "gold_chain_bot_long_lag1" if (asset.is_gold and "gold_chain_bot_long_lag1" in df.columns) else "chain_bot_long"
+    ch_top_s = (df[chs_col] if chs_col in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
+    ch_bot_l = (df[chl_col] if chl_col in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
     if asset.is_gold and asset.use_macro_chain_unlock and bool(asset.chop_strategy):
         gbfb = compute_gold_floor_bounce_mask(df)
         bfb_l = gbfb
@@ -2826,8 +2848,10 @@ def run_combined_portfolio_backtest(
         bfs_col = "gold_bf_short" if (asset.is_gold and "gold_bf_short" in df.columns) else "big_fish_short"
         has_bf_l = bfl_col in df.columns
         has_bf_s = bfs_col in df.columns
-        has_ch_s = "chain_top_short" in df.columns
-        has_ch_l = "chain_bot_long" in df.columns
+        chs_col = "gold_chain_top_short_lag1" if (asset.is_gold and "gold_chain_top_short_lag1" in df.columns) else "chain_top_short"
+        chl_col = "gold_chain_bot_long_lag1" if (asset.is_gold and "gold_chain_bot_long_lag1" in df.columns) else "chain_bot_long"
+        has_ch_s = chs_col in df.columns
+        has_ch_l = chl_col in df.columns
         has_bfb_l = "bear_floor_bounce_long" in df.columns
         ts_arr = df["ts_ms"].to_numpy()
         o_arr = df["open"].to_numpy()
@@ -2839,8 +2863,8 @@ def run_combined_portfolio_backtest(
         reg_arr = df[reg_col].to_numpy()
         bfl_arr = df[bfl_col].to_numpy(dtype=bool) if has_bf_l else np.ones(len(df), dtype=bool)
         bfs_arr = df[bfs_col].to_numpy(dtype=bool) if has_bf_s else np.ones(len(df), dtype=bool)
-        chs_arr = df["chain_top_short"].to_numpy(dtype=bool) if has_ch_s else np.zeros(len(df), dtype=bool)
-        chl_arr = df["chain_bot_long"].to_numpy(dtype=bool) if has_ch_l else np.zeros(len(df), dtype=bool)
+        chs_arr = df[chs_col].to_numpy(dtype=bool) if has_ch_s else np.zeros(len(df), dtype=bool)
+        chl_arr = df[chl_col].to_numpy(dtype=bool) if has_ch_l else np.zeros(len(df), dtype=bool)
         if asset.is_gold and asset.use_macro_chain_unlock and bool(asset.chop_strategy):
             gbfb = compute_gold_floor_bounce_mask(df)
             bfb_arr = gbfb
@@ -3130,8 +3154,10 @@ def run_arena_portfolio_backtest(
         bfs_col = "gold_bf_short" if (asset.is_gold and "gold_bf_short" in df.columns) else "big_fish_short"
         has_bf_l = bfl_col in df.columns
         has_bf_s = bfs_col in df.columns
-        has_ch_s = "chain_top_short" in df.columns
-        has_ch_l = "chain_bot_long" in df.columns
+        chs_col = "gold_chain_top_short_lag1" if (asset.is_gold and "gold_chain_top_short_lag1" in df.columns) else "chain_top_short"
+        chl_col = "gold_chain_bot_long_lag1" if (asset.is_gold and "gold_chain_bot_long_lag1" in df.columns) else "chain_bot_long"
+        has_ch_s = chs_col in df.columns
+        has_ch_l = chl_col in df.columns
         has_bfb_l = "bear_floor_bounce_long" in df.columns
         ts_arr = df["ts_ms"].to_numpy()
         o_arr = df["open"].to_numpy()
@@ -3143,8 +3169,8 @@ def run_arena_portfolio_backtest(
         reg_arr = df[reg_col].to_numpy()
         bfl_arr = df[bfl_col].to_numpy(dtype=bool) if has_bf_l else np.ones(len(df), dtype=bool)
         bfs_arr = df[bfs_col].to_numpy(dtype=bool) if has_bf_s else np.ones(len(df), dtype=bool)
-        chs_arr = df["chain_top_short"].to_numpy(dtype=bool) if has_ch_s else np.zeros(len(df), dtype=bool)
-        chl_arr = df["chain_bot_long"].to_numpy(dtype=bool) if has_ch_l else np.zeros(len(df), dtype=bool)
+        chs_arr = df[chs_col].to_numpy(dtype=bool) if has_ch_s else np.zeros(len(df), dtype=bool)
+        chl_arr = df[chl_col].to_numpy(dtype=bool) if has_ch_l else np.zeros(len(df), dtype=bool)
         if asset.is_gold and asset.use_macro_chain_unlock and bool(asset.chop_strategy):
             gbfb = compute_gold_floor_bounce_mask(df)
             bfb_arr = gbfb
@@ -4390,8 +4416,8 @@ def build_live_signal(
     if raw_dir != 0:
         allowed, gate_reason = check_macro_and_funding_gate(
             raw_dir, asset, bar_macro_regime, live_funding,
-            chain_top_short=bool(latest.get("chain_top_short", False)),
-            chain_bot_long=bool(latest.get("chain_bot_long", False)),
+            chain_top_short=bool(latest.get("gold_chain_top_short_lag1" if asset.is_gold else "chain_top_short", False)),
+            chain_bot_long=bool(latest.get("gold_chain_bot_long_lag1" if asset.is_gold else "chain_bot_long", False)),
             bear_floor_bounce_long=(lat_gbfb if asset.is_gold else lat_bfb),
         )
         if not allowed:
@@ -7091,8 +7117,8 @@ def generate_html_report(
             for dir_i, st_name in ((1, st_long), (-1, st_short)):
                 ok_gate, _ = check_macro_and_funding_gate(
                     dir_i, a_cfg, eff_reg, None,
-                    chain_top_short=bool(lat.get("chain_top_short", False)),
-                    chain_bot_long=bool(lat.get("chain_bot_long", False)),
+                    chain_top_short=bool(lat.get("gold_chain_top_short_lag1" if a_cfg.is_gold else "chain_top_short", False)),
+                    chain_bot_long=bool(lat.get("gold_chain_bot_long_lag1" if a_cfg.is_gold else "chain_bot_long", False)),
                     bear_floor_bounce_long=(can_gold_bfb if a_cfg.is_gold else can_bfb),
                 )
                 if not ok_gate:

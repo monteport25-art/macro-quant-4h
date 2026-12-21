@@ -3434,6 +3434,287 @@ def compute_macro_causal_cycle_forecast(
     }
 
 
+def compute_gold_macro_causal_cycle_forecast(
+    radar: Optional[SpatiotemporalRadarSnapshot],
+    gold_radar: Optional[GoldMacroRadarSnapshot],
+    macro_snap: Any = None,
+    vix_snap: Any = None,
+) -> Dict[str, Any]:
+    """
+    Gold-Native Decoupled 5-Link Macro Causal Chain Engine (1-3 month cycle view, ZERO BTC dependency):
+      1. Source Inflation (WTI 60d swing + CPI + T5YIE) -> inflation hedge vs Fed rate pressure
+      2. Labor & Yield Curve (NFP 3m avg + UNRATE + 10Y-2Y) -> rate-cut / recession safe-haven odds
+      3. 10Y Real Yield DFII10 (Gold's core valuation anchor vs MA20/MA60) + 2Y-FF + CME
+      4. US Dollar DXY x Safe-Haven / USD-Drain dual channel (decouples Gold from Crypto/NQ100)
+      5. Gold GC=F 120-day positioning -> Gold's own cycle playbook & 3-puzzle tracker
+    """
+    if gold_radar is None:
+        return {
+            "stage_code": "GOLD_TRANSITION_CYCLE",
+            "stage_label_zh": "⚖️ 劇本：黃金大局資料載入中",
+            "stage_badge_cls": "badge-slate",
+            "links": [],
+            "narrative_zh": "尚無黃金專屬總經資料。",
+            "puzzle_title_zh": "黃金下一輪大拐點拼圖",
+            "puzzle_pills": [],
+            "front_run_note_zh": "待黃金大局因果鏈載入後顯示公布前推演。",
+        }
+
+    st_df = radar.daily_df if (radar is not None and radar.daily_df is not None and not radar.daily_df.empty) else None
+    last_r = st_df.iloc[-1] if st_df is not None else {}
+
+    wti_oil = float(radar.wti_oil_usd) if radar is not None else 75.0
+    oil_from_hi60 = float(last_r.get("oil_from_hi60_pct", 0.0)) if hasattr(last_r, "get") else 0.0
+    oil_from_lo60 = float(last_r.get("oil_from_lo60_pct", 0.0)) if hasattr(last_r, "get") else 0.0
+    cpi_yoy = float(radar.cpi_yoy_pct) if radar is not None else 3.0
+    t5yie = float(gold_radar.t5yie_pct)
+    nfp_3m = float(radar.nfp_3m_avg_k) if radar is not None else 100.0
+    unrate = float(radar.unrate_pct) if radar is not None else 4.0
+    t10y2y = float(radar.us10y_2y_spread) if radar is not None else 0.0
+    hike_spd = float(radar.fed_hike_spread) if radar is not None else 0.0
+    fw_6m = float(radar.fed_watch.six_m_hikes_priced) if (radar is not None and radar.fed_watch) else (hike_spd / 0.25)
+
+    real10 = float(gold_radar.real_yield_10y)
+    real10_ma20 = float(gold_radar.real_yield_ma20)
+    real10_ma60 = float(gold_radar.real_yield_ma60)
+    real10_diff5 = float(gold_radar.real_yield_diff5)
+    real10_chg20 = float(last_r.get("real10_chg20", 0.0)) if hasattr(last_r, "get") else 0.0
+
+    dxy = float(gold_radar.dxy_close)
+    dxy_ma20 = float(gold_radar.dxy_ma20)
+    dxy_ma50 = float(gold_radar.dxy_ma50)
+    dxy_strong = (dxy > dxy_ma20) and (dxy > dxy_ma50)
+    hy_oas = float(gold_radar.hy_spread)
+    vix_close = float(getattr(vix_snap, "close", gold_radar.vix_close)) if vix_snap is not None else float(gold_radar.vix_close)
+
+    g_px = float(gold_radar.gold_close_lag1)
+    g_pos120 = float(gold_radar.gold_pos120)
+    g_ret20 = float(gold_radar.gold_ret20_pct)
+    g_reg = str(gold_radar.gold_regime_lag1)
+    f_code = str(gold_radar.flow_channel_code)
+    safe_haven = f_code == "SAFE_HAVEN_BULL"
+    usd_drain = f_code == "USD_LIQUIDITY_DRAIN"
+
+    # --- Link 1: Source Inflation -> Hedge vs Rate Pressure ---
+    infl_hot = (oil_from_lo60 >= 15.0) or (wti_oil >= 85.0) or (cpi_yoy >= 3.4 and t5yie >= 2.30)
+    infl_cool = (oil_from_hi60 <= -12.0) or (wti_oil <= 72.0) or (t5yie <= 2.25)
+    if infl_hot and not (oil_from_hi60 <= -12.0):
+        l1_cls, l1_st = "badge-red", "🔴 源頭偏熱"
+        l1_ded = f"油價自60日低點漲 {oil_from_lo60:+.1f}%（${wti_oil:.1f}），恐推升 CPI 與聯準會升息壓力（壓抑無息黃金）"
+    elif infl_cool:
+        l1_cls, l1_st = "badge-green", "🟢 源頭已降溫"
+        l1_ded = f"WTI 距60高點 {oil_from_hi60:.1f}%（${wti_oil:.1f}）、T5Y {t5yie:.2f}%，預告未來 1~2 月通膨壓力降溫，利好利率鬆綁預期"
+    else:
+        l1_cls, l1_st = "badge-amber", "🟡 源頭拉鋸"
+        l1_ded = f"油價 ${wti_oil:.1f} 與通膨預期 {t5yie:.2f}% 處中段，關注對實質利率的邊際牽引"
+
+    # --- Link 2: Labor & Yield Curve -> Rate-Cut / Recession Safe-Haven ---
+    jobs_firm = (unrate <= 4.3) and (nfp_3m >= 35.0)
+    if nfp_3m >= 80.0 and unrate <= 4.2:
+        l2_cls, l2_st = "badge-red", "🔴 過熱撐升息"
+        l2_ded = f"非農3均 {nfp_3m:+.0f}k、失業 {unrate:.1f}%，強就業撐住高利率，削弱降息與避險買金動能"
+    elif nfp_3m < 10.0 or unrate >= 4.4:
+        l2_cls, l2_st = "badge-green", "🟢 轉弱催避險"
+        l2_ded = f"非農降至 {nfp_3m:+.0f}k／失業 {unrate:.1f}%，景氣降溫逼迫 Fed 轉鴿並激發黃金避險需求"
+    else:
+        l2_cls, l2_st = "badge-amber", "🟡 降溫但仍穩"
+        l2_ded = f"非農 {nfp_3m:+.0f}k、失業率 {unrate:.1f}%，尚無衰退避險潮，黃金仍由實質利率主導"
+
+    # --- Link 3: 10Y Real Yield -> Gold Core Anchor ---
+    real_tight = (hike_spd >= 0.15) or (real10 >= 2.25 and real10 >= real10_ma20)
+    real_ease = (hike_spd <= -0.15) or (real10_chg20 <= -0.12)
+    if real_tight:
+        l3_cls, l3_st = "badge-red", "🔴 實質高息壓金"
+        l3_ded = f"10Y實質 {real10:.2f}%（高於MA20 {real10_ma20:.2f}%）大幅拉高黃金無息持有成本"
+    elif real_ease:
+        l3_cls, l3_st = "badge-green", "🟢 實質利率鬆綁"
+        l3_ded = f"10Y實質 20日變動 {real10_chg20:+.2f}%、2Y-FF {hike_spd:+.2f}%，機會成本下降利多黃金"
+    else:
+        l3_cls, l3_st = "badge-amber", "🟡 實質利率拉鋸"
+        l3_ded = f"10Y實質 {real10:.2f}%（MA20 {real10_ma20:.2f}% / MA60 {real10_ma60:.2f}%）處轉折觀察區"
+
+    # --- Link 4: Dollar DXY x Safe-Haven / USD-Drain Dual Channel ---
+    if safe_haven:
+        l4_cls, l4_st = "badge-green", "🛡️ 純避險買金"
+        l4_ded = f"美股承壓＋VIX {vix_close:.1f}／HY {hy_oas:.2f}% 升溫且非強美元軋空，避險資金脫鉤幣圈湧入黃金"
+    elif usd_drain or dxy_strong:
+        l4_cls, l4_st = "badge-red", "🔴 強美元吸血"
+        l4_ded = f"DXY {dxy:.1f} 站穩 MA20/MA50 ({dxy_ma50:.1f}) 吸金，美元計價黃金承受流動性抽乾壓力"
+    elif f_code == "LIQUIDITY_EXPANSION":
+        l4_cls, l4_st = "badge-green", "🟢 流動性擴張"
+        l4_ded = f"全球風險偏好回溫（DXY {dxy:.1f} · HY {hy_oas:.2f}%），流動性環境有利黃金溫和支撐"
+    else:
+        l4_cls, l4_st = "badge-amber", "🟡 輪動過渡"
+        l4_ded = f"DXY {dxy:.1f}（MA50 {dxy_ma50:.1f}）、VIX {vix_close:.1f}，跨資產尚未出現極端避險或美元軋空"
+
+    # --- Link 5: Gold 120d Positioning -> Gold-Native Cycle Playbook ---
+    if safe_haven and not gold_radar.priced_in_top:
+        stage_code = "GOLD_SAFE_HAVEN_BREAKOUT"
+        stage_label_zh = "🛡️ 劇本：純避險買金・與幣圈脫鉤走強"
+        stage_badge_cls = "badge-green"
+        l5_cls, l5_st = "badge-green", "🟢 避險脫鉤順風"
+        l5_ded = f"黃金位階 {g_pos120*100:.0f}%（20日 {g_ret20:+.1f}%）獲純避險買盤推升，與幣圈同步脫鉤"
+        narrative_zh = (
+            f"當前已觸發「純避險買金」通道：風險資產承壓且無強美元軋空，資金轉進黃金避險。"
+            f"此時即便幣圈總經偏空，黃金仍解鎖順勢多單機會，重點留意黃金是否衝至高檔買預期賣事實區（≥75%位階）。"
+        )
+        puzzle_title_zh = "黃金避險多頭延續確認"
+        puzzle_pills = [
+            (f"✅ 1. 純避險分流生效（VIX {vix_close:.1f} · HY {hy_oas:.2f}%）", "badge-green"),
+            (f"👀 2. 觀察 10Y實質 ({real10:.2f}%) 不得急升破 MA20 ({real10_ma20:.2f}%)", "badge-amber"),
+            (f"👀 3. 觀察 DXY ({dxy:.1f}) 不轉強站穩 MA50 ({dxy_ma50:.1f})", "badge-slate"),
+        ]
+        front_run_note_zh = (
+            f"黃金處「純避險脫鉤」劇本（位階 {g_pos120*100:.0f}%）：若數據偏弱引發股市波動但未推升實質利率，避險買盤將續撐黃金。"
+        )
+    elif infl_hot and jobs_firm and real_tight and dxy_strong and g_pos120 >= 0.65:
+        stage_code = "GOLD_TOP_SHORT_CYCLE"
+        stage_label_zh = "🟥 劇本：黃金高檔緊縮見頂・提前佈局空單"
+        stage_badge_cls = "badge-red"
+        l5_cls, l5_st = "badge-red", "🔴 高位緊縮風險"
+        l5_ded = f"黃金高位 {g_pos120*100:.0f}% 遇上「實質利率飆＋強美元吸血」，見頂回檔賠率極高"
+        narrative_zh = (
+            f"通膨偏熱疊加強就業支撐 10Y 實質利率 ({real10:.2f}%) 與強美元 ({dxy:.1f})，"
+            f"且黃金自身已處 120 日高位 ({g_pos120*100:.0f}%)，是黃金典型的緊縮見頂佈局空單窗口。"
+        )
+        puzzle_title_zh = "黃金見頂空頭確認與防反轉"
+        puzzle_pills = [
+            (f"🔥 1. 源頭偏熱（WTI ${wti_oil:.1f} · T5Y {t5yie:.2f}%）", "badge-red"),
+            (f"🔥 2. 實質高息×強美元（DFII10 {real10:.2f}% · DXY {dxy:.1f}）", "badge-red"),
+            (f"👀 3. 防反轉：盯實質利率 5日轉負或純避險升溫", "badge-slate"),
+        ]
+        front_run_note_zh = (
+            f"黃金處「高檔緊縮見頂」劇本（位階 {g_pos120*100:.0f}%）：對通膨超預期極敏感，宜提前鎖定高檔承壓轉空訊號。"
+        )
+    elif infl_cool and real_tight and g_reg == "GOLD_BEAR" and g_pos120 <= 0.25:
+        stage_code = "GOLD_LATE_BEAR_FLOOR"
+        stage_label_zh = "🟧 劇本：黃金緊縮主跌末段・低位雙向震盪築底"
+        stage_badge_cls = "badge-amber"
+        l5_cls, l5_st = "badge-cyan", "🟠 地板雙向震盪"
+        l5_ded = f"黃金自身已跌至 {g_pos120*100:.0f}% 地板（20日 {g_ret20:+.1f}%）；債市滯後收水，停用追空改雙向收割"
+        narrative_zh = (
+            f"源頭油價已自 60 日高點大跌 {oil_from_hi60:.1f}% 至 ${wti_oil:.1f}，但 10Y 實質利率 ({real10:.2f}%) 與 DXY ({dxy:.1f}) 仍在滯後壓盤。"
+            f"黃金自身 120 日位階已到 {g_pos120*100:.0f}% 地板區，系統自動切換為「雙向區間震盪」："
+            f"底部超賣觸下軌收陽快多（0.48R收割）＋ 反彈 EMA50 高空（0.48R收割），停用低位追破底空！"
+        )
+        puzzle_title_zh = "黃金下一輪大底反轉 3 塊拼圖"
+        puzzle_pills = [
+            (f"✅ 1. 源頭已降溫（WTI 距60高 {oil_from_hi60:.0f}% · T5Y {t5yie:.2f}%）", "badge-green"),
+            (f"🟡 2. 實質利率5日拐點（目前 {real10:.2f}% · 5日 {real10_diff5:+.2f}% · 看跌破 MA20 {real10_ma20:.2f}%）", "badge-amber"),
+            (f"⏳ 3. 等美元鬆手或避險接力（DXY <{dxy_ma50:.1f} 或 VIX/HY 激發純避險買金）", "badge-slate"),
+        ]
+        front_run_note_zh = (
+            f"黃金已處「主跌末段地板區」（位階 {g_pos120*100:.0f}%）：重大通膨數據前傾向雙向區間震盪，"
+            "低位追空勝率遞減；若數據未超預期惡化且實質利率轉跌，易觸發空頭回補快反彈。"
+        )
+    elif infl_cool and real_ease and not gold_radar.priced_in_top:
+        stage_code = "GOLD_BOTTOM_LONG_CYCLE"
+        stage_label_zh = "🟩 劇本：實質利率鬆綁・黃金大波段多頭啟動"
+        stage_badge_cls = "badge-green"
+        l5_cls, l5_st = "badge-green", "🟢 黃金多頭順風"
+        l5_ded = f"黃金位階 {g_pos120*100:.0f}% 搭配實質利率走低與通膨退潮，大波段多頭結構有利"
+        narrative_zh = (
+            f"通膨源頭受控且 10Y 實質利率轉鬆（20日 {real10_chg20:+.2f}%、2Y-FF {hike_spd:+.2f}%），"
+            f"無息資產持有成本下降，有利黃金開啟大波段多頭（大魚檔長抱）。"
+        )
+        puzzle_title_zh = "黃金多頭健康檢查"
+        puzzle_pills = [
+            (f"✅ 1. 源頭受控（WTI ${wti_oil:.1f} · T5Y {t5yie:.2f}%）", "badge-green"),
+            (f"✅ 2. 實質利率鬆綁（DFII10 20日 {real10_chg20:+.2f}%）", "badge-green"),
+            (f"👀 3. 警戒位階 ≥75% 防買預期賣事實（目前 {g_pos120*100:.0f}%）", "badge-cyan"),
+        ]
+        front_run_note_zh = (
+            f"黃金處「實質利率鬆綁」多頭週期（位階 {g_pos120*100:.0f}%）：逢回承接勝率較佳，數據若符合或低於預期易推升突破。"
+        )
+    elif infl_hot and g_pos120 >= 0.75:
+        stage_code = "GOLD_LATE_BULL_WARNING"
+        stage_label_zh = "🟨 劇本：黃金高檔警戒・防實質利率回馬槍"
+        stage_badge_cls = "badge-amber"
+        l5_cls, l5_st = "badge-amber", "🟡 高檔警戒區"
+        l5_ded = f"黃金位階已達 {g_pos120*100:.0f}%，若通膨重燃推高實質利率易出現高檔回調"
+        narrative_zh = (
+            f"黃金已處 120 日高檔 ({g_pos120*100:.0f}%)，但油價 (${wti_oil:.1f}) 與通膨預期偏熱。"
+            "需提防實質利率與 DXY 同步反彈引發「買預期賣事實」回調，不盲目追高。"
+        )
+        puzzle_title_zh = "黃金高檔警戒拼圖"
+        puzzle_pills = [
+            (f"⚠️ 1. 源頭偏熱（WTI ${wti_oil:.1f} · T5Y {t5yie:.2f}%）", "badge-amber"),
+            (f"👀 2. 緊盯 10Y實質 ({real10:.2f}%) 是否拐頭上穿 MA20 ({real10_ma20:.2f}%)", "badge-slate"),
+            (f"👀 3. 緊盯 DXY ({dxy:.1f}) 是否站上 MA50 ({dxy_ma50:.1f})", "badge-slate"),
+        ]
+        front_run_note_zh = (
+            f"黃金高檔 ({g_pos120*100:.0f}%) 遇通膨隱憂：數據前易出現獲利了結震盪，慎防利多出盡。"
+        )
+    else:
+        stage_code = "GOLD_TRANSITION_CYCLE"
+        stage_label_zh = "⚖️ 劇本：黃金大週期過渡震盪期"
+        stage_badge_cls = "badge-slate"
+        l5_cls, l5_st = "badge-slate", "⚪ 中段震盪"
+        l5_ded = f"黃金位階 {g_pos120*100:.0f}%（20日 {g_ret20:+.1f}%），實質利率與避險分流未形成單邊共振"
+        narrative_zh = (
+            "黃金目前未處於單邊極端宏觀共振（既非純避險爆發也非高位緊縮見頂），"
+            "維持紀律以 4H 結構與 0.48R 戰術收割檔應對，靜待實質利率與美元表態。"
+        )
+        puzzle_title_zh = "黃金下個單邊大週期觸發拼圖"
+        puzzle_pills = [
+            (f"① 實質利率：DFII10 {real10:.2f}% vs MA20 ({real10_ma20:.2f}%)", "badge-slate"),
+            (f"② 美元結構：DXY {dxy:.1f} vs MA50 ({dxy_ma50:.1f})", "badge-slate"),
+            (f"③ 位階與避險：黃金 {g_pos120*100:.0f}% · VIX {vix_close:.1f}", "badge-slate"),
+        ]
+        front_run_note_zh = (
+            f"黃金處「大週期過渡震盪期」（位階 {g_pos120*100:.0f}%）：重大數據前易壓縮區間，等待實質利率與 DXY 給出突破方向。"
+        )
+
+    links = [
+        {
+            "step": "① 源頭通膨 → 利率預期",
+            "badge_cls": l1_cls,
+            "status_zh": l1_st,
+            "metrics_html": f"WTI <b>${wti_oil:.1f}</b> ({oil_from_hi60:+.0f}%距60高)<br>CPI <b>{cpi_yoy:.2f}%</b> · T5Y <b>{t5yie:.2f}%</b>",
+            "deduction_zh": l1_ded,
+        },
+        {
+            "step": "② 就業景氣 → 避險/降息",
+            "badge_cls": l2_cls,
+            "status_zh": l2_st,
+            "metrics_html": f"非農3均 <b>{nfp_3m:+.0f}k</b> · 失業 <b>{unrate:.1f}%</b><br>10Y-2Y曲線 <b>{t10y2y:+.2f}%</b>",
+            "deduction_zh": l2_ded,
+        },
+        {
+            "step": "③ 10Y實質利率 → 黃金核心錨",
+            "badge_cls": l3_cls,
+            "status_zh": l3_st,
+            "metrics_html": f"<b>DFII10 {real10:.2f}%</b> (MA20 {real10_ma20:.2f}%)<br>2Y-FF <b>{hike_spd:+.2f}%</b> · CME {fw_6m:+.1f}碼",
+            "deduction_zh": l3_ded,
+        },
+        {
+            "step": "④ 美元×避險分流 → 吸血/買金",
+            "badge_cls": l4_cls,
+            "status_zh": l4_st,
+            "metrics_html": f"<b>DXY {dxy:.1f}</b> (MA50 {dxy_ma50:.1f})<br>VIX <b>{vix_close:.1f}</b> · HY <b>{hy_oas:.2f}%</b>",
+            "deduction_zh": l4_ded,
+        },
+        {
+            "step": "⑤ 黃金位階 → 大局戰略",
+            "badge_cls": l5_cls,
+            "status_zh": l5_st,
+            "metrics_html": f"GC=F <b>${g_px:,.0f}</b> (<b>{g_pos120*100:.0f}%</b>位階)<br>20日漲跌 <b>{g_ret20:+.1f}%</b>",
+            "deduction_zh": l5_ded,
+        },
+    ]
+
+    return {
+        "stage_code": stage_code,
+        "stage_label_zh": stage_label_zh,
+        "stage_badge_cls": stage_badge_cls,
+        "links": links,
+        "narrative_zh": narrative_zh,
+        "puzzle_title_zh": puzzle_title_zh,
+        "puzzle_pills": puzzle_pills,
+        "front_run_note_zh": front_run_note_zh,
+    }
+
+
 def compute_forward_leading_forecast(
     radar: Optional[SpatiotemporalRadarSnapshot],
     gold_radar: Optional[GoldMacroRadarSnapshot] = None,
@@ -3806,11 +4087,62 @@ def render_top_macro_diff_card_html(
         f'<span class="badge {p_cls}" style="font-size:0.71rem;padding:2px 8px;">{html.escape(p_txt)}</span>'
         for p_txt, p_cls in chain["puzzle_pills"]
     )
+    g_chain_box_html = ""
+    if gold_radar is not None:
+        g_chain = compute_gold_macro_causal_cycle_forecast(
+            radar,
+            gold_radar=gold_radar,
+            macro_snap=macro_snap,
+            vix_snap=vix_snap,
+        )
+        g_steps_html = "".join(
+            f"""
+        <div class="chain-step">
+          <div class="cs-top">
+            <span class="cs-title">{html.escape(lk['step'])}</span>
+            <span class="badge {lk['badge_cls']}" style="font-size:0.64rem;padding:1px 6px;">{html.escape(lk['status_zh'])}</span>
+          </div>
+          <div class="cs-metrics">{lk['metrics_html']}</div>
+          <div class="cs-ded">{html.escape(lk['deduction_zh'])}</div>
+        </div>
+        """
+            for lk in g_chain["links"]
+        )
+        g_pills_html = "".join(
+            f'<span class="badge {p_cls}" style="font-size:0.71rem;padding:2px 8px;">{html.escape(p_txt)}</span>'
+            for p_txt, p_cls in g_chain["puzzle_pills"]
+        )
+        g_chain_box_html = f"""
+      <div class="macro-causal-chain-box" id="gold-macro-causal-chain-box" style="margin-top:10px;border-left:3px solid #eab308;border-color:rgba(234,179,8,0.34);background:rgba(234,179,8,0.035);">
+        <div class="fwd-head">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <strong>🥇 黃金專屬 5 步大局因果推演（1~3 個月宏觀週期・與幣圈脫鉤）</strong>
+            <span class="badge {g_chain['stage_badge_cls']}" style="font-size:0.73rem;padding:2px 9px;">{html.escape(g_chain['stage_label_zh'])}</span>
+          </div>
+          <span class="muted" style="font-size:0.72rem;">油價/通膨 → 就業 → 10Y實質利率 → 美元/避險分流 → 黃金位階</span>
+        </div>
+        <div class="chain-5-grid">{g_steps_html}</div>
+        <div class="fwd-body" style="margin-top:7px;">{html.escape(g_chain['narrative_zh'])}</div>
+        <div class="chain-puzzle-row">
+          <span class="muted" style="font-size:0.73rem;font-weight:700;">🧩 {html.escape(g_chain['puzzle_title_zh'])}：</span>
+          {g_pills_html}
+        </div>
+        <details class="chain-guide">
+          <summary>📖 白話秒懂：為什麼黃金有時跟幣圈一起跌，有時卻脫鉤大漲？</summary>
+          <div class="guide-body" style="margin-top:6px;">
+            <div><b>① 強美元吸血（同跌）：</b>美股下跌時若美元指數 DXY 同時飆高（站穩 MA20/MA50），全球大資金換回美元現金，黃金與幣圈會同步被抽乾下跌。</div>
+            <div><b>② 純避險買金（脫鉤漲）：</b>美股下跌＋VIX/HY 恐慌上升、但美元沒軋空且 10Y 實質利率未急升時，避險資金會湧入黃金，此時黃金專屬因果鏈會自動解鎖多單（不受幣圈禁多限制）。</div>
+            <div><b>③ 黃金核心錨（10Y 實質利率 DFII10）：</b>黃金不配息，實質利率越高持有成本越高；當油價降溫但債市滯後高息、且<b>黃金自身 120 日位階 ≤25%</b> 時，就會啟動「主跌末段地板保護」：停用低位追破底空，改跑底部超賣快多(0.48R)＋反彈 EMA50 高空(0.48R)。</div>
+          </div>
+        </details>
+      </div>
+        """
+
     fwd_box_html = f"""
       <div class="macro-causal-chain-box" id="macro-causal-chain-box">
         <div class="fwd-head">
           <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            <strong>🧭 環環相扣 5 步大局推演（1~3 個月宏觀週期預測）</strong>
+            <strong>🧭 幣圈・美股 5 步大局因果推演（1~3 個月宏觀週期預測）</strong>
             <span class="badge {chain['stage_badge_cls']}" style="font-size:0.73rem;padding:2px 9px;">{html.escape(chain['stage_label_zh'])}</span>
           </div>
           <span class="muted" style="font-size:0.72rem;">源頭先行 → 債市定價 → 流動性 → 位階</span>
@@ -3832,6 +4164,7 @@ def render_top_macro_diff_card_html(
           </div>
         </details>
       </div>
+      {g_chain_box_html}
     """
 
     border_col = "rgba(239, 68, 68, 0.42)" if bias_info["dir_code"] == "BEAR" else ("rgba(16, 185, 129, 0.42)" if bias_info["dir_code"] == "BULL" else "rgba(56, 189, 248, 0.38)")
@@ -4262,9 +4595,19 @@ def render_next_event_forecast_card_html(
         macro_snap=macro_snap,
         vix_snap=vix_snap,
     )
+    g_chain_ev = compute_gold_macro_causal_cycle_forecast(
+        radar,
+        gold_radar=gold_radar,
+        macro_snap=macro_snap,
+        vix_snap=vix_snap,
+    ) if gold_radar is not None else None
+    g_front_run_html = (
+        f'<br><strong>🥇 黃金大局視角：</strong>{html.escape(g_chain_ev["front_run_note_zh"])}'
+        if g_chain_ev is not None else ""
+    )
     front_run_bar_html = (
         f'<div class="ne-frontrun-bar"><strong>⚡ 大局週期視角 × 公布前偷跑推斷：</strong>'
-        f'{html.escape(chain_ev["front_run_note_zh"])}</div>'
+        f'{html.escape(chain_ev["front_run_note_zh"])}{g_front_run_html}</div>'
         if radar is not None else ""
     )
 
@@ -5268,25 +5611,71 @@ def fetch_gold_macro_radar(
     d["priced_bot"] = priced_bot
 
     # STRICT ANTI-LOOKAHEAD: shift(1) every daily column!
-    if spatiotemporal_daily_df is not None and "chain_late_bear_lag1" in spatiotemporal_daily_df.columns:
-        lb_lag1 = (
-            spatiotemporal_daily_df["chain_late_bear_lag1"]
-            .reindex(cal)
-            .ffill()
-            .fillna(False)
-            .astype(bool)
-        )
+    # Gold-Native Decoupled 5-Link Macro Causal Chain (ZERO dependency on BTC pos120!)
+    st_aligned = (
+        spatiotemporal_daily_df.reindex(cal).ffill()
+        if spatiotemporal_daily_df is not None and not spatiotemporal_daily_df.empty
+        else None
+    )
+    if st_aligned is not None and "oil_from_hi60_pct" in st_aligned.columns:
+        oil_hi60_l1 = st_aligned["oil_from_hi60_pct"].fillna(0.0)
+        oil_lo60_l1 = st_aligned["oil_from_lo60_pct"].fillna(0.0)
+        wti_l1 = st_aligned["DCOILWTICO"].fillna(75.0)
+        cpi_l1 = st_aligned["cpi_yoy"].fillna(3.0)
+        unr_l1 = st_aligned["unrate"].fillna(4.0)
+        nfp_l1 = st_aligned["nfp_3m"].fillna(100.0)
+        hspd_l1 = st_aligned["fed_hike_spread"].fillna(0.0)
+        real10_chg20_l1 = st_aligned["real10_chg20"].fillna(0.0)
     else:
-        lb_lag1 = pd.Series(False, index=cal, dtype=bool)
+        cl_hi60 = d["CL=F"].rolling(60, min_periods=20).max()
+        cl_lo60 = d["CL=F"].rolling(60, min_periods=20).min()
+        oil_hi60_l1 = ((d["CL=F"] / cl_hi60.replace(0.0, np.nan) - 1.0) * 100.0).shift(1).fillna(0.0)
+        oil_lo60_l1 = ((d["CL=F"] / cl_lo60.replace(0.0, np.nan) - 1.0) * 100.0).shift(1).fillna(0.0)
+        wti_l1 = d["CL=F"].shift(1).fillna(75.0)
+        cpi_l1 = pd.Series(3.0, index=cal, dtype=float)
+        unr_l1 = pd.Series(4.0, index=cal, dtype=float)
+        nfp_l1 = pd.Series(100.0, index=cal, dtype=float)
+        hspd_l1 = pd.Series(0.0, index=cal, dtype=float)
+        real10_chg20_l1 = d["DFII10"].diff(20).shift(1).fillna(0.0)
+
+    t5y_l1 = d["T5YIE"].shift(1).ffill().bfill()
+    real10_l1 = d["DFII10"].shift(1).ffill().bfill()
+    real10_ma20_l1 = d["dfii10_ma20"].shift(1).ffill().bfill()
+    dxy_l1 = d["DX-Y.NYB"].shift(1).ffill().bfill()
+    dxy_ma20_l1 = d["DX-Y.NYB_ma20"].shift(1).ffill().bfill()
+    dxy_ma50_l1 = d["DX-Y.NYB_ma50"].shift(1).ffill().bfill()
+    dxy_strong_l1 = (dxy_l1 > dxy_ma20_l1) & (dxy_l1 > dxy_ma50_l1)
+    safe_haven_l1 = d["flow_code"].shift(1).fillna("NEUTRAL_ROTATION") == "SAFE_HAVEN_BULL"
+
+    gold_score_lag1 = d["gold_score"].shift(1).fillna(0.0)
+    gold_reg_lag1 = d["gold_regime"].shift(1).fillna("GOLD_NEUTRAL")
+    gold_ptop_lag1 = d["priced_top"].shift(1).fillna(False).astype(bool)
     gold_pos120_lag1 = d["gold_pos120"].shift(1).fillna(0.5)
-    gold_floor_guard_lag1 = lb_lag1 & (gold_pos120_lag1 <= 0.25)
+
+    g_infl_hot_l1 = (oil_lo60_l1 >= 15.0) | (wti_l1 >= 85.0) | ((cpi_l1 >= 3.4) & (t5y_l1 >= 2.30))
+    g_infl_cool_l1 = (oil_hi60_l1 <= -12.0) | (wti_l1 <= 72.0) | (t5y_l1 <= 2.25)
+    g_jobs_firm_l1 = (unr_l1 <= 4.3) & (nfp_l1 >= 35.0)
+    g_real_tight_l1 = (hspd_l1 >= 0.15) | ((real10_l1 >= 2.25) & (real10_l1 >= real10_ma20_l1))
+    g_real_ease_l1 = (hspd_l1 <= -0.15) | (real10_chg20_l1 <= -0.12)
+
+    gold_chain_top_short_lag1 = (
+        g_infl_hot_l1 & g_jobs_firm_l1 & g_real_tight_l1 & dxy_strong_l1 & (gold_pos120_lag1 >= 0.65)
+    ).astype(bool)
+    gold_chain_bot_long_lag1 = (
+        ((g_infl_cool_l1 & g_real_ease_l1) | safe_haven_l1) & (~gold_ptop_lag1)
+    ).astype(bool)
+    gold_floor_guard_lag1 = (
+        g_infl_cool_l1 & g_real_tight_l1 & (gold_reg_lag1 == "GOLD_BEAR") & (gold_pos120_lag1 <= 0.25)
+    ).astype(bool)
 
     lag_df = pd.DataFrame({
-        "gold_macro_score_lag1": d["gold_score"].shift(1).fillna(0.0),
-        "gold_macro_regime_lag1": d["gold_regime"].shift(1).fillna("GOLD_NEUTRAL"),
-        "gold_short_harvest_lag1": (d["gold_score"].shift(1).fillna(0.0) > -4.5) | gold_floor_guard_lag1,
+        "gold_macro_score_lag1": gold_score_lag1,
+        "gold_macro_regime_lag1": gold_reg_lag1,
+        "gold_short_harvest_lag1": (gold_score_lag1 > -4.5) | gold_floor_guard_lag1,
         "gold_floor_guard_lag1": gold_floor_guard_lag1,
-        "gold_priced_top_lag1": d["priced_top"].shift(1).fillna(False).astype(bool),
+        "gold_chain_top_short_lag1": gold_chain_top_short_lag1,
+        "gold_chain_bot_long_lag1": gold_chain_bot_long_lag1,
+        "gold_priced_top_lag1": gold_ptop_lag1,
         "gold_priced_bot_lag1": d["priced_bot"].shift(1).fillna(False).astype(bool),
         "real_pts_lag1": d["real_pts"].shift(1).fillna(0.0),
         "dxy_pts_lag1": d["dxy_pts"].shift(1).fillna(0.0),
