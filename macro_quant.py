@@ -87,6 +87,10 @@ CHOP_STALL_MIN_R = 0.60                           # Stall harvest: peak MFE >= +
 CHOP_STALL_MAX_R = 2.0                            # ... and < +2.0R (not yet a runner)
 CHOP_STALL_BARS = 6                               # ... with no new extreme for 6 confirmed 4H bars (24h)
 CHOP_STALL_MIN_CLOSE_R = 0.12                     # ... while bar close still >= +0.12R in profit
+CHOP_FAIL_TIGHTEN_BARS = 6                        # Early-failure SL tighten after 6 confirmed 4H bars (24h)
+CHOP_FAIL_MAX_PEAK_R = 0.20                       # ...when trade never exceeded +0.20R favorable excursion...
+CHOP_FAIL_MAX_CLOSE_R = -0.40                     # ...and confirmed bar close is <= -0.40R underwater...
+CHOP_FAIL_TIGHTEN_ATR = 1.65                      # ...tighten SL to 1.65x ATR from ext_price
 
 # Gold Asymmetric Tactical Harvest (Longs ride BIG_FISH; Tactical Shorts harvest at +0.48R before central-bank V-reversals)
 GOLD_TACTICAL_QUICK_R = 0.35                      # Gold quick harvest reference price shown on cards
@@ -421,17 +425,17 @@ LEAD_INFLECT_ASSETS: List[AssetConfig] = [
 # Selected via Round 1 & Round 2 2-year blind IS(70%)/OOS(30%) + OKX cross-validation + portfolio synergy
 EXPANSION_ASSETS: List[AssetConfig] = [
     AssetConfig(
-        symbol="XRP",
-        name="XRP (擴充低波蓄力)",
-        requested_inst_id="XRP-USDT-SWAP",
-        candidate_inst_ids=("XRP-USDT-SWAP",),
+        symbol="DOGE",
+        name="Dogecoin (擴充低波蓄力)",
+        requested_inst_id="DOGE-USDT-SWAP",
+        candidate_inst_ids=("DOGE-USDT-SWAP",),
         strategy="C_VolSqueeze",
         strategy_label="雙檔開倉｜大魚：低波布林蓄力(60Q25) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
-        price_decimals=4,
+        price_decimals=5,
         chop_strategy="D_BB_TrendPB",
         use_macro_chain_unlock=True,
     ),
@@ -544,7 +548,8 @@ EXPANSION_ASSETS: List[AssetConfig] = [
 
 # Clear liquidity tier & strategy role labels shown on each Expansion card (verified via OKX L2 depth & OI)
 EXPANSION_COIN_META: Dict[str, Dict[str, str]] = {
-    "XRP":  {"tier": "大深度藍籌",     "tier_cls": "badge-blue",  "note": "支付主流 · 主力同規雙檔"},
+    "DOGE": {"tier": "大深度藍籌",     "tier_cls": "badge-blue",  "note": "迷因藍籌 · 主力同規雙檔"},
+    "XRP":  {"tier": "已淘汰封存",     "tier_cls": "badge-slate", "note": "OOS PF 1.03 · 已由 DOGE 接棒"},
     "ZEC":  {"tier": "大深度低相關",   "tier_cls": "badge-blue",  "note": "相關性 0.46 · 主力同規雙檔"},
     "NEAR": {"tier": "大深度主流",     "tier_cls": "badge-blue",  "note": "全視窗全勝 · 主力同規雙檔"},
     "STRK": {"tier": "⭐ 中大盤獨角獸", "tier_cls": "badge-blue",  "note": "全視窗全勝 · 單筆宜 ≤$10K"},
@@ -591,22 +596,22 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     {
         "code": "G",
         "name": "方案 G｜6 幣穩健擴充",
-        "desc": "現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（單筆 1.5%）",
+        "desc": "現行 3 幣趨勢 + DOGE(蓄力) + ZEC(回踩) + NEAR(蓄力)（單筆 1.5%）",
         "risk_pct": 0.015,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
-            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "DOGE"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
         ],
         "tag": "6 幣控回撤",
     },
     {
         "code": "H",
         "name": "方案 H｜6 幣進階擴充",
-        "desc": "現行 3 幣趨勢 + XRP(蓄力) + ZEC(回踩) + NEAR(蓄力)（單筆 2.0%）",
+        "desc": "現行 3 幣趨勢 + DOGE(蓄力) + ZEC(回踩) + NEAR(蓄力)（單筆 2.0%）",
         "risk_pct": 0.02,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
-            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "DOGE"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
         ],
         "tag": "6 幣高報酬",
     },
@@ -617,7 +622,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
         "risk_pct": 0.012,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
-            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "DOGE"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
             ("EXPANSION", "STRK"), ("EXPANSION", "AERO"),
         ],
         "tag": "⭐ 精簡最強",
@@ -629,7 +634,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
         "risk_pct": 0.014,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
-            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "DOGE"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
             ("EXPANSION", "STRK"),
         ],
         "tag": "大資金友善",
@@ -641,7 +646,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
         "risk_pct": 0.010,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
-            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "DOGE"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
             ("EXPANSION", "STRK"), ("EXPANSION", "AERO"), ("EXPANSION", "ZK"), ("EXPANSION", "WIF"),
         ],
         "tag": "最高 PF / 低回撤",
@@ -653,7 +658,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
         "risk_pct": 0.010,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
-            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
+            ("EXPANSION", "DOGE"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"),
             ("EXPANSION", "STRK"), ("EXPANSION", "AERO"), ("EXPANSION", "ZK"),
             ("EXPANSION", "WIF"), ("EXPANSION", "ENA"),
         ],
@@ -677,7 +682,7 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
         "risk_pct": 0.010,
         "slots": [
             ("TREND", "GOLD"), ("TREND", "SOL"), ("TREND", "ETH"),
-            ("EXPANSION", "XRP"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"), ("EXPANSION", "STRK"),
+            ("EXPANSION", "DOGE"), ("EXPANSION", "ZEC"), ("EXPANSION", "NEAR"), ("EXPANSION", "STRK"),
             ("BSTOCKS", "NVDAB"), ("BSTOCKS", "MUB"), ("BSTOCKS", "TSLAB"),
             ("BSTOCKS", "GOOGLB"), ("BSTOCKS", "AMDB"), ("BSTOCKS", "QQQB"),
         ],
@@ -2612,6 +2617,16 @@ def compute_dynamic_exit_targets(
                 if direction == 1
                 else min(entry_price / (1.0 + CHOP_TP2_R * pct_1r), (tp1_price or c_i) * 0.995)
             )
+        if (not tp1_done) and bars_held >= CHOP_FAIL_TIGHTEN_BARS:
+            close_r = ((c_i - entry_price) if direction == 1 else (entry_price - c_i)) / stop_dist
+            if peak_r < CHOP_FAIL_MAX_PEAK_R and close_r <= CHOP_FAIL_MAX_CLOSE_R:
+                cand_fail = (
+                    (ext_price - CHOP_FAIL_TIGHTEN_ATR * atr_i)
+                    if direction == 1
+                    else (ext_price + CHOP_FAIL_TIGHTEN_ATR * atr_i)
+                )
+                new_sl = max(new_sl, cand_fail) if direction == 1 else min(new_sl, cand_fail)
+                sl_stage = f"🐟失效收緊 {CHOP_FAIL_TIGHTEN_ATR:.2f}x"
 
     return (new_sl, tp1_price, tp2_price, tp1_frac, sl_stage)
 
@@ -4106,17 +4121,17 @@ def compute_signal_confidence(
     strategy_override: Optional[str] = None,
 ) -> Tuple[int, str, str]:
     """
-    Zero-Lookahead Dual-Track Signal Confidence Score (0-100):
-    Eliminates ex-post OOS target leakage (`oos_metrics`) and splits evaluation by strategy physics:
-      - Breakout Track (`A_Donchian`, `C_VolSqueeze`):
-          1) Breakout volume expansion (0-40): rewards >=2.0x surge; penalizes <0.85x low-volume breakouts.
-          2) Anti-chasing EMA21 distance in ATR (0-30): penalizes overstretched squeeze breakouts.
-          3) Macro & 8H-normalized funding tailwind (0-30): rewards macro alignment & counter-crowded funding.
-      - Pullback Track (`B_RightPullback`, `D_BB_TrendPB`, `D_EMA50_DeepPB`):
-          1) Controlled rebound volume (0-35): rewards 1.05~1.75x confirmation; penalizes >=1.75x whipsaw spikes.
-          2) EMA100 major trend & pullback tightness (0-35): rewards triple-EMA alignment & tight EMA21 bounce.
-          3) Macro & 8H-normalized funding tailwind (0-30): identical [0, 100] scale across all strategies.
-    Grades: S (>=82), A (68-81), B (55-67), C (<55).
+    IS-Calibrated Zero-Lookahead Dual-Track Signal Confidence Score (0-100):
+    Calibrated on 2-year 11-asset IS (N=1,887 confirmed signals, zero OOS leakage):
+      - Pullback Track (`B_RightPullback`, `D_BB_TrendPB`, `D_EMA50_DeepPB`, `D_GoldFloorBounce`):
+          1) Volume absorption (0-38): rewards >=1.75x true capitulation/absorption; penalizes <0.75x thin bounces.
+          2) Pullback depth |close-EMA21|/ATR (0-34): deeper rubber-band stretch snaps back more reliably.
+          3) Macro & 8H-normalized funding tailwind (0-28): 18 macro + 10 funding.
+      - Breakout Track (`A_Donchian`, `C_VolSqueeze`, `H_DC20_SQZ`):
+          1) Controlled breakout volume (0-40): sweet-spot 1.15~1.75x highest; penalizes >2.5x climax traps.
+          2) Close quality & healthy extension (0-32): rewards solid directional close (0.60~0.90) & 1.2~2.4 ATR.
+          3) Macro & 8H-normalized funding tailwind (0-28): identical [0, 100] scale across tracks.
+    Grades: S (>=82), A (70-81), B (58-69), C (<58).
     """
     _ = backtest_pair  # Retained in signature for caller compatibility; never used in score to prevent OOS leakage
     eff_strat = strategy_override or asset.strategy
@@ -4124,109 +4139,104 @@ def compute_signal_confidence(
 
     raw_vr = bar_row.get("vol_ratio", np.nan)
     vol_r = float(raw_vr) if (raw_vr is not None and not pd.isna(raw_vr)) else 1.0
+    o_p = float(bar_row["open"])
+    h_p = float(bar_row["high"])
+    l_p = float(bar_row["low"])
     c_p = float(bar_row["close"])
     e21 = float(bar_row["ema21"])
-    e50 = float(bar_row["ema50"])
-    e100 = float(bar_row["ema100"])
     atr = max(float(bar_row["atr14"]), 1e-9)
     ext_atr = abs(c_p - e21) / atr
+    rng = max(h_p - l_p, 1e-9)
+    cloc = ((c_p - l_p) / rng) if direction == 1 else ((h_p - c_p) / rng)
+    _ = o_p
 
     if eff_strat in ("B_RightPullback", "D_BB_TrendPB", "D_EMA50_DeepPB", "D_GoldFloorBounce"):
-        if 1.05 <= vol_r < 1.75:
+        if 1.75 <= vol_r <= 2.50:
+            p1 = 38
+            tags.append(f"放量承接確認 {vol_r:.1f}x")
+        elif vol_r > 2.50:
             p1 = 35
+            tags.append(f"強量換手吸籌 {vol_r:.1f}x")
+        elif 1.15 <= vol_r < 1.75:
+            p1 = 30
             tags.append(f"溫和放量確認 {vol_r:.1f}x")
-        elif 0.80 <= vol_r < 1.05:
-            p1 = 26
-            tags.append(f"縮量回踩健康 {vol_r:.1f}x")
-        elif 0.60 <= vol_r < 0.80:
-            p1 = 16
-            tags.append(f"量能偏淡 {vol_r:.1f}x")
-        elif vol_r >= 1.75:
-            p1 = 4
-            tags.append(f"爆量洗盤警戒 {vol_r:.1f}x")
+        elif 0.75 <= vol_r < 1.15:
+            p1 = 22
+            tags.append(f"量能合格 {vol_r:.1f}x")
         else:
-            p1 = 8
-            tags.append(f"極縮量 {vol_r:.1f}x")
-
-        ema_stack = (e21 > e50 > e100) if direction == 1 else (e21 < e50 < e100)
-        with_e100 = (c_p > e100 and e50 > e100) if direction == 1 else (c_p < e100 and e50 < e100)
-        side_e100 = (c_p > e100) if direction == 1 else (c_p < e100)
-        if ema_stack and ext_atr <= 1.0:
-            p2 = 35
-            tags.append("三線順勢貼線")
-        elif with_e100:
-            p2 = 26
-            tags.append("順EMA100主趨勢")
-        elif side_e100:
-            p2 = 18
-            tags.append("站穩EMA100")
-        else:
-            p2 = 8
-            tags.append("逆EMA100反彈")
-    else:
-        if vol_r >= 2.0:
-            p1 = 40
-            tags.append(f"放量起爆 {vol_r:.1f}x")
-        elif vol_r >= 1.45:
-            p1 = 32
-            tags.append(f"放量確認 {vol_r:.1f}x")
-        elif vol_r >= 1.10:
-            p1 = 23
-            tags.append(f"量能健康 {vol_r:.1f}x")
-        elif vol_r >= 0.85:
-            p1 = 14
-            tags.append(f"量能普通 {vol_r:.1f}x")
-        else:
-            p1 = 4
+            p1 = 10
             tags.append(f"縮量偏弱 {vol_r:.1f}x")
 
-        if ext_atr <= 1.25:
-            p2 = 30
-            tags.append("貼均線起漲")
-        elif ext_atr <= 1.90:
-            p2 = 23
-            tags.append("乖離健康")
-        elif ext_atr <= 2.60:
-            p2 = 17 if eff_strat in ("A_Donchian", "H_DC20_SQZ") else 13
-            tags.append(f"乖離偏大({ext_atr:.1f}ATR)")
+        if ext_atr >= 2.0:
+            p2 = 34
+            tags.append(f"深乖離彈性佳({ext_atr:.1f}ATR)")
+        elif ext_atr >= 1.2:
+            p2 = 27
+            tags.append(f"健康回踩空間({ext_atr:.1f}ATR)")
+        elif ext_atr >= 0.8:
+            p2 = 21
+            tags.append(f"中段回踩({ext_atr:.1f}ATR)")
         else:
-            p2 = 14 if eff_strat in ("A_Donchian", "H_DC20_SQZ") else 4
-            tags.append(f"乖離擴大({ext_atr:.1f}ATR)" if eff_strat in ("A_Donchian", "H_DC20_SQZ") else f"追價風險({ext_atr:.1f}ATR)")
+            p2 = 13
+            tags.append(f"淺回踩震盪({ext_atr:.1f}ATR)")
+    else:
+        if 1.15 <= vol_r <= 1.75:
+            p1 = 40
+            tags.append(f"健康放量起爆 {vol_r:.1f}x")
+        elif (0.75 <= vol_r < 1.15) or (1.75 < vol_r <= 2.50):
+            p1 = 32
+            tags.append(f"量能確認 {vol_r:.1f}x")
+        elif vol_r < 0.75:
+            p1 = 16
+            tags.append(f"縮量偏弱 {vol_r:.1f}x")
+        else:
+            p1 = 10
+            tags.append(f"爆量高潮防誘盤 {vol_r:.1f}x")
+
+        if 0.60 <= cloc <= 0.90 and 1.2 <= ext_atr <= 2.4:
+            p2 = 32
+            tags.append("收盤紮實乖離健康")
+        elif cloc >= 0.55:
+            p2 = 24
+            tags.append("收盤合格")
+        else:
+            p2 = 12
+            tags.append("長影線警戒")
 
     if asset.is_gold:
         is_with_macro = (direction == 1 and macro_regime == "GOLD_BULL") or (direction == -1 and macro_regime == "GOLD_BEAR")
         is_neutral_macro = (macro_regime == "GOLD_NEUTRAL")
         if is_with_macro:
-            macro_pts = 15
+            macro_pts = 18
             tags.append("順黃金宏觀")
         elif is_neutral_macro:
-            macro_pts = 11
+            macro_pts = 13
             tags.append("黃金宏觀中性")
         else:
-            macro_pts = 6
+            macro_pts = 7
             tags.append("逆黃金宏觀")
     else:
         is_with_macro = (direction == 1 and macro_regime == "RISK_ON") or (direction == -1 and macro_regime == "RISK_OFF")
         if is_with_macro:
-            macro_pts = 15
+            macro_pts = 18
             tags.append("順總經")
         elif macro_regime == "NEUTRAL":
-            macro_pts = 11
+            macro_pts = 13
             tags.append("總經中性")
         else:
-            macro_pts = 6
+            macro_pts = 7
             tags.append("獨立逆總經")
 
     if asset.is_gold or live_funding is None or math.isnan(live_funding):
         fund_pts = 10
     elif (direction == 1 and live_funding <= 0.0) or (direction == -1 and live_funding >= 0.0001):
-        fund_pts = 15
+        fund_pts = 10
         tags.append("費率順風")
     elif (direction == 1 and live_funding >= 0.0003) or (direction == -1 and live_funding <= -0.0002):
-        fund_pts = 3
+        fund_pts = 2
         tags.append("費率偏擠")
     else:
-        fund_pts = 10
+        fund_pts = 7
 
     if EXPANSION_COIN_META.get(asset.symbol, {}).get("tier_cls") == "badge-amber":
         tags.append("留意盤口深度")
@@ -4234,9 +4244,9 @@ def compute_signal_confidence(
     total_score = int(max(0, min(100, p1 + p2 + macro_pts + fund_pts)))
     if total_score >= 82:
         grade = "S"
-    elif total_score >= 68:
+    elif total_score >= 70:
         grade = "A"
-    elif total_score >= 55:
+    elif total_score >= 58:
         grade = "B"
     else:
         grade = "C"
@@ -4787,6 +4797,104 @@ def apply_live_portfolio_risk_guards(
             open_short += 1
 
 
+def apply_cross_sleeve_conflict_guard(
+    signals: List[LiveSignal],
+    peer_open_rows: List[Dict[str, str]],
+) -> None:
+    """
+    Prevent counter-trend floor-bounce entries on the main ledger from fighting an already-open
+    opposite-direction position held by the `deep_pullback` sleeve (e.g., GOLD LONG floor bounce
+    vs open GOLD SHORT EMA50 pullback).
+    """
+    open_dirs_by_sym: Dict[str, set] = {}
+    for r in peer_open_rows:
+        if r.get("status") == "OPEN" and r.get("symbol") and r.get("direction") in ("LONG", "SHORT"):
+            open_dirs_by_sym.setdefault(str(r["symbol"]), set()).add(str(r["direction"]))
+
+    for s in signals:
+        if s.watch_only or s.action not in ("LONG", "SHORT"):
+            continue
+        is_floor_bounce = (s.strategy == "D_GoldFloorBounce") or ("FLOOR_BOUNCE" in (s.reason or ""))
+        if not is_floor_bounce:
+            continue
+        opp_dir = "SHORT" if s.action == "LONG" else "LONG"
+        if opp_dir in open_dirs_by_sym.get(s.symbol, set()):
+            logger.info(
+                "Cross-sleeve conflict guard blocked %s %s (%s) due to opposite %s hold in deep_pullback.",
+                s.symbol, s.action, s.strategy, opp_dir,
+            )
+            s.action = "WAIT"
+            s.reason = f"BLOCKED: CROSS_SLEEVE_OPPOSITE_HOLD ({opp_dir})"
+            s.entry_price = s.initial_sl = s.trailing_sl = s.tp1_price = s.tp2_price = None
+            s.chop_fast_tp_price = s.chop_bal_tp_price = None
+            s.position_qty = s.notional_usd = s.leverage = None
+
+
+def compute_cross_ledger_risk_summary(
+    named_ledgers: List[Tuple[str, List[Dict[str, str]]]],
+    base_risk_pct: float = RISK_PCT,
+) -> Dict[str, Any]:
+    """
+    Scan ALL live ledgers for opposite-direction conflicts and same-direction stacked exposure
+    (> 3% combined single-symbol risk). Purely observational telemetry + Discord/HTML warning.
+    """
+    by_sym: Dict[str, List[Tuple[str, str, str]]] = {}
+    for label, rows in named_ledgers:
+        for r in rows:
+            if r.get("status") == "OPEN" and r.get("symbol") and r.get("direction") in ("LONG", "SHORT"):
+                by_sym.setdefault(str(r["symbol"]), []).append(
+                    (label, str(r["direction"]), str(r.get("strategy") or ""))
+                )
+
+    conflicts: List[str] = []
+    stacked: List[str] = []
+    for sym in sorted(by_sym.keys()):
+        entries = by_sym[sym]
+        longs = [e for e in entries if e[1] == "LONG"]
+        shorts = [e for e in entries if e[1] == "SHORT"]
+        if longs and shorts:
+            l_txt = "+".join(e[0] for e in longs)
+            s_txt = "+".join(e[0] for e in shorts)
+            conflicts.append(f"{sym}（多：{l_txt} vs 空：{s_txt}）")
+        for d_lbl, grp in (("多", longs), ("空", shorts)):
+            if len(grp) >= 2:
+                est_pct = len(grp) * base_risk_pct * 100.0
+                if est_pct > 3.0:
+                    g_txt = "+".join(e[0] for e in grp)
+                    stacked.append(f"{sym} 同向{d_lbl}×{len(grp)}帳本（{g_txt}，約 {est_pct:.1f}% 曝險）")
+
+    parts_html: List[str] = []
+    parts_dc: List[str] = []
+    if conflicts:
+        c_s = "；".join(conflicts)
+        parts_html.append(f"<div>⚔️ <strong>跨帳本反向衝突：</strong>{html.escape(c_s)}（建議實盤擇一保留順勢／高分邊，避免多空對鎖白付手續費）</div>")
+        parts_dc.append(f"⚔️ 跨帳本反向衝突：{c_s}")
+    if stacked:
+        st_s = "；".join(stacked)
+        parts_html.append(f"<div>📦 <strong>單幣重疊曝險超過 3%：</strong>{html.escape(st_s)}（實盤跟單建議單幣合計鎖在 ≤ 3.0% 風險）</div>")
+        parts_dc.append(f"📦 單幣重疊曝險 >3%：{st_s}")
+
+    if parts_html:
+        html_banner = (
+            '<div class="card" style="margin:10px 0;padding:9px 12px;border-color:rgba(245,158,11,0.52);'
+            'background:rgba(120,53,15,0.18);font-size:0.78rem;line-height:1.55;">'
+            + "".join(parts_html)
+            + "</div>"
+        )
+    else:
+        html_banner = (
+            '<div style="margin:6px 0 8px 0;font-size:0.74rem;color:var(--muted);">'
+            '<span class="badge badge-green" style="font-size:0.68rem;">🟢 跨帳本零衝突・單幣無重疊過載</span>'
+            '（已掃描主帳本／低波蓄力／深度回踩／領先拐點／擴充 8 幣）</div>'
+        )
+    return {
+        "conflicts": conflicts,
+        "stacked": stacked,
+        "html_banner": html_banner,
+        "discord_note": "\n".join(parts_dc),
+    }
+
+
 # ==============================================================================
 # 8. Discord Rich Embed Card & Optional Telegram Push
 # ==============================================================================
@@ -4814,6 +4922,7 @@ def build_discord_embed_payload(
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
     coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
+    cross_risk_summary: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Build 100% Traditional Chinese Discord Rich Embed payload across all 4 sleeves
@@ -5046,6 +5155,13 @@ def build_discord_embed_payload(
         )
     fields.append({"name": "📒 自動對帳帳本摘要", "value": "\n".join(ledger_lines)[:1020], "inline": False})
 
+    if cross_risk_summary and cross_risk_summary.get("discord_note"):
+        fields.append({
+            "name": "🛡️ 跨帳本衝突與重疊風險提醒",
+            "value": str(cross_risk_summary["discord_note"])[:1020],
+            "inline": False,
+        })
+
     if coin_catalysts is not None and coin_catalysts.profiles:
         active_dir_discord: Dict[str, str] = {}
         for s_dc in list(signals) + list(expansion_signals or []) + list(squeeze_signals or []):
@@ -5162,6 +5278,7 @@ def send_notifications(
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
     coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
+    cross_risk_summary: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """
     Send Discord Rich Embed & optional Telegram alerts across ALL 4 sleeves (Main, Squeeze, Expansion, Binance bStocks).
@@ -5224,6 +5341,7 @@ def send_notifications(
             radar_snap=radar_snap,
             gold_radar_snap=gold_radar_snap,
             coin_catalysts=coin_catalysts,
+            cross_risk_summary=cross_risk_summary,
         )
         try:
             resp = session.post(discord_webhook, json=payload, timeout=12)
@@ -5394,6 +5512,7 @@ def generate_html_report(
     asset_frames: Optional[Dict[str, pd.DataFrame]] = None,
     exp_frames: Optional[Dict[str, pd.DataFrame]] = None,
     coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
+    cross_risk_summary: Optional[Dict[str, Any]] = None,
 ) -> None:
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     updated_tw = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M:%S UTC+8")
@@ -6468,7 +6587,7 @@ def generate_html_report(
         """)
     exp_ledger_body = "\n".join(exp_ledger_rows_html) if exp_ledger_rows_html else (
         '<tr><td colspan="10" class="muted center">'
-        "擴充 8 幣組（XRP / ZEC / NEAR / STRK / AERO / ZK / WIF / ENA）已上線獨立平行追蹤，待下一次確認訊號自動建倉並對帳。</td></tr>"
+        "擴充 8 幣組（DOGE / ZEC / NEAR / STRK / AERO / ZK / WIF / ENA）已上線獨立平行追蹤，待下一次確認訊號自動建倉並對帳。</td></tr>"
     )
 
     # Binance Spot US Equities (`bStocks`) Cards & Independent Settlement Ledger (`docs/bstocks_signals.csv`)
@@ -7787,6 +7906,8 @@ def generate_html_report(
 
     {priority_hot_html}
 
+    {(cross_risk_summary or {}).get("html_banner", "")}
+
     {open_positions_board_html}
 
     {priority_standby_html}
@@ -7960,7 +8081,7 @@ def generate_html_report(
 
       <div class="sec-head" id="sec-expansion" style="margin-top:20px;">
         <h2>🚀 擴充 8 幣組（大深度 6 檔 ＋ 中盤 2 檔）即時訊號與分級標註</h2>
-        <span class="muted">藍標＝大深度主流（XRP/ZEC/NEAR/STRK/ZK/ENA）｜黃標＝中盤高爆發（AERO/WIF，大額留意深度）｜不干擾主帳本與 Discord 推播</span>
+        <span class="muted">藍標＝大深度主流（DOGE/ZEC/NEAR/STRK/ZK/ENA）｜黃標＝中盤高爆發（AERO/WIF，大額留意深度）｜不干擾主帳本與 Discord 推播</span>
       </div>
       <div class="sig-grid" style="margin-bottom:14px;">{''.join(exp_cards_html)}</div>
 
@@ -9067,6 +9188,8 @@ def main() -> int:
     apply_live_portfolio_risk_guards(
         signals, ledger_rows, current_live_equity, max_same_dir=3, max_leverage=MAX_LEVERAGE
     )
+    dp_ledger_rows_pre = load_ledger(DEEP_PB_CSV_PATH)
+    apply_cross_sleeve_conflict_guard(signals, dp_ledger_rows_pre)
 
     # 7. Append New Confirmed Entries & Save Permanent Settlement Ledger (UTC+8)
     ledger_rows, newly_opened = append_new_ledger_signals(ledger_rows, signals, now_utc, CSV_PATH)
@@ -9601,6 +9724,17 @@ def main() -> int:
             ),
         })
 
+    cross_risk_summary = compute_cross_ledger_risk_summary(
+        [
+            ("主帳本", ledger_rows),
+            ("低波蓄力", sq_ledger_rows),
+            ("深度回踩", dp_ledger_rows),
+            ("領先拐點", li_ledger_rows),
+            ("擴充8幣", exp_ledger_rows),
+        ],
+        base_risk_pct=RISK_PCT,
+    )
+
     # 8. Generate Full-Chinese Interactive War Room Report (with Daily Calendar & Plain-Language Encyclopedia)
     generate_html_report(
         now_utc=now_utc,
@@ -9629,6 +9763,7 @@ def main() -> int:
         asset_frames=asset_frames,
         exp_frames=exp_frames,
         coin_catalysts=coin_catalysts,
+        cross_risk_summary=cross_risk_summary,
     )
 
     # 9. Discord Rich Embed & Optional Telegram Push (covering ALL 4 sleeves!)
@@ -9654,6 +9789,7 @@ def main() -> int:
         radar_snap=radar_snap,
         gold_radar_snap=gold_radar_snap,
         coin_catalysts=coin_catalysts,
+        cross_risk_summary=cross_risk_summary,
     )
 
     # 10. Print Terminal Acceptance Report

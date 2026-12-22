@@ -1945,19 +1945,59 @@ def fetch_fed_speak_radar(
             logger.debug("Fed speak RSS fetch skipped (%s): %s", src_name, exc)
 
     fetched_source = "live"
-    if raw_entries:
+    live_scored = sum(
+        1 for e in raw_entries
+        if abs(_score_fed_headline(e["title"], e.get("desc", ""))[0]) >= 0.4
+    )
+    if raw_entries and live_scored > 0:
         try:
             cache_path.parent.mkdir(parents=True, exist_ok=True)
-            cache_path.write_text(json.dumps({"fetched_at": now_utc.isoformat(), "entries": raw_entries}, ensure_ascii=False), encoding="utf-8")
+            cache_path.write_text(
+                json.dumps({"fetched_at": now_utc.isoformat(), "entries": raw_entries}, ensure_ascii=False),
+                encoding="utf-8",
+            )
         except Exception:
             pass
     elif cache_path.exists():
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            raw_entries = cached.get("entries", [])
-            fetched_source = "cache"
+            cached_entries = cached.get("entries", []) or []
+            cached_scored = sum(
+                1 for e in cached_entries
+                if abs(_score_fed_headline(e["title"], e.get("desc", ""))[0]) >= 0.4
+            )
+            cache_fresh = True
+            if cached.get("fetched_at"):
+                try:
+                    c_dt = datetime.fromisoformat(str(cached["fetched_at"])).astimezone(UTC_TZ)
+                    cache_fresh = ((now_utc - c_dt).total_seconds() / 3600.0) <= 36.0
+                except Exception:
+                    cache_fresh = True
+            if cached_entries and cached_scored > 0 and (cache_fresh or not raw_entries):
+                raw_entries = cached_entries
+                fetched_source = "cache_fallback"
+                logger.info("Fed Speak RSS returned %d scored hits -> keeping %d cached scored entries (cache_fallback).", live_scored, cached_scored)
+            elif not raw_entries and cached_entries:
+                raw_entries = cached_entries
+                fetched_source = "cache"
+            elif raw_entries:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(
+                    json.dumps({"fetched_at": now_utc.isoformat(), "entries": raw_entries}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
         except Exception:
-            raw_entries = []
+            if not raw_entries:
+                raw_entries = []
+    elif raw_entries:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(
+                json.dumps({"fetched_at": now_utc.isoformat(), "entries": raw_entries}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
 
     items: List[FedSpeakItem] = []
     weighted_sum = 0.0
@@ -6352,6 +6392,12 @@ COIN_CATALYST_CONFIGS: Dict[str, Dict[str, Any]] = {
         "query": f"(\"Solana\" OR \"SOL ETF\" OR \"SIMD\") {_CATALYST_KW_QUERY}",
         "match_terms": ("solana", "sol ", "sol)", "simd", "firedancer"),
         "tokenomics_note_zh": "高吞吐銷毀部分手續費 + 動態通膨遞減｜核心催化：SIMD 通膨減量投票、Firedancer 升級、ETF 審查",
+    },
+    "DOGE": {
+        "name_zh": "狗狗幣 DOGE",
+        "query": f"(\"Dogecoin\" OR \"DOGE\" OR \"DOGE ETF\") {_CATALYST_KW_QUERY}",
+        "match_terms": ("dogecoin", "doge ", "(doge)", "doge etf"),
+        "tokenomics_note_zh": "每年固定增發約 50 億枚（隨總量稀釋通膨率緩降）｜核心催化：ETF 審查進度、支付整合話題、資金費率擁擠度",
     },
     "XRP": {
         "name_zh": "瑞波 XRP",
