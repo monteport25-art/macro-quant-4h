@@ -113,6 +113,8 @@ GOLD_ENTRY_MIN_CLOSE_LOC = 0.50                   # Require candle close in dire
 GOLD_SQ_TIGHT_LAUNCH_ATR = 1.15                   # Tight EMA21 launch bypasses DC20 wall-room requirement
 GOLD_SQ_MIN_WALL_ROOM_ATR = 1.35                  # Min room to unbroken 20-active-bar DC20 wall on SQ_ONLY
 GOLD_DC_COUNTER_EMA_CLEAR_ATR = 1.20              # Min EMA100 clearance if DC20 fires before EMA21 crosses EMA50
+GOLD_FLOOR_BOUNCE_MIN_BODY_ATR = 0.55             # Min green reversal candle body (ATR) for floor bounce long
+GOLD_FLOOR_BOUNCE_MIN_VOL_RATIO = 0.75            # Min volume ratio vs 20-active-bar avg for floor bounce long
 
 # Data Depth & IS/OOS Split
 TARGET_4H_BARS_ACTIVE = 4380                      # 2 full years of confirmed 4H bars
@@ -1593,6 +1595,11 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
         if "gold_floor_guard_lag1" in gold_radar.daily_df.columns
         else False
     )
+    gdf["gold_yield_surge_brake_lag1"] = (
+        gold_radar.daily_df["gold_yield_surge_brake_lag1"].fillna(False).astype(bool)
+        if "gold_yield_surge_brake_lag1" in gold_radar.daily_df.columns
+        else False
+    )
     gdf["gold_pos120_lag1"] = (
         pd.to_numeric(gold_radar.daily_df["gold_pos120_lag1"], errors="coerce").fillna(0.5)
         if "gold_pos120_lag1" in gold_radar.daily_df.columns
@@ -1619,6 +1626,7 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
         "gold_bf_long",
         "gold_bf_short",
         "gold_floor_guard_lag1",
+        "gold_yield_surge_brake_lag1",
         "gold_pos120_lag1",
         "gold_chain_top_short_lag1",
         "gold_chain_bot_long_lag1",
@@ -1674,6 +1682,7 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
         out["gold_bf_long"] = True
         out["gold_bf_short"] = False
         out["gold_floor_guard_lag1"] = False
+        out["gold_yield_surge_brake_lag1"] = False
         out["gold_pos120_lag1"] = 0.5
         out["gold_chain_top_short_lag1"] = False
         out["gold_chain_bot_long_lag1"] = False
@@ -1685,6 +1694,7 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
             "gold_bf_long",
             "gold_bf_short",
             "gold_floor_guard_lag1",
+            "gold_yield_surge_brake_lag1",
             "gold_pos120_lag1",
             "gold_chain_top_short_lag1",
             "gold_chain_bot_long_lag1",
@@ -1699,6 +1709,7 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
         out["gold_bf_long"] = out["gold_bf_long"].fillna(True).astype(bool)
         out["gold_bf_short"] = out["gold_bf_short"].fillna(False).astype(bool)
         out["gold_floor_guard_lag1"] = out["gold_floor_guard_lag1"].fillna(False).astype(bool)
+        out["gold_yield_surge_brake_lag1"] = out["gold_yield_surge_brake_lag1"].fillna(False).astype(bool)
         out["gold_pos120_lag1"] = pd.to_numeric(out["gold_pos120_lag1"], errors="coerce").fillna(0.5)
         out["gold_chain_top_short_lag1"] = out["gold_chain_top_short_lag1"].fillna(False).astype(bool)
         out["gold_chain_bot_long_lag1"] = out["gold_chain_bot_long_lag1"].fillna(False).astype(bool)
@@ -2187,9 +2198,11 @@ def compute_gold_floor_bounce_mask(df: pd.DataFrame) -> np.ndarray:
     2-year IS/OOS-validated Gold Late-Bear Floor Oversold Bounce LONG mask (zero look-ahead):
     - COMEX active session (`~is_gold_dead_weekend`), late-bear floor guard (`gold_floor_guard_lag1`),
       and non-crash macro (`gold_macro_score_lag1 > -6.5`)
+    - Real-yield surge brake OFF (`~gold_yield_surge_brake_lag1`: not DFII10 5d >= +0.05% + strong DXY)
     - Bear range structure (`EMA50 < EMA100`), touches/pierces lower BB (`low <= bb_l20` or `prev_low <= prev_bb_l20`),
       and oversold washout (`min(rsi14, prev_rsi14) <= 35.0`)
-    - Confirmed green reversal bar (`close > open`, `close > prev_close`, close location `>= 0.50`)
+    - Confirmed strong green reversal bar (`close > open`, `close > prev_close`, close location `>= 0.50`,
+      body `>= GOLD_FLOOR_BOUNCE_MIN_BODY_ATR` ATR, volume ratio `>= GOLD_FLOOR_BOUNCE_MIN_VOL_RATIO`)
     Caller forces Gold Tactical 0.48R Harvest (`is_big_fish=False`) for the trade's hold.
     """
     n = len(df)
@@ -2207,7 +2220,15 @@ def compute_gold_floor_bounce_mask(df: pd.DataFrame) -> np.ndarray:
     pbl = df["prev_bb_l20"].to_numpy()
     rsi = df["rsi14"].to_numpy()
     prsi = pd.Series(rsi).shift(1).fillna(50.0).to_numpy()
+    atr = np.maximum(pd.to_numeric(df["atr14"], errors="coerce").fillna(0.0).to_numpy(), 1e-9)
+    body_atr = (close - open_) / atr
+    vol_r = (
+        pd.to_numeric(df["vol_ratio"], errors="coerce").fillna(0.0).to_numpy()
+        if "vol_ratio" in df.columns
+        else np.zeros(n, dtype=float)
+    )
     fg = (df["gold_floor_guard_lag1"] if "gold_floor_guard_lag1" in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
+    ys_brake = (df["gold_yield_surge_brake_lag1"] if "gold_yield_surge_brake_lag1" in df.columns else pd.Series(False, index=df.index)).to_numpy(dtype=bool)
     gsc = (df["gold_macro_score_lag1"] if "gold_macro_score_lag1" in df.columns else pd.Series(0.0, index=df.index)).to_numpy(dtype=float)
     dead = df["is_gold_dead_weekend"].to_numpy(dtype=bool) if "is_gold_dead_weekend" in df.columns else np.zeros(n, dtype=bool)
     wknd = df["is_weekend"].to_numpy(dtype=bool) if "is_weekend" in df.columns else np.zeros(n, dtype=bool)
@@ -2217,6 +2238,7 @@ def compute_gold_floor_bounce_mask(df: pd.DataFrame) -> np.ndarray:
         (~dead)
         & (~wknd)
         & fg
+        & (~ys_brake)
         & (gsc > -6.5)
         & (ema50 < ema100)
         & ((low <= bl) | (p_low <= pbl))
@@ -2224,6 +2246,8 @@ def compute_gold_floor_bounce_mask(df: pd.DataFrame) -> np.ndarray:
         & (close > open_)
         & (close > p_close)
         & (cloc_l >= 0.50)
+        & (body_atr >= GOLD_FLOOR_BOUNCE_MIN_BODY_ATR)
+        & (vol_r >= GOLD_FLOOR_BOUNCE_MIN_VOL_RATIO)
     )
 
 
@@ -4262,11 +4286,19 @@ def build_live_signal(
     ):
         bb_l_v = float(latest["bb_l20"])
         d_g = asset.price_decimals
-        gold_range_hint = (
-            f"🎯 黃金雙向震盪區間：🟢 下軌超賣快多 ${fmt_price(bb_l_v, d_g)} 收陽(RSI≤35·0.48R) ｜ "
-            f"🔴 反彈 EMA50 高空 ${fmt_price(ema50, d_g)} 收陰(0.48R) ｜ "
-            f"🐋 站上 EMA100 ${fmt_price(ema100, d_g)} 且 EMA21>EMA50 釋放多頭大魚"
-        )
+        ys_brake_lat = bool(latest.get("gold_yield_surge_brake_lag1", False))
+        if ys_brake_lat:
+            gold_range_hint = (
+                f"🛑 實質利率5日急升＋強美元（暫停低位抄底快多） ｜ "
+                f"🔴 反彈 EMA50 高空 ${fmt_price(ema50, d_g)} 收陰(0.48R) ｜ "
+                f"🐋 站上 EMA100 ${fmt_price(ema100, d_g)} 且 EMA21>EMA50 釋放多頭大魚"
+            )
+        else:
+            gold_range_hint = (
+                f"🎯 黃金雙向震盪區間：🟢 下軌超賣強陽快多 ${fmt_price(bb_l_v, d_g)} (≥0.55ATR·≥0.75x·RSI≤35·0.48R) ｜ "
+                f"🔴 反彈 EMA50 高空 ${fmt_price(ema50, d_g)} 收陰(0.48R) ｜ "
+                f"🐋 站上 EMA100 ${fmt_price(ema100, d_g)} 且 EMA21>EMA50 釋放多頭大魚"
+            )
 
     if asset.watch_only:
         trend_tag = "站上 EMA100 長期均線偏多" if close_p > ema100 else "跌破 EMA100 長期均線偏空"
@@ -7233,6 +7265,7 @@ def generate_html_report(
                 and a_cfg.use_macro_chain_unlock
                 and bool(a_cfg.chop_strategy)
                 and bool(lat.get("gold_floor_guard_lag1", False))
+                and (not bool(lat.get("gold_yield_surge_brake_lag1", False)))
                 and (float(lat.get("gold_macro_score_lag1", 0.0)) > -6.5)
                 and (e50 < e100)
             )
@@ -7249,7 +7282,7 @@ def generate_html_report(
                 trig_p: Optional[float] = None
                 hint_zh = ""
                 if dir_i == 1 and can_gold_bfb and not math.isnan(bb_l):
-                    trig_p, hint_zh = bb_l, "地板超賣觸下軌收陽快多(RSI≤35·0.48R)"
+                    trig_p, hint_zh = bb_l, "地板超賣強陽放量快多(≥0.55ATR·≥0.75x·0.48R)"
                 elif st_name in ("A_Donchian", "H_DC20_SQZ"):
                     if dir_i == 1 and not math.isnan(dc_h):
                         lvl = max(dc_h, e100)

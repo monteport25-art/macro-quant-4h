@@ -5400,6 +5400,7 @@ class GoldMacroRadarSnapshot:
     active_gear_code: str = "GOLD_CHOP_RANGE"       # GOLD_CHOP_RANGE | GOLD_BIG_FISH_LONG | GOLD_BIG_FISH_SHORT | GOLD_BIG_FISH_BOTH
     active_gear_label_zh: str = "🐟 黃金震盪區間檔"
     gear_reason_zh: str = ""
+    yield_surge_brake_active: bool = False
 
 
 def _fetch_yf_daily_cached(ticker: str, eff_ny_date: pd.Timestamp, max_cache_hours: float = 8.0) -> pd.Series:
@@ -5696,6 +5697,10 @@ def fetch_gold_macro_radar(
     gold_reg_lag1 = d["gold_regime"].shift(1).fillna("GOLD_NEUTRAL")
     gold_ptop_lag1 = d["priced_top"].shift(1).fillna(False).astype(bool)
     gold_pos120_lag1 = d["gold_pos120"].shift(1).fillna(0.5)
+    dfii10_diff5_l1 = d["dfii10_diff5"].shift(1).fillna(0.0)
+    gold_yield_surge_brake_lag1 = (
+        (np.round(dfii10_diff5_l1, 4) >= 0.05) & dxy_strong_l1
+    ).astype(bool)
 
     g_infl_hot_l1 = (oil_lo60_l1 >= 15.0) | (wti_l1 >= 85.0) | ((cpi_l1 >= 3.4) & (t5y_l1 >= 2.30))
     g_infl_cool_l1 = (oil_hi60_l1 <= -12.0) | (wti_l1 <= 72.0) | (t5y_l1 <= 2.25)
@@ -5733,6 +5738,7 @@ def fetch_gold_macro_radar(
         "gold_bf_short_lag1": gold_bf_short_lag1,
         "gold_short_harvest_lag1": ~gold_bf_short_lag1,
         "gold_floor_guard_lag1": gold_floor_guard_lag1,
+        "gold_yield_surge_brake_lag1": gold_yield_surge_brake_lag1,
         "gold_chain_top_short_lag1": gold_chain_top_short_lag1,
         "gold_chain_bot_long_lag1": gold_chain_bot_long_lag1,
         "gold_priced_top_lag1": gold_ptop_lag1,
@@ -5779,6 +5785,7 @@ def fetch_gold_macro_radar(
     p_bot_b = bool(r["gold_priced_bot_lag1"])
     sh_harv_b = bool(r["gold_short_harvest_lag1"])
     fg_b = bool(r["gold_floor_guard_lag1"])
+    ys_brake_b = bool(r["gold_yield_surge_brake_lag1"])
     auto_l = bool(r["gold_bf_long_lag1"])
     auto_s = bool(r["gold_bf_short_lag1"])
 
@@ -5812,10 +5819,17 @@ def fetch_gold_macro_radar(
             f"自動雷達原判讀：多頭大魚={'亮燈' if auto_l else '熄燈'}、空頭大魚={'亮燈' if auto_s else '熄燈'}。"
         )
     elif fg_b:
-        gear_reason_zh = (
-            f"主跌末段地板護盾啟動（黃金位階 {float(r['gold_pos120_lag1'])*100:.0f}% ≤ 25% 且源頭已降溫），"
-            f"多空大魚開關雙熄燈 ➔ 切換為黃金震盪區間檔（底部超賣快多 ＋ 反彈 EMA50 高空，雙向 0.48R 戰術收割）。"
-        )
+        if ys_brake_b:
+            gear_reason_zh = (
+                f"主跌末段地板護盾啟動（黃金位階 {float(r['gold_pos120_lag1'])*100:.0f}% ≤ 25% 且源頭已降溫），"
+                f"但 10Y 實質利率 5 日急升（{float(r['dfii10_diff5_lag1']):+.2f}% ≥ +0.05%）疊加強美元 ➔ "
+                f"暫停低位抄底快多，僅保留反彈 EMA50 高空（0.48R 戰術收割）。"
+            )
+        else:
+            gear_reason_zh = (
+                f"主跌末段地板護盾啟動（黃金位階 {float(r['gold_pos120_lag1'])*100:.0f}% ≤ 25% 且源頭已降溫），"
+                f"多空大魚開關雙熄燈 ➔ 切換為黃金震盪區間檔（底部超賣強陽快多 ≥0.55ATR·≥0.75x ＋ 反彈 EMA50 高空，雙向 0.48R 戰術收割）。"
+            )
     elif live_l and live_s:
         gear_reason_zh = f"黃金多空結構開放（評分 {g_sc:+.1f}），雙向突破可走 2.5x ATR 大魚長抱。"
     elif live_l and not live_s:
@@ -5845,10 +5859,16 @@ def fetch_gold_macro_radar(
     elif p_bot_b:
         exp_sum = f"🕊️ 低檔利空出盡鈍化（黃金120日位階 {float(r['gold_pos120_lag1'])*100:.0f}% 且實質利率/美元5日回落 ➔ 自動解鎖多單）"
     elif fg_b:
-        exp_sum = (
-            f"🛡️ 主跌末段地板護盾啟動（黃金120日位階 {float(r['gold_pos120_lag1'])*100:.0f}% ≤ 25% 且源頭通膨已降溫）"
-            f"➔ 雙向區間震盪模式：低位觸下軌超賣收陽快多（0.48R收割）＋ 反彈 EMA50 高空（0.48R收割），停用低位追破底空！"
-        )
+        if ys_brake_b:
+            exp_sum = (
+                f"🛡️ 主跌末段地板護盾＋🛑 實質利率急升煞車（DFII10 5日 {float(r['dfii10_diff5_lag1']):+.2f}% ≥ +0.05% 且強美元）"
+                f"➔ 暫停低位抄底快多防破底，僅保留反彈 EMA50 高空（0.48R收割），停用低位追破底空！"
+            )
+        else:
+            exp_sum = (
+                f"🛡️ 主跌末段地板護盾啟動（黃金120日位階 {float(r['gold_pos120_lag1'])*100:.0f}% ≤ 25% 且源頭通膨已降溫）"
+                f"➔ 雙向區間震盪模式：低位觸下軌超賣強陽快多（≥0.55ATR·≥0.75x·0.48R收割）＋ 反彈 EMA50 高空（0.48R收割），停用低位追破底空！"
+            )
     elif sh_harv_b:
         exp_sum = "🎯 多空非對稱檔位：多單享 2.5x ATR 大魚長抱；空單屬戰術回檔，啟用「0.48R 減半鎖盈＋4根停滯收割」防央行買盤 V 轉！"
     else:
@@ -5862,12 +5882,12 @@ def fetch_gold_macro_radar(
     )
 
     logger.info(
-        "Gold Dual-Channel Macro Radar (%s): %s (score %+.2f vs Crypto %s) | DFII10=%.2f%%(%+.2f) DXY=%.2f(%+.2f) T5YIE=%.2f%%(%+.1f) Flow=%s(%+.1f) | ShortHarvest=%s | FloorGuard=%s | BF_L=%s BF_S=%s Override=%s",
+        "Gold Dual-Channel Macro Radar (%s): %s (score %+.2f vs Crypto %s) | DFII10=%.2f%%(%+.2f) DXY=%.2f(%+.2f) T5YIE=%.2f%%(%+.1f) Flow=%s(%+.1f) | ShortHarvest=%s | FloorGuard=%s | YieldBrake=%s | BF_L=%s BF_S=%s Override=%s",
         ref_dt.strftime("%Y-%m-%d"), g_reg, g_sc, c_reg,
         float(r["dfii10_lag1"]), float(r["real_pts_lag1"]),
         float(r["dxy_lag1"]), float(r["dxy_pts_lag1"]),
         float(r["t5yie_lag1"]), float(r["infl_pts_lag1"]),
-        f_code, float(r["flow_pts_lag1"]), sh_harv_b, fg_b,
+        f_code, float(r["flow_pts_lag1"]), sh_harv_b, fg_b, ys_brake_b,
         live_l, live_s, gold_override,
     )
 
@@ -5912,6 +5932,7 @@ def fetch_gold_macro_radar(
         active_gear_code=active_gear_code,
         active_gear_label_zh=active_gear_label_zh,
         gear_reason_zh=gear_reason_zh,
+        yield_surge_brake_active=ys_brake_b,
     )
 
 
@@ -5929,10 +5950,17 @@ def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot
     i_cls = "pos" if g_radar.infl_pts > 0 else ("neg" if g_radar.infl_pts < 0 else "neu")
     f_cls = "pos" if g_radar.flow_pts > 0 else ("neg" if g_radar.flow_pts < 0 else "neu")
 
+    g_ys_brake = bool(getattr(g_radar, "yield_surge_brake_active", False))
     if getattr(g_radar, "active_gear_code", "") == "GOLD_CHOP_RANGE":
-        gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🐟 黃金震盪區間檔：底部超賣快多(0.48R) ／ 反彈 EMA50 高空(0.48R)</span>'
+        if g_ys_brake:
+            gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🐟 黃金震盪檔｜🛑 實質利率急升暫停抄底多 ／ 保留反彈 EMA50 高空(0.48R)</span>'
+        else:
+            gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🐟 黃金震盪區間檔：底部強陽快多(≥0.55ATR·≥0.75x·0.48R) ／ 反彈 EMA50 高空(0.48R)</span>'
     elif getattr(g_radar, "floor_guard_active", False):
-        gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🛡️ 主跌末段地板震盪：低位超賣快多(0.48R) ／ 反彈 EMA50 高空(0.48R)</span>'
+        if g_ys_brake:
+            gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🛡️ 主跌末段地板｜🛑 實質利率急升暫停抄底多 ／ 保留反彈 EMA50 高空(0.48R)</span>'
+        else:
+            gear_pill = '<span class="badge badge-cyan" style="font-size:0.68rem;">🛡️ 主跌末段地板震盪：低位強陽快多(≥0.55ATR·≥0.75x·0.48R) ／ 反彈 EMA50 高空(0.48R)</span>'
     elif getattr(g_radar, "active_gear_code", "") == "GOLD_BIG_FISH_BOTH":
         gear_pill = '<span class="badge badge-amber" style="font-size:0.68rem;">🐋 黃金雙向大魚檔（趨勢長抱 1.4R / 3.2R）</span>'
     elif getattr(g_radar, "active_gear_code", "") == "GOLD_BIG_FISH_LONG":
