@@ -7202,14 +7202,14 @@ def generate_html_report(
 
             open_board_rows.append(f"""
             <tr class="{'macro-row' if is_new_op else ''}">
-              <td><strong>{html.escape(sym_op)}</strong> <span class="mode-tag {grp_tag_cls}">{grp_lbl}</span>{plan_badge_op}{tier_extra}<br><span class="muted">{html.escape(qx.strategy_zh_name(strat_op))}</span></td>
-              <td>{dir_badge_op}<br><div style="margin-top:4px;">{state_badge_op}</div></td>
-              <td><strong>${fmt_price(ep_op, d_op)}</strong><br><span class="muted">{html.escape(entry_tw_op)}</span></td>
-              <td><strong id="live-px-{open_dom_key}">${fmt_price(close_op, d_op)}</strong><br><span class="live-chg muted" id="live-chg-{open_dom_key}">4H 收盤</span></td>
-              <td><strong class="{upnl_cls_op}" style="font-size:0.96rem;" id="live-upnl-{open_dom_key}">${upnl_op:+.2f} <span class="f-sub">({upnl_r_op:+.2f}R)</span></strong> <span class="live-mini-tag" id="upnl-tag-{open_dom_key}">4H</span><br><span class="muted">現存 {qty_op:.4f} {html.escape(sym_op)}</span></td>
-              <td><strong class="cyan">${fmt_price(tsl_op, d_op)}</strong> <span class="muted" style="font-size:0.72rem;">({html.escape(sl_stg_op)})</span><br><span class="sl-pill {sl_cls_op}" id="live-sl-dist-{open_dom_key}">{sl_str_op}</span>{tp_cell_html}</td>
-              <td>{conf_html_op}</td>
-              <td><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('{jump_tab}', '{html.escape(jump_target)}')">{jump_lbl}</button></td>
+              <td class="cell-sym"><strong>{html.escape(sym_op)}</strong> <span class="mode-tag {grp_tag_cls}">{grp_lbl}</span>{plan_badge_op}{tier_extra}<br><span class="muted">{html.escape(qx.strategy_zh_name(strat_op))}</span></td>
+              <td class="cell-dir">{dir_badge_op}<br><div style="margin-top:4px;">{state_badge_op}</div></td>
+              <td class="cell-entry" data-label="進場價 / 時間"><strong>${fmt_price(ep_op, d_op)}</strong><br><span class="muted">{html.escape(entry_tw_op)}</span></td>
+              <td class="cell-px" data-label="交易所即時價"><strong id="live-px-{open_dom_key}">${fmt_price(close_op, d_op)}</strong><br><span class="live-chg muted" id="live-chg-{open_dom_key}">4H 收盤</span></td>
+              <td class="cell-upnl" data-label="即時浮動盈虧"><strong class="{upnl_cls_op}" style="font-size:0.96rem;" id="live-upnl-{open_dom_key}">${upnl_op:+.2f} <span class="f-sub">({upnl_r_op:+.2f}R)</span></strong> <span class="live-mini-tag" id="upnl-tag-{open_dom_key}">4H</span><br><span class="muted">現存 {qty_op:.4f} {html.escape(sym_op)}</span></td>
+              <td class="cell-sl" data-label="動態止損 / 動態止盈"><strong class="cyan">${fmt_price(tsl_op, d_op)}</strong> <span class="muted" style="font-size:0.72rem;">({html.escape(sl_stg_op)})</span><br><span class="sl-pill {sl_cls_op}" id="live-sl-dist-{open_dom_key}">{sl_str_op}</span>{tp_cell_html}</td>
+              <td class="cell-conf" data-label="信心與盲測體質">{conf_html_op}</td>
+              <td class="cell-act"><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('{jump_tab}', '{html.escape(jump_target)}')">{jump_lbl}</button></td>
             </tr>
             """)
 
@@ -7253,8 +7253,8 @@ def generate_html_report(
             </div>
           </div>
           {pnl_strip_html}
-          <div class="table-wrap">
-            <table>
+          <div class="table-wrap mobile-cards-wrap">
+            <table class="mobile-card-table open-pos-table">
               <thead><tr><th>標的 / 策略組別</th><th>方向 / 狀態</th><th>進場價 / 時間</th><th>交易所即時價</th><th>即時浮動盈虧</th><th>動態止損 / 動態止盈 (每4H更新)</th><th>信心與盲測體質</th><th>明細跳轉</th></tr></thead>
               <tbody>{''.join(open_board_rows)}</tbody>
             </table>
@@ -7314,13 +7314,13 @@ def generate_html_report(
                 p_tp_html = ""
             p_rows.append(f"""
             <tr class="{'macro-row' if idx_p <= 2 else ''}">
-              <td><strong>#{idx_p}</strong></td>
-              <td><strong>{html.escape(s.symbol)}</strong> <span class="mode-tag tag-tech">{grp}</span>{plan_badge_p}<br><span class="muted">{html.escape(qx.strategy_zh_name(s.strategy))}</span></td>
-              <td>{dir_b}</td>
-              <td><strong class="cyan">{s.confidence_score or 0} 分</strong> <span class="badge {g_cls}">{g_lbl}</span><br><span class="muted">{html.escape(s.confidence_summary)}</span></td>
-              <td>勝率 <strong>{wr_s}</strong><br><span class="muted">獲利因子 {pf_s} · 盈虧比 {pay_s}</span></td>
-              <td>進場 <strong>${fmt_price(s.entry_price, d)}</strong><br><span class="neg">止損 ${fmt_price(s.initial_sl, d)}</span>{p_tp_html}</td>
-              <td><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('{p_tab}', '{html.escape(p_card)}')">看卡片 ›</button></td>
+              <td class="cell-rank" data-label="順位"><strong>#{idx_p}</strong></td>
+              <td class="cell-sym"><strong>{html.escape(s.symbol)}</strong> <span class="mode-tag tag-tech">{grp}</span>{plan_badge_p}<br><span class="muted">{html.escape(qx.strategy_zh_name(s.strategy))}</span></td>
+              <td class="cell-dir">{dir_b}</td>
+              <td class="cell-conf" data-label="信心指數與理由"><strong class="cyan">{s.confidence_score or 0} 分</strong> <span class="badge {g_cls}">{g_lbl}</span><br><span class="muted">{html.escape(s.confidence_summary)}</span></td>
+              <td class="cell-oos" data-label="歷史 OOS 體質">勝率 <strong>{wr_s}</strong><br><span class="muted">獲利因子 {pf_s} · 盈虧比 {pay_s}</span></td>
+              <td class="cell-entry" data-label="參考價 / 止損 / 止盈">進場 <strong>${fmt_price(s.entry_price, d)}</strong><br><span class="neg">止損 ${fmt_price(s.initial_sl, d)}</span>{p_tp_html}</td>
+              <td class="cell-act"><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('{p_tab}', '{html.escape(p_card)}')">看卡片 ›</button></td>
             </tr>
             """)
         priority_hot_html = f"""
@@ -7329,8 +7329,8 @@ def generate_html_report(
             <h2>🏆 本輪開倉優先挑選排行（共 {len(new_pool_entries)} 筆新訊號｜依信心指數由高到低）</h2>
             <span class="muted">優先選 S / A 級標的，不必全買</span>
           </div>
-          <div class="table-wrap">
-            <table>
+          <div class="table-wrap mobile-cards-wrap">
+            <table class="mobile-card-table priority-hot-table">
               <thead><tr><th>順位</th><th>幣種 / 組別</th><th>方向</th><th>信心指數與關鍵理由</th><th>歷史 OOS 體質</th><th>參考價 / 止損</th><th>明細</th></tr></thead>
               <tbody>{''.join(p_rows)}</tbody>
             </table>
@@ -8008,6 +8008,77 @@ def generate_html_report(
     .cat-item {{
       padding: 6px 0; border-top: 1px solid rgba(148, 163, 184, 0.12);
     }}
+
+    /* Mobile-First No-Scroll Card Layout */
+    @media (max-width: 820px) {{
+      html, body {{ overflow-x: hidden; }}
+      .wrap {{ padding: 10px 10px 32px; max-width: 100%; }}
+      header {{ gap: 6px; padding-bottom: 8px; margin-bottom: 10px; }}
+      h1 {{ font-size: 1.04rem; line-height: 1.3; }}
+      .meta-pills {{ gap: 5px; }}
+      .pill {{ padding: 3px 8px; font-size: 0.70rem; }}
+      .callout {{ padding: 8px 10px; font-size: 0.80rem; margin-bottom: 10px; }}
+      .card {{ padding: 10px 11px; }}
+      .sec-head {{ gap: 6px; margin-bottom: 8px; }}
+      h2 {{ font-size: 0.94rem; }}
+      .filter-btns {{ width: 100%; gap: 5px; }}
+      .filter-btns .btn {{ padding: 4px 8px; font-size: 0.72rem; }}
+      .pos-pnl-strip {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 7px 8px; }}
+      .pp-val {{ font-size: 0.96rem; }}
+      .pp-sub {{ font-size: 0.72rem; line-height: 1.4; }}
+
+      .mobile-cards-wrap {{ overflow-x: visible; border: none; background: transparent; border-radius: 0; }}
+      .mobile-card-table {{ min-width: 0; width: 100%; display: block; }}
+      .mobile-card-table thead {{ display: none; }}
+      .mobile-card-table tbody {{ display: flex; flex-direction: column; gap: 9px; }}
+      .mobile-card-table tr {{
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 10px;
+        background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--cyan);
+        border-radius: 10px; padding: 10px 11px;
+      }}
+      .mobile-card-table tr.macro-row {{ border-left-color: var(--green); background: rgba(16, 185, 129, 0.06); }}
+      .mobile-card-table td {{
+        display: block; padding: 0; border: none; white-space: normal;
+        word-break: break-word; min-width: 0; font-size: 0.80rem;
+      }}
+      .mobile-card-table td[data-label]::before {{
+        content: attr(data-label); display: block; font-size: 0.67rem;
+        color: var(--muted); margin-bottom: 2px; font-weight: 600;
+      }}
+
+      .open-pos-table td.cell-sym {{ grid-column: 1 / 2; }}
+      .open-pos-table td.cell-dir {{ grid-column: 2 / 3; text-align: right; }}
+      .open-pos-table td.cell-entry {{ grid-column: 1 / 2; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }}
+      .open-pos-table td.cell-px {{ grid-column: 2 / 3; text-align: right; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }}
+      .open-pos-table td.cell-upnl {{
+        grid-column: 1 / -1; background: rgba(15, 23, 42, 0.65);
+        border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 8px; padding: 7px 9px;
+      }}
+      .open-pos-table td.cell-sl {{ grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }}
+      .open-pos-table td.cell-conf {{ grid-column: 1 / 2; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }}
+      .open-pos-table td.cell-act {{
+        grid-column: 2 / 3; display: flex; align-items: flex-end; justify-content: flex-end;
+        padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14);
+      }}
+
+      .priority-hot-table td.cell-rank {{ grid-column: 1 / 2; }}
+      .priority-hot-table td.cell-dir {{ grid-column: 2 / 3; text-align: right; }}
+      .priority-hot-table td.cell-sym {{ grid-column: 1 / -1; }}
+      .priority-hot-table td.cell-conf {{ grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }}
+      .priority-hot-table td.cell-oos {{ grid-column: 1 / 2; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }}
+      .priority-hot-table td.cell-entry {{ grid-column: 2 / 3; text-align: right; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }}
+      .priority-hot-table td.cell-act {{ grid-column: 1 / -1; padding-top: 6px; }}
+      .priority-hot-table td.cell-act .btn {{ width: 100%; text-align: center; padding: 7px 10px; }}
+
+      .compact-diff-table {{ min-width: 0; width: 100%; font-size: 0.72rem; }}
+      .compact-diff-table th, .compact-diff-table td {{ white-space: normal; word-break: break-word; padding: 5px 6px; }}
+      .ne-event-title-wrap {{ min-width: 0; }}
+      .ne-preest-range {{ white-space: normal; }}
+      .ne-nums {{ width: 100%; justify-content: space-between; gap: 8px; }}
+      .ne-num-item {{ text-align: left; min-width: 0; }}
+      .tab-bar {{ gap: 6px; }}
+      .tab-btn {{ padding: 6px 10px; font-size: 0.76rem; }}
+    }}
   </style>
 </head>
 <body>
@@ -8022,10 +8093,6 @@ def generate_html_report(
       </div>
     </header>
 
-    {top_macro_diff_html}
-
-    {next_event_forecast_html}
-
     <div class="callout {action_banner_cls}">{action_banner_html}</div>
 
     {priority_hot_html}
@@ -8037,6 +8104,10 @@ def generate_html_report(
     {priority_standby_html}
 
     {presignal_radar_html}
+
+    {top_macro_diff_html}
+
+    {next_event_forecast_html}
 
     <div class="sig-grid">{''.join(active_signal_cards)}</div>
 
