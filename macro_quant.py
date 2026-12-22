@@ -1601,6 +1601,11 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
         if "gold_yield_surge_brake_lag1" in gold_radar.daily_df.columns
         else False
     )
+    gdf["gold_high_tight_cap_lag1"] = (
+        gold_radar.daily_df["gold_high_tight_cap_lag1"].fillna(False).astype(bool)
+        if "gold_high_tight_cap_lag1" in gold_radar.daily_df.columns
+        else False
+    )
     gdf["gold_pos120_lag1"] = (
         pd.to_numeric(gold_radar.daily_df["gold_pos120_lag1"], errors="coerce").fillna(0.5)
         if "gold_pos120_lag1" in gold_radar.daily_df.columns
@@ -1628,6 +1633,7 @@ def set_gold_macro_radar_map(gold_radar: Optional["qx.GoldMacroRadarSnapshot"]) 
         "gold_bf_short",
         "gold_floor_guard_lag1",
         "gold_yield_surge_brake_lag1",
+        "gold_high_tight_cap_lag1",
         "gold_pos120_lag1",
         "gold_chain_top_short_lag1",
         "gold_chain_bot_long_lag1",
@@ -1684,6 +1690,7 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
         out["gold_bf_short"] = False
         out["gold_floor_guard_lag1"] = False
         out["gold_yield_surge_brake_lag1"] = False
+        out["gold_high_tight_cap_lag1"] = False
         out["gold_pos120_lag1"] = 0.5
         out["gold_chain_top_short_lag1"] = False
         out["gold_chain_bot_long_lag1"] = False
@@ -1696,6 +1703,7 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
             "gold_bf_short",
             "gold_floor_guard_lag1",
             "gold_yield_surge_brake_lag1",
+            "gold_high_tight_cap_lag1",
             "gold_pos120_lag1",
             "gold_chain_top_short_lag1",
             "gold_chain_bot_long_lag1",
@@ -1711,6 +1719,7 @@ def _attach_gear_columns(df: pd.DataFrame) -> pd.DataFrame:
         out["gold_bf_short"] = out["gold_bf_short"].fillna(False).astype(bool)
         out["gold_floor_guard_lag1"] = out["gold_floor_guard_lag1"].fillna(False).astype(bool)
         out["gold_yield_surge_brake_lag1"] = out["gold_yield_surge_brake_lag1"].fillna(False).astype(bool)
+        out["gold_high_tight_cap_lag1"] = out["gold_high_tight_cap_lag1"].fillna(False).astype(bool)
         out["gold_pos120_lag1"] = pd.to_numeric(out["gold_pos120_lag1"], errors="coerce").fillna(0.5)
         out["gold_chain_top_short_lag1"] = out["gold_chain_top_short_lag1"].fillna(False).astype(bool)
         out["gold_chain_bot_long_lag1"] = out["gold_chain_bot_long_lag1"].fillna(False).astype(bool)
@@ -8970,6 +8979,8 @@ def main() -> int:
                 f"{fr*100:+.4f}%" if fr is not None else "N/A",
                 fmt_oi_usd(oi),
             )
+
+    qx.sync_gold_radar_live_ema100_gear(gold_radar_snap, asset_frames.get("GOLD"))
 
     # 4. Run 2-Year Per-Asset IS/OOS & True 3-Coin Combined Portfolio Backtests
     active_assets = [a for a in ASSETS if not a.watch_only]

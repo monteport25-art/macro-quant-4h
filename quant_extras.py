@@ -341,21 +341,30 @@ def apply_gold_comex_normalization(df: pd.DataFrame) -> pd.DataFrame:
         act_vma = act["volume"].rolling(20, min_periods=5).mean().reindex(out.index).ffill()
         out["vol_ratio"] = out["volume"] / act_vma.replace(0.0, np.nan)
 
-    # Gold EMA100 Bull Reclaim Release (zero look-ahead on confirmed 4H bar):
-    # Keeps GOLD_CHOP_RANGE active below EMA100, while releasing Big-Fish trend long
-    # once price reclaims EMA100 with EMA21 > EMA50 and not in priced-in top.
+    # Gold EMA100 Bull Reclaim Release & High-Tight Gear Cap (zero look-ahead on confirmed 4H bar):
+    # - Locks `gold_bf_long = False` while price stays below EMA100 under high-CPI / high-real-yield / strong-DXY.
+    # - Releases Big-Fish trend long once price reclaims EMA100 with EMA21 > EMA50 and not in priced-in top.
     if {"gold_bf_long", "close", "ema21", "ema50", "ema100"}.issubset(out.columns):
         ptop = (
             out["gold_priced_top_lag1"].fillna(False).to_numpy(dtype=bool)
             if "gold_priced_top_lag1" in out.columns
             else np.zeros(len(out), dtype=bool)
         )
+        ht_cap = (
+            out["gold_high_tight_cap_lag1"].fillna(False).to_numpy(dtype=bool)
+            if "gold_high_tight_cap_lag1" in out.columns
+            else np.zeros(len(out), dtype=bool)
+        )
+        c_arr = out["close"].to_numpy(dtype=float)
+        e100_arr = out["ema100"].to_numpy(dtype=float)
+        below_ema100 = c_arr < e100_arr
         reclaim_bull = (
-            (out["close"].to_numpy(dtype=float) > out["ema100"].to_numpy(dtype=float))
+            (c_arr > e100_arr)
             & (out["ema21"].to_numpy(dtype=float) > out["ema50"].to_numpy(dtype=float))
             & (~ptop)
         )
-        out["gold_bf_long"] = out["gold_bf_long"].fillna(True).to_numpy(dtype=bool) | reclaim_bull
+        base_bfl = out["gold_bf_long"].fillna(True).to_numpy(dtype=bool)
+        out["gold_bf_long"] = (base_bfl & (~(ht_cap & below_ema100))) | reclaim_bull
     return out
 
 
@@ -5511,6 +5520,7 @@ class GoldMacroRadarSnapshot:
     active_gear_label_zh: str = "🐟 黃金震盪區間檔"
     gear_reason_zh: str = ""
     yield_surge_brake_active: bool = False
+    high_tight_cap_active: bool = False
 
 
 def _fetch_yf_daily_cached(ticker: str, eff_ny_date: pd.Timestamp, max_cache_hours: float = 8.0) -> pd.Series:
@@ -5836,6 +5846,9 @@ def fetch_gold_macro_radar(
     gold_floor_guard_lag1 = (
         g_infl_cool_l1 & g_real_tight_l1 & (gold_reg_lag1 == "GOLD_BEAR") & (gold_pos120_lag1 <= 0.25)
     ).astype(bool)
+    gold_high_tight_cap_lag1 = (
+        (cpi_l1 >= 3.0) & (real10_l1 >= 2.25) & dxy_strong_l1
+    ).astype(bool)
 
     gold_override = normalize_gold_exit_gear_override(override_raw)
     gold_pbot_lag1 = d["priced_bot"].shift(1).fillna(False).astype(bool)
@@ -5858,6 +5871,7 @@ def fetch_gold_macro_radar(
         "gold_short_harvest_lag1": ~gold_bf_short_lag1,
         "gold_floor_guard_lag1": gold_floor_guard_lag1,
         "gold_yield_surge_brake_lag1": gold_yield_surge_brake_lag1,
+        "gold_high_tight_cap_lag1": gold_high_tight_cap_lag1,
         "gold_chain_top_short_lag1": gold_chain_top_short_lag1,
         "gold_chain_bot_long_lag1": gold_chain_bot_long_lag1,
         "gold_priced_top_lag1": gold_ptop_lag1,
@@ -6052,7 +6066,47 @@ def fetch_gold_macro_radar(
         active_gear_label_zh=active_gear_label_zh,
         gear_reason_zh=gear_reason_zh,
         yield_surge_brake_active=ys_brake_b,
+        high_tight_cap_active=bool(r["gold_high_tight_cap_lag1"]),
     )
+
+
+def sync_gold_radar_live_ema100_gear(
+    g_radar: Optional[GoldMacroRadarSnapshot],
+    df_gold: Optional[pd.DataFrame],
+) -> None:
+    """
+    Sync live GoldMacroRadarSnapshot display fields with the confirmed 4H EMA100-aware
+    High-Tight Gear Cap (computed in `apply_gold_comex_normalization`). Only modifies
+    AUTO mode so manual `GOLD_EXIT_GEAR_OVERRIDE` always wins.
+    """
+    if g_radar is None or df_gold is None or df_gold.empty:
+        return
+    if getattr(g_radar, "override_mode", "AUTO") != "AUTO":
+        return
+    if not {"close", "ema100", "gold_high_tight_cap_lag1", "gold_bf_long"}.issubset(df_gold.columns):
+        return
+    lat = df_gold.iloc[-1]
+    ht_cap = bool(lat.get("gold_high_tight_cap_lag1", False))
+    c_val = float(lat["close"])
+    e100_val = float(lat["ema100"])
+    lat_bfl = bool(lat.get("gold_bf_long", True))
+    if g_radar.gold_bf_long_live and ht_cap and (c_val < e100_val) and (not lat_bfl):
+        g_radar.gold_bf_long_auto = False
+        g_radar.gold_bf_long_live = False
+        if g_radar.gold_bf_short_live:
+            g_radar.active_gear_code = "GOLD_BIG_FISH_SHORT"
+            g_radar.active_gear_label_zh = "⚖️ 黃金空頭大魚 ／ 多單震盪 0.48R"
+        else:
+            g_radar.active_gear_code = "GOLD_CHOP_RANGE"
+            g_radar.active_gear_label_zh = "🐟 黃金震盪區間檔（雙向 0.48R 收割）"
+        g_radar.gear_reason_zh = (
+            f"高通膨＋高實質利率（DFII10 {g_radar.real_yield_10y:.2f}% ≥ 2.25%）＋強美元（DXY {g_radar.dxy_close:.2f}）"
+            f"且金價仍在 EMA100（${e100_val:,.1f}）之下 ➔ 多頭大魚開關鎖定熄燈（強制 0.48R 震盪收割），待站回 EMA100 才釋放趨勢長抱。"
+        )
+        logger.info(
+            "Gold EMA100 High-Tight Cap synced: BF_L locked OFF below EMA100 ($%.2f < $%.2f) -> %s",
+            c_val, e100_val, g_radar.active_gear_code,
+        )
 
 
 def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot]) -> str:
