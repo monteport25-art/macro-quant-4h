@@ -1,15 +1,15 @@
 {
-  "bar_close_tw": "2026-12-22 20:00 UTC+8",
-  "updated_tw": "2026-12-22 20:06",
-  "bias_score": -4.85,
+  "bar_close_tw": "2026-12-23 00:00 UTC+8",
+  "updated_tw": "2026-12-23 00:06",
+  "bias_score": -4.83,
   "macro_score": -1.5,
   "bear_pts": 1.85,
   "bull_pts": 0.0,
   "wti_oil": 81.94,
   "cpi": 3.0,
-  "fed_speak": 1.84,
+  "fed_speak": 1.83,
   "fw_hike_prob": 100.0,
-  "fw_6m_hikes": 2.78,
+  "fw_6m_hikes": 2.76,
   "real10": 2.76,
   "dxy": 106.16,
   "hy_oas": 3.25,
@@ -17,15 +17,15 @@
   "btc_pos120": 9.4,
   "gold_score": -3.5,
   "prev_4h_snapshot": {
-    "bar_close_tw": "2026-12-22 16:00 UTC+8",
-    "updated_tw": "2026-12-22 16:55",
-    "bias_score": -4.76,
+    "bar_close_tw": "2026-12-22 20:00 UTC+8",
+    "updated_tw": "2026-12-22 20:06",
+    "bias_score": -4.85,
     "macro_score": -1.5,
     "bear_pts": 1.85,
     "bull_pts": 0.0,
     "wti_oil": 81.94,
     "cpi": 3.0,
-    "fed_speak": 1.68,
+    "fed_speak": 1.84,
     "fw_hike_prob": 100.0,
     "fw_6m_hikes": 2.78,
     "real10": 2.76,
@@ -34,7 +34,7 @@
     "vix": 17.0,
     "btc_pos120": 9.4,
     "gold_score": -3.5,
-    "prev_updated_tw": "2026-12-22 12:00 UTC+8"
+    "prev_updated_tw": "2026-12-22 16:00 UTC+8"
   },
-  "prev_updated_tw": "2026-12-22 16:00 UTC+8"
+  "prev_updated_tw": "2026-12-22 20:00 UTC+8"
 }
