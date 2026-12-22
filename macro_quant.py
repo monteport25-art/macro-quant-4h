@@ -115,6 +115,7 @@ GOLD_SQ_MIN_WALL_ROOM_ATR = 1.35                  # Min room to unbroken 20-acti
 GOLD_DC_COUNTER_EMA_CLEAR_ATR = 1.20              # Min EMA100 clearance if DC20 fires before EMA21 crosses EMA50
 GOLD_FLOOR_BOUNCE_MIN_BODY_ATR = 0.55             # Min green reversal candle body (ATR) for floor bounce long
 GOLD_FLOOR_BOUNCE_MIN_VOL_RATIO = 0.75            # Min volume ratio vs 20-active-bar avg for floor bounce long
+CRYPTO_FLOOR_BOUNCE_MIN_VOL_RATIO = 0.75          # Min volume ratio vs 20-bar avg for crypto bear-floor bounce long (10-coin IS/OOS verified)
 
 # Data Depth & IS/OOS Split
 TARGET_4H_BARS_ACTIVE = 4380                      # 2 full years of confirmed 4H bars
@@ -2161,8 +2162,11 @@ def compute_bear_floor_bounce_mask(df: pd.DataFrame) -> np.ndarray:
     """
     2-year IS/OOS-validated V2 Extreme-Oversold Bear-Floor Bounce LONG technical mask (zero look-ahead):
     - Bear structure (`EMA50 < EMA100`) & BTC at 120d floor (`btc_pos120 <= 0.25`)
+    - Real-yield surge brake OFF (`~gold_yield_surge_brake_lag1`: not DFII10 5d >= +0.05% + strong DXY)
     - Touches/pierces lower BB (`low <= bb_l20` or `prev_low <= prev_bb_l20`) & extreme oversold (`rsi14 <= 32`)
-    - Confirmed green reversal bar (`close > open`, `close > prev_close`, close location `>= 0.50`)
+    - Confirmed green reversal bar (`close > open`, `close > prev_close`, close location `>= 0.50`,
+      volume ratio `>= CRYPTO_FLOOR_BOUNCE_MIN_VOL_RATIO`) — intentionally no harsh body cutoff so
+      crypto long-wick hammer reversals are preserved.
     Caller enforces chop-long gear (`~big_fish_long`) and crypto OKX_SWAP scope so overrides work cleanly.
     """
     n = len(df)
@@ -2179,17 +2183,29 @@ def compute_bear_floor_bounce_mask(df: pd.DataFrame) -> np.ndarray:
     bl = df["bb_l20"].to_numpy()
     pbl = df["prev_bb_l20"].to_numpy()
     rsi = df["rsi14"].to_numpy()
+    vol_r = (
+        pd.to_numeric(df["vol_ratio"], errors="coerce").fillna(0.0).to_numpy()
+        if "vol_ratio" in df.columns
+        else np.zeros(n, dtype=float)
+    )
+    ys_brake = (
+        df["gold_yield_surge_brake_lag1"].to_numpy(dtype=bool)
+        if "gold_yield_surge_brake_lag1" in df.columns
+        else np.zeros(n, dtype=bool)
+    )
     pos120 = (df["btc_pos120"] if "btc_pos120" in df.columns else pd.Series(0.5, index=df.index)).to_numpy()
     rng = np.maximum(high - low, 1e-9)
     cloc_l = (close - low) / rng
     return (
         (ema50 < ema100)
         & (pos120 <= 0.25)
+        & (~ys_brake)
         & ((low <= bl) | (p_low <= pbl))
         & (rsi <= 32.0)
         & (close > open_)
         & (close > p_close)
         & (cloc_l >= 0.50)
+        & (vol_r >= CRYPTO_FLOOR_BOUNCE_MIN_VOL_RATIO)
     )
 
 
@@ -7254,6 +7270,7 @@ def generate_html_report(
                 and a_cfg.use_macro_chain_unlock
                 and (a_cfg.chop_strategy == "D_BB_TrendPB")
                 and (not bf_l)
+                and (not bool(lat.get("gold_yield_surge_brake_lag1", False)))
                 and (e50 < e100)
                 and (float(lat.get("btc_pos120", 0.5)) <= 0.25)
                 and (float(lat.get("rsi14", 50.0)) <= 36.0)

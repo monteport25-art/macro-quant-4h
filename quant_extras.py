@@ -843,6 +843,49 @@ def _parse_numeric_prefix(s: str) -> Optional[float]:
     return float(m.group(0)) if m else None
 
 
+def _assess_macro_structural_level(
+    title_en: str,
+    title_zh: str,
+    polarity: str,
+    val_num: Optional[float],
+    raw_str: str = "",
+) -> Tuple[str, str]:
+    """
+    Evaluate whether a macro indicator's ABSOLUTE level sits in a structurally extreme/restrictive zone
+    (Layer 2 of "短線預期差 × 結構絕對位階"). Strictly guards `%` thresholds with `has_pct` so counts
+    (e.g. 215K Jobless Claims) or index levels (e.g. 315.2) are never misclassified.
+    """
+    if val_num is None or "%" not in (raw_str or ""):
+        return ("NORMAL", "")
+    combo = f"{title_en} {title_zh}"
+    if polarity == "INFLATION":
+        is_mom = bool(re.search(r"m/m|MoM|月增", combo, re.I)) and not bool(re.search(r"y/y|YoY|年增", combo, re.I))
+        is_wage = bool(re.search(r"Hourly Earnings|薪資", combo, re.I))
+        if is_mom:
+            if val_num >= 0.30:
+                return ("HIGH_RESTRICTIVE", "單月年化≥3.6%偏熱高位")
+        elif is_wage:
+            if val_num >= 4.0:
+                return ("HIGH_RESTRICTIVE", "薪資通膨高位≥4.0%")
+        else:
+            if val_num >= 3.0:
+                return ("HIGH_RESTRICTIVE", "遠高於Fed 2%目標的通膨高位")
+    elif polarity == "RATE":
+        if val_num >= 4.0:
+            return ("HIGH_RESTRICTIVE", "高利率緊縮區≥4.0%")
+    elif polarity == "UNEMP" and not re.search(r"Claims|申請失業", combo, re.I):
+        if val_num <= 4.0:
+            return ("TIGHT_LABOR", "低失業偏緊區≤4.0%")
+        if val_num >= 4.8:
+            return ("RECESSION_STRESS", "衰退警戒高失業區≥4.8%")
+    elif polarity == "GROWTH" and re.search(r"\bGDP\b|國內生產", combo, re.I):
+        if val_num < 0.0:
+            return ("CONTRACTION", "負成長衰退警戒")
+        if val_num >= 3.0:
+            return ("HOT_GROWTH", "高增速過熱區≥3.0%")
+    return ("NORMAL", "")
+
+
 def _compute_macro_verdict(
     actual_str: str,
     forecast_str: str,
@@ -850,6 +893,8 @@ def _compute_macro_verdict(
     polarity: str,
     event_utc: datetime,
     now_utc: datetime,
+    title_en: str = "",
+    title_zh: str = "",
 ) -> Tuple[str, str]:
     act_v = _parse_numeric_prefix(actual_str)
     fc_v = _parse_numeric_prefix(forecast_str)
@@ -865,27 +910,48 @@ def _compute_macro_verdict(
     if ref_v is None:
         return (f"已公布：{actual_str}", "badge-blue")
 
+    struct_code, _ = _assess_macro_structural_level(title_en, title_zh, polarity, act_v, actual_str)
     diff = act_v - ref_v
     tol = max(0.02, abs(ref_v) * 0.015)
     if abs(diff) <= tol:
+        if polarity == "INFLATION" and struct_code == "HIGH_RESTRICTIVE":
+            return (f"⚠️ 符合{ref_lbl}・但仍在通膨高位（難轉鴿・僅防短線洗盤，中線仍偏緊）", "badge-amber")
+        if polarity == "RATE" and struct_code == "HIGH_RESTRICTIVE":
+            return (f"⚠️ 符合{ref_lbl}・維持高利率緊縮（高資金成本壓力仍在）", "badge-amber")
+        if polarity == "UNEMP" and struct_code == "TIGHT_LABOR":
+            return (f"⚖️ 符合{ref_lbl}・就業仍在低失業偏緊區（支撐 Fed 鷹派立場）", "badge-amber")
+        if polarity == "UNEMP" and struct_code == "RECESSION_STRESS":
+            return (f"🚨 符合{ref_lbl}・但失業處衰退警戒高位（黃金避險／防幣股殺估值）", "badge-red")
         return (f"⚖️ 符合{ref_lbl}", "badge-amber")
 
     if polarity == "INFLATION":
         if diff > 0:
+            if struct_code == "HIGH_RESTRICTIVE":
+                return (f"🚨 高於{ref_lbl}＋通膨高位惡化（強化緊縮・幣股與黃金雙承壓）", "badge-red")
             return (f"⚠️ 高於{ref_lbl}（通膨偏熱・幣股短空／黃金看實質利率）", "badge-red")
+        if struct_code == "HIGH_RESTRICTIVE":
+            return (f"⚡ 低於{ref_lbl}（短線利空出盡反抽・但絕對值仍在高位，非結構轉多）", "badge-cyan")
         return (f"✅ 低於{ref_lbl}（通膨降溫・降息預期利多幣股與黃金）", "badge-green")
     if polarity == "UNEMP":
         if diff > 0:
+            if struct_code == "TIGHT_LABOR":
+                return (f"📉 高於{ref_lbl}（邊際鬆動・但仍處低失業偏緊區，難立刻大幅降息）", "badge-amber")
+            if struct_code == "RECESSION_STRESS":
+                return (f"🚨 高於{ref_lbl}＋高失業衰退警戒（黃金避險利多・幣股防衰退重挫）", "badge-red")
             return (f"📉 高於{ref_lbl}（就業降溫・利多黃金降息避險／幣股觀望）", "badge-amber")
         return (f"📈 低於{ref_lbl}（就業強勁・幣股韌性／實質利率壓抑黃金）", "badge-blue")
     if polarity == "RATE":
         if diff > 0:
             return (f"⚠️ 高於{ref_lbl}（偏鷹緊縮・壓抑幣股與零息黃金）", "badge-red")
+        if struct_code == "HIGH_RESTRICTIVE":
+            return (f"✅ 低於{ref_lbl}（邊際轉鴿反彈・但絕對利率仍在高檔，看後續路徑）", "badge-cyan")
         return (f"✅ 低於{ref_lbl}（偏鴿寬鬆・幣股與黃金雙重順風）", "badge-green")
     if polarity == "GROWTH":
         if act_v < 0 <= ref_v:
             return (f"🚨 意外轉負（衰退警戒・幣股短空／黃金避險利多）", "badge-red")
         if diff > 0:
+            if struct_code == "HOT_GROWTH":
+                return (f"📈 優於{ref_lbl}・景氣過熱高位（美股韌性但恐延後降息・壓抑黃金與高估值幣）", "badge-amber")
             return (f"📈 優於{ref_lbl}（景氣強勁・利多美股幣圈／資金棄金入股）", "badge-green")
         return (f"📉 低於{ref_lbl}（景氣放緩・降息與避險預期支撐黃金）", "badge-amber")
 
@@ -1069,7 +1135,7 @@ def fetch_full_chinese_calendar(
                     bool(re.search(r"\b(CPI|Core CPI|Non-?Farm|NFP|FOMC|Core PCE|ISM|Retail Sales|GDP|PPI)\b", f"{title_en} {ind_en}", re.I))
                 )
                 imp_level = 3 if (raw_imp >= 1 or is_red_blackout) else 2
-                v_zh, v_cls = _compute_macro_verdict(act_s, fc_s, prev_s, pol, ev_utc, now_utc)
+                v_zh, v_cls = _compute_macro_verdict(act_s, fc_s, prev_s, pol, ev_utc, now_utc, title_en=title_en, title_zh=t_zh)
                 q_rule = (
                     "🚨 自動鎖倉熔斷事件：公布前 2 小時至公布後 1 小時，全系統自動暫停開新單；既有持倉之 2.5x ATR 止損單照常保護。"
                     if is_red_blackout
@@ -1141,7 +1207,7 @@ def fetch_full_chinese_calendar(
                 imp_lvl = 3 if (is_red or is_senior_fed) else 2
                 prev_s = str(item.get("previous") or "").strip()
                 fc_s = str(item.get("forecast") or "").strip()
-                v_zh, v_cls = _compute_macro_verdict("", fc_s, prev_s, pol, ev_utc, now_utc)
+                v_zh, v_cls = _compute_macro_verdict("", fc_s, prev_s, pol, ev_utc, now_utc, title_en=title_en, title_zh=t_zh)
                 seen_buckets[bkey] = CalendarItem(
                     event_id=f"FF_{int(ev_utc.timestamp())}_{len(seen_buckets)}",
                     event_utc=ev_utc,
@@ -4379,25 +4445,50 @@ def compute_inflation_event_preestimate(
         tail_note = "單月細項噪音大，公布後仍以 4H 收盤確認方向。"
 
     diff = est_val - base_fc
-    if diff <= -0.08:
-        lean_lbl, lean_cls = "🟢 傾向低於預期（偏利多）", "badge-green"
-        lean_short = f"低於預期 {base_fc:.1f}%"
-    elif diff <= -0.02:
-        lean_lbl, lean_cls = "🟢 傾向符合～略低於預期（偏溫和利多）", "badge-cyan"
-        lean_short = f"符合 {base_fc:.1f}% ～ 略低"
-    elif diff >= 0.08:
-        lean_lbl, lean_cls = "🔴 傾向高於預期（偏利空）", "badge-red"
-        lean_short = f"高於預期 {base_fc:.1f}%"
-    elif diff >= 0.02:
-        lean_lbl, lean_cls = "🟡 傾向符合～略高於預期（防偏熱）", "badge-amber"
-        lean_short = f"符合 {base_fc:.1f}% ～ 略高"
+    is_struct_high = (est_val >= 0.30 or base_fc >= 0.30) if is_mom else (est_val >= 3.0 or base_fc >= 3.0)
+    is_rising_vs_prev = (base_fc > base_prev + 0.01) if (prev_val is not None and fc_val is not None) else False
+    if is_struct_high:
+        if diff <= -0.08:
+            lean_lbl, lean_cls = "🟡 傾向低於預期（短線反抽・但絕對值仍處高位偏緊）", "badge-cyan"
+            lean_short = f"低於預期 {base_fc:.1f}%・但仍處高位"
+        elif diff <= -0.02:
+            lean_lbl, lean_cls = "🟡 符合～略低於預期（僅限短線反抽・絕對值仍處通膨高位）", "badge-amber"
+            lean_short = f"符合 {base_fc:.1f}% ～ 略低・但仍處高位"
+        elif diff >= 0.08:
+            lean_lbl, lean_cls = "🔴 傾向高於預期＋高位再惡化（幣金股偏空警戒）", "badge-red"
+            lean_short = f"高於預期 {base_fc:.1f}%＋高位惡化"
+        elif diff >= 0.02:
+            lean_lbl, lean_cls = "🔴 傾向符合～略高於預期（高位偏熱・緊縮延續）", "badge-red"
+            lean_short = f"符合 {base_fc:.1f}% ～ 略高・高位偏熱"
+        else:
+            lean_lbl, lean_cls = "🟡 緊貼市場預期・但仍處高通膨壓制區（難轉鴿）", "badge-amber"
+            lean_short = f"緊貼預期 {base_fc:.1f}%・高位難轉鴿"
+        rise_note = f"（預期較前值 {ev_previous} 再墊高）" if is_rising_vs_prev else ""
+        struct_warn = (
+            f" ⚠️ 結構提醒{rise_note}：即便符合或略低於預期，絕對水準仍遠高於 Fed 2% 目標（屬高通膨壓制區），"
+            f"最多觸發短線「沒爆表」空頭回補反抽，不代表中線轉多（幣圈與黃金反彈至均線仍須防壓制）。"
+        )
     else:
-        lean_lbl, lean_cls = "🟡 傾向緊貼市場預期", "badge-amber"
-        lean_short = f"緊貼預期 {base_fc:.1f}%"
+        if diff <= -0.08:
+            lean_lbl, lean_cls = "🟢 傾向低於預期（偏利多）", "badge-green"
+            lean_short = f"低於預期 {base_fc:.1f}%"
+        elif diff <= -0.02:
+            lean_lbl, lean_cls = "🟢 傾向符合～略低於預期（偏溫和利多）", "badge-cyan"
+            lean_short = f"符合 {base_fc:.1f}% ～ 略低"
+        elif diff >= 0.08:
+            lean_lbl, lean_cls = "🔴 傾向高於預期（偏利空）", "badge-red"
+            lean_short = f"高於預期 {base_fc:.1f}%"
+        elif diff >= 0.02:
+            lean_lbl, lean_cls = "🟡 傾向符合～略高於預期（防偏熱）", "badge-amber"
+            lean_short = f"符合 {base_fc:.1f}% ～ 略高"
+        else:
+            lean_lbl, lean_cls = "🟡 傾向緊貼市場預期", "badge-amber"
+            lean_short = f"緊貼預期 {base_fc:.1f}%"
+        struct_warn = ""
 
     verdict_zh = (
         f"模型量化推估落點約 {est_str}（區間 {range_str}），對比市場預期 {ev_forecast}（前值 {ev_previous}），"
-        f"整體偏向「{lean_short}」；{tail_note}"
+        f"整體偏向「{lean_short}」；{tail_note}{struct_warn}"
     )
 
     return {
@@ -4572,20 +4663,36 @@ def render_next_event_forecast_card_html(
     if gold_radar is not None:
         ctx_bits.append(f"黃金位階 <b>{gold_radar.gold_pos120*100:.0f}%</b>")
 
+    fc_num_ev = _parse_numeric_prefix(ev_forecast)
+    prev_num_ev = _parse_numeric_prefix(ev_previous)
     if ev_kind == "INFLATION":
         fc_lt = f"< {ev_forecast}" if fc_has_val else "低於市場預期"
         fc_eq = f"= {ev_forecast}" if fc_has_val else "符合市場預期"
         fc_gt = f"> {ev_forecast}" if fc_has_val else "高於市場預期"
+        is_mom_ev = bool(re.search(r"m/m|MoM|月增", combo_txt, re.I)) and not bool(re.search(r"y/y|YoY|年增", combo_txt, re.I))
+        high_infl_ev = (fc_num_ev is not None) and ("%" in ev_forecast) and ((fc_num_ev >= 0.30) if is_mom_ev else (fc_num_ev >= 3.0))
         oil_watch = (
             f"（搭配目前油價 ${radar.wti_oil_usd:.1f}，{'油價偏高需防能源外溢推升黏性' if radar.wti_oil_usd >= 78 else '油價暫未失控'}）"
             if radar is not None else ""
         )
-        bull_cond, bull_body = fc_lt, f"通膨確定降溫{oil_watch} → 10Y 實質利率與 DXY 回落 → <b>幣圈強勢空頭回補急彈</b>、<b>黃金止跌反抽</b>、<b>美股科技股轉強</b>。操作：收緊空單止損保護，等 4H 收盤確認再順勢接多，不追瞬間長紅。"
-        neu_cond, neu_body = fc_eq, "數據無意外 → 公布瞬間易上下插針雙殺槓桿；因高利率壓力仍在但部分利空已 Priced-in，短線區間震盪洗盤為主。操作：維持震盪收割檔，有賺分批落袋。"
-        bear_cond, bear_body = fc_gt, "通膨黏性超預期 → 強化聯準會偏鷹／加息預期 → DXY 與 10Y 實質利率續衝 → <b>幣圈承壓續探前低</b>、<b>黃金延續空頭壓制</b>、<b>美股現貨抱 USDT 避險</b>。操作：空單續抱追蹤止損，嚴禁逆勢抄底。"
+        if high_infl_ev:
+            rise_ev_txt = f"且較前值 {ev_previous} 續升" if (prev_num_ev is not None and fc_num_ev > prev_num_ev + 0.01) else ""
+            bull_cond = fc_lt
+            bull_body = f"低於預期但絕對水準仍處通膨高位{oil_watch} → <b>短線「沒爆表」空頭回補急彈</b>（幣圈與黃金反抽），<b>並非中線結構轉多</b>。操作：有賺分批鎖盈，等 4H 收盤站穩均線確認再評估，不追瞬間長紅。"
+            neu_cond = fc_eq
+            neu_body = f"符合預期但 <b>{ev_forecast} 仍處高通膨壓制區</b>{rise_ev_txt} → Fed 難轉鴿、高利率與實質利率壓力仍在 → 公布瞬間易雙向插針洗盤，短線震盪後中線仍偏壓制。操作：維持震盪收割檔，反彈至均線防承壓。"
+            bear_cond = fc_gt
+            bear_body = "高於預期＋<b>高位再惡化</b> → 強化聯準會偏鷹／加息預期 → DXY 與 10Y 實質利率續衝 → <b>幣圈承壓續探前低</b>、<b>黃金延續空頭壓制</b>、<b>美股現貨抱 USDT 避險</b>。操作：空單續抱追蹤止損，嚴禁逆勢抄底。"
+        else:
+            bull_cond, bull_body = fc_lt, f"通膨確定降溫{oil_watch} → 10Y 實質利率與 DXY 回落 → <b>幣圈強勢空頭回補急彈</b>、<b>黃金止跌反抽</b>、<b>美股科技股轉強</b>。操作：收緊空單止損保護，等 4H 收盤確認再順勢接多，不追瞬間長紅。"
+            neu_cond, neu_body = fc_eq, "數據無意外 → 公布瞬間易上下插針雙殺槓桿；因高利率壓力仍在但部分利空已 Priced-in，短線區間震盪洗盤為主。操作：維持震盪收割檔，有賺分批落袋。"
+            bear_cond, bear_body = fc_gt, "通膨黏性超預期 → 強化聯準會偏鷹／加息預期 → DXY 與 10Y 實質利率續衝 → <b>幣圈承壓續探前低</b>、<b>黃金延續空頭壓制</b>、<b>美股現貨抱 USDT 避險</b>。操作：空單續抱追蹤止損，嚴禁逆勢抄底。"
     elif ev_kind == "FOMC_RATE":
         bull_cond, bull_body = "降息／轉鴿點陣圖", "資金成本下修、流動性預期打開 → DXY 急貶 → <b>幣圈、黃金、美股同步大漲</b>。等 4H 收盤確立趨勢突破再進場。"
-        neu_cond, neu_body = "按兵不動＋中性聲明", "市場回到既有趨勢與經濟數據驅動，記者會問答環節易來回掃單，建議空手觀望。"
+        if fc_num_ev is not None and "%" in ev_forecast and fc_num_ev >= 4.0:
+            neu_cond, neu_body = "按兵不動（高利率區≥4.0%）", f"維持 {ev_forecast} 高利率緊縮水位，資金成本與流動性壓力仍在；記者會易來回掃單，建議空手觀望。"
+        else:
+            neu_cond, neu_body = "按兵不動＋中性聲明", "市場回到既有趨勢與經濟數據驅動，記者會問答環節易來回掃單，建議空手觀望。"
         bear_cond, bear_body = "升息／鷹派點陣圖", "緊縮超出預期 → 風險資產估值重壓 → <b>幣圈與美股破位下殺</b>、<b>黃金受實質利率壓制</b>，保留現金防禦。"
     elif ev_kind == "FED_SPEECH":
         bull_cond, bull_body = "口風偏鴿（淡化通膨）", "市場下調加息預期 → 美債殖利率回落 → <b>幣圈與黃金反彈修復</b>，留意空單追蹤止損。"
@@ -4593,7 +4700,10 @@ def render_next_event_forecast_card_html(
         bear_cond, bear_body = "口風偏鷹（抗通膨優先）", "推升 DXY 與殖利率 → <b>風險資產承壓走弱</b>，順勢空單續抱，避免搶短反彈。"
     elif ev_kind == "UNEMP":
         bull_cond, bull_body = "溫和小升（略鬆）", "勞動市場溫和降溫 → 舒緩緊縮壓力 → <b>美股、黃金、幣圈偏多反應</b>。"
-        neu_cond, neu_body = "符合預期", "未改變利率定價路徑 → 公布後短震回歸原趨勢。"
+        if fc_num_ev is not None and "%" in ev_forecast and fc_num_ev <= 4.0:
+            neu_cond, neu_body = "符合預期（低失業偏緊區≤4.0%）", f"失業率維持 {ev_forecast} 偏緊低位，支撐 Fed 鷹派抗通膨立場、難立刻轉鴿；短震後回歸原趨勢。"
+        else:
+            neu_cond, neu_body = "符合預期", "未改變利率定價路徑 → 公布後短震回歸原趨勢。"
         bear_cond, bear_body = "驟降過熱 或 失控飆升", "過熱推升鷹派加息風險；失控飆升則引爆衰退恐慌（風險資產重挫、唯黃金具避險買盤）。"
     elif ev_kind == "NFP_GROWTH":
         bull_cond, bull_body = "溫和略優於預期", "符合「軟著陸」劇本（景氣穩、又不逼 Fed 轉鷹）→ <b>美股科技股與幣圈偏多</b>。"
@@ -5497,12 +5607,21 @@ def summarize_gold_calendar_expectation(
         _, _, pol, _, _ = _translate_and_enrich_usd_event(r0.title_en, "")
         gold_angle = "中性觀察實質利率反應"
         if act_v is not None and ref_v is not None:
+            g_struct_code, _ = _assess_macro_structural_level(r0.title_en, r0.title_zh, pol, act_v, r0.actual_str)
             diff = act_v - ref_v
             tol = max(0.02, abs(ref_v) * 0.015)
             if abs(diff) <= tol:
-                gold_angle = "符合預期（留意黃金是否已提前偷跑 Priced-in）"
+                if pol == "INFLATION" and g_struct_code == "HIGH_RESTRICTIVE":
+                    gold_angle = "符合預期但絕對值仍處通膨高位（Fed 難轉鴿・短線洗盤後實質利率壓力仍在）"
+                else:
+                    gold_angle = "符合預期（留意黃金是否已提前偷跑 Priced-in）"
             elif pol == "INFLATION":
-                gold_angle = "通膨高於預期（若聯準會轉鷹推升實質利率則壓抑金價；若實質利率不升反為抗通膨支撐）" if diff > 0 else "通膨降溫（壓低實質殖利率與美元・利多黃金）"
+                if diff > 0:
+                    gold_angle = "通膨高於預期（若聯準會轉鷹推升實質利率則壓抑金價；若實質利率不升反為抗通膨支撐）"
+                elif g_struct_code == "HIGH_RESTRICTIVE":
+                    gold_angle = "低於預期但仍處高通膨高位（僅看短線實質利率回落反抽・非結構性轉寬鬆）"
+                else:
+                    gold_angle = "通膨降溫（壓低實質殖利率與美元・利多黃金）"
             elif pol == "UNEMP":
                 gold_angle = "失業率高於預期（衰退避險＋降息預期・雙重利多黃金）" if diff > 0 else "就業偏緊（降息預期降溫・短線壓抑零息黃金）"
             elif pol == "GROWTH":
