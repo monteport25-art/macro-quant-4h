@@ -112,7 +112,8 @@ PRE_EVENT_SHIELD_STAGE = "🛡️數據前保本護盾"
 # Gold Position-Quality & Anti-Climax Entry Guards (IS-selected, OOS & 2Y-PAXG verified)
 GOLD_ENTRY_MAX_EXT_ATR = 2.85                     # Block chasing inside Gold's >=3.0x ATR TP1 climax overheat zone
 GOLD_ENTRY_MAX_RSI_LONG = 74.0                    # Block buying blow-off overbought tops / post-TP2 re-entry
-GOLD_ENTRY_MIN_RSI_SHORT = 25.0                   # Block shorting waterfall oversold bottoms / post-TP2 re-entry
+GOLD_ENTRY_MIN_RSI_SHORT = 30.0                   # Block shorting waterfall oversold bottoms / post-TP2 re-entry
+GOLD_ENTRY_MIN_ADX = 15.0                         # Block Gold dead-chop entries (ADX14 < 15)
 GOLD_ENTRY_MIN_CLOSE_LOC = 0.50                   # Require candle close in directional half of bar (anti-wick-trap)
 GOLD_SQ_TIGHT_LAUNCH_ATR = 1.15                   # Tight EMA21 launch bypasses DC20 wall-room requirement
 GOLD_SQ_MIN_WALL_ROOM_ATR = 1.35                  # Min room to unbroken 20-active-bar DC20 wall on SQ_ONLY
@@ -120,6 +121,13 @@ GOLD_DC_COUNTER_EMA_CLEAR_ATR = 1.20              # Min EMA100 clearance if DC20
 GOLD_FLOOR_BOUNCE_MIN_BODY_ATR = 0.55             # Min green reversal candle body (ATR) for floor bounce long
 GOLD_FLOOR_BOUNCE_MIN_VOL_RATIO = 0.75            # Min volume ratio vs 20-active-bar avg for floor bounce long
 CRYPTO_FLOOR_BOUNCE_MIN_VOL_RATIO = 0.75          # Min volume ratio vs 20-bar avg for crypto bear-floor bounce long (10-coin IS/OOS verified)
+
+# General Breakout / Pullback Entry Quality & Risk Sizing Multipliers (IS/OOS verified)
+DONCHIAN_MIN_CLOSE_LOC = 0.45                     # Anti-wick-trap close quality for A_Donchian
+RIGHT_PB_MIN_VOL_RATIO = 0.70                     # Reject thin-volume dead-floor B_RightPullback entries
+RIGHT_PB_MIN_CLOSE_LOC = 0.45                     # Reject weak-close/wick-rejected B_RightPullback entries
+CONF_C_RISK_MULT = 0.50                           # Grade C (<58) live sizing multiplier (half risk)
+THIN_BOOK_RISK_MULT = 0.50                        # Thin-book (badge-amber) live sizing multiplier (half risk)
 
 # Data Depth & IS/OOS Split
 TARGET_4H_BARS_ACTIVE = 4380                      # 2 full years of confirmed 4H bars
@@ -1842,6 +1850,17 @@ def compute_indicators_and_align_macro(df_4h: pd.DataFrame, macro_snap: MacroSna
     ).max(axis=1)
     df["atr14"] = tr.ewm(alpha=1.0 / 14.0, min_periods=14, adjust=False).mean()
 
+    # Wilder ADX(14)
+    up_move = high.diff()
+    down_move = -low.diff()
+    plus_dm = pd.Series(np.where((up_move > down_move) & (up_move > 0.0), up_move, 0.0), index=df.index)
+    minus_dm = pd.Series(np.where((down_move > up_move) & (down_move > 0.0), down_move, 0.0), index=df.index)
+    atr_nz = df["atr14"].replace(0.0, np.nan)
+    plus_di = 100.0 * plus_dm.ewm(alpha=1.0 / 14.0, min_periods=14, adjust=False).mean() / atr_nz
+    minus_di = 100.0 * minus_dm.ewm(alpha=1.0 / 14.0, min_periods=14, adjust=False).mean() / atr_nz
+    dx = 100.0 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0.0, np.nan)
+    df["adx14"] = dx.ewm(alpha=1.0 / 14.0, min_periods=14, adjust=False).mean().fillna(0.0)
+
     # Wilder RSI(14)
     delta = close.diff()
     gain = delta.clip(lower=0.0)
@@ -1924,18 +1943,33 @@ def compute_strategy_signals(
     ema100 = df["ema100"].to_numpy()
 
     if strategy == "A_Donchian":
+        high = df["high"].to_numpy()
+        low = df["low"].to_numpy()
         dc_h = df["dc_high20"].to_numpy()
         dc_l = df["dc_low20"].to_numpy()
-        sig[(close > dc_h) & (close > ema100)] = 1
-        sig[(close < dc_l) & (close < ema100)] = -1
+        rng = np.maximum(high - low, 1e-9)
+        cloc_l = (close - low) / rng
+        cloc_s = (high - close) / rng
+        sig[(close > dc_h) & (close > ema100) & (cloc_l >= DONCHIAN_MIN_CLOSE_LOC)] = 1
+        sig[(close < dc_l) & (close < ema100) & (cloc_s >= DONCHIAN_MIN_CLOSE_LOC)] = -1
 
     elif strategy == "B_RightPullback":
+        high = df["high"].to_numpy()
+        low = df["low"].to_numpy()
         p_low = df["prev_low"].to_numpy()
         p_high = df["prev_high"].to_numpy()
         p_close = df["prev_close"].to_numpy()
         p_ema21 = df["prev_ema21"].to_numpy()
         p_ema50 = df["prev_ema50"].to_numpy()
         ema50_p3 = df["ema50_prev3"].to_numpy()
+        rng = np.maximum(high - low, 1e-9)
+        cloc_l = (close - low) / rng
+        cloc_s = (high - close) / rng
+        vol_r = (
+            pd.to_numeric(df["vol_ratio"], errors="coerce").fillna(1.0).to_numpy()
+            if "vol_ratio" in df.columns
+            else np.ones(n, dtype=float)
+        )
 
         long_cond = (
             (ema21 > ema50)
@@ -1945,6 +1979,8 @@ def compute_strategy_signals(
             & (close > ema21)
             & (close > open_)
             & (close > p_close)
+            & (vol_r >= RIGHT_PB_MIN_VOL_RATIO)
+            & (cloc_l >= RIGHT_PB_MIN_CLOSE_LOC)
         )
         short_cond = (
             (ema21 < ema50)
@@ -1954,6 +1990,8 @@ def compute_strategy_signals(
             & (close < ema21)
             & (close < open_)
             & (close < p_close)
+            & (vol_r >= RIGHT_PB_MIN_VOL_RATIO)
+            & (cloc_s >= RIGHT_PB_MIN_CLOSE_LOC)
         )
         sig[long_cond] = 1
         sig[short_cond] = -1
@@ -1970,6 +2008,7 @@ def compute_strategy_signals(
             low = df["low"].to_numpy()
             atr = np.maximum(df["atr14"].to_numpy(), 1e-9)
             rsi = df["rsi14"].to_numpy()
+            adx = df["adx14"].to_numpy() if "adx14" in df.columns else np.full(n, 25.0, dtype=float)
             dc_h = df["dc_high20"].to_numpy()
             dc_l = df["dc_low20"].to_numpy()
             dead = df["is_gold_dead_weekend"].to_numpy()
@@ -1999,6 +2038,7 @@ def compute_strategy_signals(
                 & (ext_atr <= GOLD_ENTRY_MAX_EXT_ATR)
                 & (rsi >= GOLD_ENTRY_MIN_RSI_SHORT)
                 & (cloc_s >= GOLD_ENTRY_MIN_CLOSE_LOC)
+                & (adx >= GOLD_ENTRY_MIN_ADX)
             )
             sig[sq_l] = 1
             sig[sq_s] = -1
@@ -2011,6 +2051,7 @@ def compute_strategy_signals(
         low = df["low"].to_numpy()
         atr = np.maximum(df["atr14"].to_numpy(), 1e-9)
         rsi = df["rsi14"].to_numpy()
+        adx = df["adx14"].to_numpy() if "adx14" in df.columns else np.full(n, 25.0, dtype=float)
         dc_h = df["dc_high20"].to_numpy()
         dc_l = df["dc_low20"].to_numpy()
         pbw = df["prev_bb_width"].to_numpy()
@@ -2051,13 +2092,14 @@ def compute_strategy_signals(
             & ((close < dc_l) | (ext_atr <= GOLD_SQ_TIGHT_LAUNCH_ATR) | (room_dc_s >= GOLD_SQ_MIN_WALL_ROOM_ATR))
         )
 
-        # 3) Entry-Exit Climax Consistency (<2.85 ATR vs 3.0 ATR TP1 overheat zone, RSI 25..74) & Close Quality (>=0.50)
+        # 3) Entry-Exit Climax Consistency (<2.85 ATR vs 3.0 ATR TP1 overheat zone, RSI 30..74), ADX >= 15 & Close Quality (>=0.50)
         long_clean = (
             (~dead)
             & (long_dc | long_sq)
             & (ext_atr <= GOLD_ENTRY_MAX_EXT_ATR)
             & (rsi <= GOLD_ENTRY_MAX_RSI_LONG)
             & (close_loc_l >= GOLD_ENTRY_MIN_CLOSE_LOC)
+            & (adx >= GOLD_ENTRY_MIN_ADX)
         )
         short_clean = (
             (~dead)
@@ -2065,6 +2107,7 @@ def compute_strategy_signals(
             & (ext_atr <= GOLD_ENTRY_MAX_EXT_ATR)
             & (rsi >= GOLD_ENTRY_MIN_RSI_SHORT)
             & (close_loc_s >= GOLD_ENTRY_MIN_CLOSE_LOC)
+            & (adx >= GOLD_ENTRY_MIN_ADX)
         )
         sig[long_clean] = 1
         sig[short_clean] = -1
@@ -4158,18 +4201,21 @@ def compute_signal_confidence(
 ) -> Tuple[int, str, str]:
     """
     IS-Calibrated Zero-Lookahead Dual-Track Signal Confidence Score (0-100):
-    Calibrated on 2-year 11-asset IS (N=1,887 confirmed signals, zero OOS leakage):
-      - Pullback Track (`B_RightPullback`, `D_BB_TrendPB`, `D_EMA50_DeepPB`, `D_GoldFloorBounce`):
+    Calibrated on 2-year 11-asset IS (zero OOS leakage; only IS PF guard is checked, never OOS metrics):
+      - Deep Pullback / Floor Bounce (`D_BB_TrendPB`, `D_EMA50_DeepPB`, `D_GoldFloorBounce`):
           1) Volume absorption (0-38): rewards >=1.75x true capitulation/absorption; penalizes <0.75x thin bounces.
-          2) Pullback depth |close-EMA21|/ATR (0-34): deeper rubber-band stretch snaps back more reliably.
-          3) Macro & 8H-normalized funding tailwind (0-28): 18 macro + 10 funding.
+          2) Signed pullback depth vs EMA21 in ATR (0-34): rewards buying below / shorting above EMA21; penalizes chasing.
+          3) Macro & 8H-normalized funding tailwind (0-28): 18 macro + 10 funding (6 neutral when unavailable).
+      - Right-Side Pullback (`B_RightPullback`):
+          1) Volume confirmation (0-38).
+          2) Launch tightness to EMA21 & close quality (0-32): rewards tight breakout back into trend direction.
+          3) Macro & 8H-normalized funding tailwind (0-28).
       - Breakout Track (`A_Donchian`, `C_VolSqueeze`, `H_DC20_SQZ`):
           1) Controlled breakout volume (0-40): sweet-spot 1.15~1.75x highest; penalizes >2.5x climax traps.
           2) Close quality & healthy extension (0-32): rewards solid directional close (0.60~0.90) & 1.2~2.4 ATR.
-          3) Macro & 8H-normalized funding tailwind (0-28): identical [0, 100] scale across tracks.
+          3) Macro & 8H-normalized funding tailwind (0-28).
     Grades: S (>=82), A (70-81), B (58-69), C (<58).
     """
-    _ = backtest_pair  # Retained in signature for caller compatibility; never used in score to prevent OOS leakage
     eff_strat = strategy_override or asset.strategy
     tags: List[str] = []
 
@@ -4182,6 +4228,7 @@ def compute_signal_confidence(
     e21 = float(bar_row["ema21"])
     atr = max(float(bar_row["atr14"]), 1e-9)
     ext_atr = abs(c_p - e21) / atr
+    pb_depth = ((e21 - c_p) / atr) if direction == 1 else ((c_p - e21) / atr)
     rng = max(h_p - l_p, 1e-9)
     cloc = ((c_p - l_p) / rng) if direction == 1 else ((h_p - c_p) / rng)
     _ = o_p
@@ -4203,18 +4250,29 @@ def compute_signal_confidence(
             p1 = 10
             tags.append(f"縮量偏弱 {vol_r:.1f}x")
 
-        if ext_atr >= 2.0:
-            p2 = 34
-            tags.append(f"深乖離彈性佳({ext_atr:.1f}ATR)")
-        elif ext_atr >= 1.2:
-            p2 = 27
-            tags.append(f"健康回踩空間({ext_atr:.1f}ATR)")
-        elif ext_atr >= 0.8:
-            p2 = 21
-            tags.append(f"中段回踩({ext_atr:.1f}ATR)")
+        if eff_strat == "B_RightPullback":
+            if ext_atr <= 1.2 and cloc >= 0.55:
+                p2 = 32
+                tags.append(f"貼近EMA21紮實起爆({ext_atr:.1f}ATR)")
+            elif ext_atr <= 2.0 and cloc >= 0.45:
+                p2 = 24
+                tags.append(f"健康右側回踩({ext_atr:.1f}ATR)")
+            else:
+                p2 = 12
+                tags.append(f"乖離過大或收盤偏弱({ext_atr:.1f}ATR)")
         else:
-            p2 = 13
-            tags.append(f"淺回踩震盪({ext_atr:.1f}ATR)")
+            if pb_depth >= 1.5:
+                p2 = 34
+                tags.append(f"深乖離彈性佳({pb_depth:+.1f}ATR)")
+            elif pb_depth >= 0.6:
+                p2 = 27
+                tags.append(f"健康回踩空間({pb_depth:+.1f}ATR)")
+            elif pb_depth >= -0.3:
+                p2 = 21
+                tags.append(f"均線附近回踩({pb_depth:+.1f}ATR)")
+            else:
+                p2 = 10
+                tags.append(f"偏離均線防追價({pb_depth:+.1f}ATR)")
     else:
         if 1.15 <= vol_r <= 1.75:
             p1 = 40
@@ -4264,7 +4322,7 @@ def compute_signal_confidence(
             tags.append("獨立逆總經")
 
     if asset.is_gold or live_funding is None or math.isnan(live_funding):
-        fund_pts = 10
+        fund_pts = 6
     elif (direction == 1 and live_funding <= 0.0) or (direction == -1 and live_funding >= 0.0001):
         fund_pts = 10
         tags.append("費率順風")
@@ -4278,6 +4336,9 @@ def compute_signal_confidence(
         tags.append("留意盤口深度")
 
     total_score = int(max(0, min(100, p1 + p2 + macro_pts + fund_pts)))
+    if backtest_pair is not None and backtest_pair.is_metrics.trades >= 5 and backtest_pair.is_metrics.profit_factor < 1.0:
+        total_score = min(total_score, 57)
+        tags.append("IS樣本偏弱(PF<1)")
     if total_score >= 82:
         grade = "S"
     elif total_score >= 70:
@@ -4667,9 +4728,23 @@ def build_live_signal(
     c_summary = ""
 
     if action in ("LONG", "SHORT") and atr14 > 0:
+        sig_dir = 1 if action == "LONG" else -1
+        c_score, c_grade, c_summary = compute_signal_confidence(
+            sig_dir, latest, asset, bar_macro_regime, live_funding, backtest_pair,
+            strategy_override=eff_entry_strategy,
+        )
+        eff_risk_pct = RISK_PCT
+        if c_grade == "C":
+            eff_risk_pct *= CONF_C_RISK_MULT
+            reason = f"{reason} | CONF_C_HALF_RISK"
+        if EXPANSION_COIN_META.get(asset.symbol, {}).get("tier_cls") == "badge-amber":
+            eff_risk_pct *= THIN_BOOK_RISK_MULT
+            reason = f"{reason} | THIN_BOOK_HALF_RISK"
+        eff_risk_pct = max(eff_risk_pct, RISK_PCT * 0.25)
+
         entry_p = close_p * (1.0 + SLIPPAGE_PCT) if action == "LONG" else close_p * (1.0 - SLIPPAGE_PCT)
         qty, notional, leverage, eff_risk, stop_dist = compute_position_size(
-            current_live_equity, entry_p, atr14, risk_pct=RISK_PCT, max_leverage=asset.asset_max_leverage
+            current_live_equity, entry_p, atr14, risk_pct=eff_risk_pct, max_leverage=asset.asset_max_leverage
         )
         init_sl = entry_p - stop_dist if action == "LONG" else entry_p + stop_dist
 
@@ -4684,13 +4759,11 @@ def build_live_signal(
                 action = "WAIT"
                 reason = "INTRABAR_SL_ALREADY_BREACHED"
                 entry_p = init_sl = qty = notional = leverage = None
+                c_score = None
+                c_grade = ""
+                c_summary = ""
 
         if action in ("LONG", "SHORT") and entry_p is not None and init_sl is not None:
-            sig_dir = 1 if action == "LONG" else -1
-            c_score, c_grade, c_summary = compute_signal_confidence(
-                sig_dir, latest, asset, bar_macro_regime, live_funding, backtest_pair,
-                strategy_override=eff_entry_strategy,
-            )
             use_chop_n = chop_gear_applies(asset.is_gold, asset.venue)
             bfl_key_n = "gold_bf_long" if asset.is_gold else "big_fish_long"
             bfs_key_n = "gold_bf_short" if asset.is_gold else "big_fish_short"
@@ -9480,6 +9553,7 @@ def main() -> int:
 
     # 7. Append New Confirmed Entries & Save Permanent Settlement Ledger (UTC+8)
     ledger_rows, newly_opened = append_new_ledger_signals(ledger_rows, signals, now_utc, CSV_PATH)
+    main_open_dir = {(r["symbol"], r["direction"]) for r in ledger_rows if r.get("status") == "OPEN"}
 
     # 7B. Parallel Multi-Strategy Arena: VolSqueeze Shadow Sleeve (docs/squeeze_signals.csv)
     squeeze_signals_map: Dict[str, np.ndarray] = {}
@@ -9554,6 +9628,9 @@ def main() -> int:
         squeeze_live_signals, sq_ledger_rows, sq_live_equity, max_same_dir=3, max_leverage=MAX_LEVERAGE
     )
 
+    for s in squeeze_live_signals:
+        if s.action in ("LONG", "SHORT") and (s.symbol, s.action) in main_open_dir:
+            s.reason = f"{s.reason} | OVERLAP_WITH_MAIN(實盤勿重複加碼)"
     sq_ledger_rows, sq_newly_opened = append_new_ledger_signals(
         sq_ledger_rows, squeeze_live_signals, now_utc, SQUEEZE_CSV_PATH, id_prefix="SQ"
     )
@@ -9622,6 +9699,9 @@ def main() -> int:
     apply_live_portfolio_risk_guards(
         dp_live_signals, dp_ledger_rows, dp_live_equity, max_same_dir=3, max_leverage=MAX_LEVERAGE
     )
+    for s in dp_live_signals:
+        if s.action in ("LONG", "SHORT") and (s.symbol, s.action) in main_open_dir:
+            s.reason = f"{s.reason} | OVERLAP_WITH_MAIN(實盤勿重複加碼)"
     dp_ledger_rows, dp_newly_opened = append_new_ledger_signals(
         dp_ledger_rows, dp_live_signals, now_utc, DEEP_PB_CSV_PATH, id_prefix="DP"
     )
@@ -9690,6 +9770,9 @@ def main() -> int:
     apply_live_portfolio_risk_guards(
         li_live_signals, li_ledger_rows, li_live_equity, max_same_dir=3, max_leverage=MAX_LEVERAGE
     )
+    for s in li_live_signals:
+        if s.action in ("LONG", "SHORT") and (s.symbol, s.action) in main_open_dir:
+            s.reason = f"{s.reason} | OVERLAP_WITH_MAIN(實盤勿重複加碼)"
     li_ledger_rows, _ = append_new_ledger_signals(
         li_ledger_rows, li_live_signals, now_utc, LEAD_INFLECT_CSV_PATH, id_prefix="LI"
     )
@@ -9816,6 +9899,9 @@ def main() -> int:
         max_leverage=MAX_LEVERAGE,
     )
 
+    for s in expansion_live_signals:
+        if s.action in ("LONG", "SHORT") and (s.symbol, s.action) in main_open_dir:
+            s.reason = f"{s.reason} | OVERLAP_WITH_MAIN(實盤勿重複加碼)"
     exp_ledger_rows, exp_newly_opened = append_new_ledger_signals(
         exp_ledger_rows, expansion_live_signals, now_utc, EXPANSION_CSV_PATH, id_prefix="EXP"
     )

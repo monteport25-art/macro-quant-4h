@@ -1343,85 +1343,99 @@ def translate_reason_zh(reason: str) -> str:
     """Translate internal signal/ledger reason codes into crystal-clear Traditional Chinese."""
     if not reason:
         return "無觸發訊號，持續觀望"
+    suffix_tags: List[str] = []
+    if "CONF_C_HALF_RISK" in reason:
+        suffix_tags.append("⚠️C級信心降半倉")
+    if "THIN_BOOK_HALF_RISK" in reason:
+        suffix_tags.append("⚠️薄盤口降半倉")
+    if "OVERLAP_WITH_MAIN" in reason:
+        suffix_tags.append("⚠️與主帳本同向重疊(實盤勿重複加碼)")
+    suffix_zh = ("｜" + " · ".join(suffix_tags)) if suffix_tags else ""
+
+    base = reason
     if "EARNINGS_BLACKOUT" in reason:
-        return "🏢 個股財報防跳空熔斷中（財報前 12H ～ 後 4H 暫停開新多單）"
-    if "GOLD_WEEKEND_COMEX_CLOSED" in reason:
-        return "🏛️ 週末 COMEX 黃金期貨休市死魚盤保護（過濾假壓縮與低量雜訊，既有持倉止損照常運作）"
-    if "WEEKEND_LOW_LIQ" in reason:
-        return "🏛️ 週末美股休市低流動性保護（暫停開新單，既有持倉止損照常運作）"
-    if "VIX_EXTREME_PANIC" in reason:
-        return "🚨 華爾街 VIX 恐慌指數飆破 28，暫停美股現貨追多"
-    if "SPOT_LONG_ONLY_NO_SHORT" in reason:
-        return "💵 現貨僅做多保護（目前為空頭跌破訊號，現貨空手抱 USDT 避險）"
-    if "INTRADAY_SL_SETTLED" in reason:
-        return "🛡️ 盤中已觸發移動止損自動結算，等待下一根 4H 收盤重新評估"
-    if "STALE_4H_BAR_PATROL_ONLY" in reason:
-        return "⏱️ 已過 4H 收盤 45 分鐘開倉時效窗（每小時巡檢僅負責止損，不追舊價補單）"
-    if "INTRABAR_SL_ALREADY_BREACHED" in reason:
-        return "🛡️ 盤中價格已跌破初始止損位，系統自動取消失效訊號不追單"
-    if "MAX_SAME_DIR_CAP" in reason:
-        return "⚖️ 同方向持倉已達風控上限，優先保留最高信心分數標的"
-    if "MAX_PORTFOLIO_LEVERAGE_CAP" in reason:
-        return "💵 帳戶可用本金／總槓桿已達風控上限，暫停新增部位"
-    if "EVENT_BLACKOUT" in reason:
-        return "🚨 重大美元經濟數據熔斷期（前 2H ～ 後 1H），暫停開新單"
-    if "MACRO_CHAIN_TOP_SHORT_UNLOCK" in reason:
-        return "🧭 5環大局因果鏈觸發高位築頂提前放空解鎖"
-    if "MACRO_CHAIN_BOTTOM_LONG_UNLOCK" in reason:
-        return "🧭 5環大局因果鏈觸發低位築底提前做多解鎖"
-    if "BEAR_FLOOR_BOUNCE_LONG_UNLOCK" in reason:
-        return "🟢 底部極端超賣快打多單解鎖（BTC低位≤25%·RSI≤32·0.80R快收）"
-    if "NO_ENTRY_TRIGGER" in reason:
-        return "⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待"
-    if "FUNDING_CROWDED_LONG" in reason:
-        return "🔥 多方資金費率過熱擁擠（≥+0.05%/8H），防追高暫不進場做多"
-    if "FUNDING_CROWDED_SHORT" in reason:
-        return "❄️ 空方資金費率過度擁擠（≤-0.03%/8H），防軋空暫不進場做空"
-    if "GOLD_MACRO_BEAR_NO_LONG" in reason:
-        return "🥇 黃金專屬雷達處於「強美元／實質利率空頭壓制期」，自動攔截接刀多單"
-    if "GOLD_MACRO_BULL_NO_SHORT" in reason:
-        return "🥇 黃金專屬雷達處於「實質利率下行／避險多頭順風期」，自動攔截逆勢空單"
-    if "MACRO_RISK_OFF_NO_LONG" in reason:
-        return "🛡️ 華爾街總經處於「避險防禦期」，自動攔截做多訊號保護本金"
-    if "MACRO_RISK_ON_NO_SHORT" in reason:
-        return "🚀 華爾街總經處於「風險開啟期」，自動攔截逆勢做空訊號"
-    if "GOLD_TACTICAL_STALL_TP" in reason:
-        return "🐟 黃金戰術空單收割：急跌浮盈後橫盤 4 根止跌，防央行買盤 V 轉自動平倉鎖利"
-    if "CHOP_STALL_TAKE_PROFIT" in reason:
-        return "🐟 震盪收割檔：浮盈衝高後橫盤 6 根推不動，趁帳面獲利自動平倉落袋"
-    if "DYNAMIC_CLIMAX_TP2" in reason or "INTRADAY_DYNAMIC_CLIMAX_TP2" in reason:
-        return "🎯 觸發動態極值高潮止盈（100% 限價全平落袋）"
-    if "CHANDELIER_2.5ATR_TRAIL_STOP" in reason or "DYNAMIC_TRAIL_STOP" in reason:
-        return "觸發動態追蹤止損自動結算"
-    if "CHANDELIER_2.5ATR_CLOSE_BREACH" in reason or "DYNAMIC_CLOSE_BREACH" in reason:
-        return "4H 收盤跌破／突破最新動態追蹤止損線自動結算"
-    if "INTRADAY_2.5ATR_TRAIL_STOP" in reason or "INTRADAY_DYNAMIC_TRAIL_STOP" in reason:
-        return "盤中每小時巡檢觸及動態移動止損即時結算"
-    if "H_DC20_SQZ_LONG" in reason:
-        return "黃金 COMEX 有效盤突破／真蓄力起爆（未達過熱極值、非長上影誘多且順 EMA100 做多）"
-    if "H_DC20_SQZ_SHORT" in reason:
-        return "黃金 COMEX 有效盤破位／真蓄力破位（未達超賣極值、避開前低支撐牆且順 EMA100 做空）"
-    if "A_Donchian_LONG" in reason:
-        return "突破前 20 根高點且站上 EMA100 長期均線（順勢做多）"
-    if "A_Donchian_SHORT" in reason:
-        return "跌破前 20 根低點且低於 EMA100 長期均線（順勢做空）"
-    if "B_RightPullback_LONG" in reason:
-        return "多頭回踩 EMA21 支撐不破並收陽線確認轉強（右側做多）"
-    if "B_RightPullback_SHORT" in reason:
-        return "空頭反彈觸及 EMA21 壓力不過並收陰線確認轉弱（右側做空）"
-    if "C_VolSqueeze_LONG" in reason:
-        return "布林通道極度壓縮蓄力後放量向上突破上軌（起爆做多）"
-    if "C_VolSqueeze_SHORT" in reason:
-        return "布林通道極度壓縮蓄力後向下跌破下軌（起爆做空）"
-    if "D_BB_TrendPB_LONG" in reason:
-        return "順大勢(EMA50>EMA100)深回踩布林下軌收陽確認（震盪高勝率低接做多）"
-    if "D_BB_TrendPB_SHORT" in reason:
-        return "順大勢(EMA50<EMA100)反彈觸布林上軌收陰確認（震盪高空不追跌）"
-    if "D_EMA50_DeepPB_LONG" in reason:
-        return "順大勢(EMA50>EMA100)深回踩 EMA50 強收陽確認（震盪低接做多）"
-    if "D_EMA50_DeepPB_SHORT" in reason:
-        return "順大勢(EMA50<EMA100)反彈觸 EMA50 強收陰確認（震盪高空不追跌）"
-    return reason
+        base = "🏢 個股財報防跳空熔斷中（財報前 12H ～ 後 4H 暫停開新多單）"
+    elif "GOLD_WEEKEND_COMEX_CLOSED" in reason:
+        base = "🏛️ 週末 COMEX 黃金期貨休市死魚盤保護（過濾假壓縮與低量雜訊，既有持倉止損照常運作）"
+    elif "WEEKEND_LOW_LIQ" in reason:
+        base = "🏛️ 週末美股休市低流動性保護（暫停開新單，既有持倉止損照常運作）"
+    elif "VIX_EXTREME_PANIC" in reason:
+        base = "🚨 華爾街 VIX 恐慌指數飆破 28，暫停美股現貨追多"
+    elif "SPOT_LONG_ONLY_NO_SHORT" in reason:
+        base = "💵 現貨僅做多保護（目前為空頭跌破訊號，現貨空手抱 USDT 避險）"
+    elif "INTRADAY_SL_SETTLED" in reason:
+        base = "🛡️ 盤中已觸發移動止損自動結算，等待下一根 4H 收盤重新評估"
+    elif "STALE_4H_BAR_PATROL_ONLY" in reason:
+        base = "⏱️ 已過 4H 收盤 45 分鐘開倉時效窗（每小時巡檢僅負責止損，不追舊價補單）"
+    elif "INTRABAR_SL_ALREADY_BREACHED" in reason:
+        base = "🛡️ 盤中價格已跌破初始止損位，系統自動取消失效訊號不追單"
+    elif "MAX_SAME_DIR_CAP" in reason:
+        base = "⚖️ 同方向持倉已達風控上限，優先保留最高信心分數標的"
+    elif "MAX_PORTFOLIO_LEVERAGE_CAP" in reason:
+        base = "💵 帳戶可用本金／總槓桿已達風控上限，暫停新增部位"
+    elif "EVENT_BLACKOUT" in reason:
+        base = "🚨 重大美元經濟數據熔斷期（前 2H ～ 後 1H），暫停開新單"
+    elif "MACRO_CHAIN_TOP_SHORT_UNLOCK" in reason:
+        base = "🧭 5環大局因果鏈觸發高位築頂提前放空解鎖"
+    elif "MACRO_CHAIN_BOTTOM_LONG_UNLOCK" in reason:
+        base = "🧭 5環大局因果鏈觸發低位築底提前做多解鎖"
+    elif "BEAR_FLOOR_BOUNCE_LONG_UNLOCK" in reason:
+        base = "🟢 底部極端超賣快打多單解鎖（BTC低位≤25%·RSI≤32·0.80R快收）"
+    elif "NO_ENTRY_TRIGGER" in reason:
+        base = "⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待"
+    elif "FUNDING_CROWDED_LONG" in reason:
+        base = "🔥 多方資金費率過熱擁擠（≥+0.05%/8H），防追高暫不進場做多"
+    elif "FUNDING_CROWDED_SHORT" in reason:
+        base = "❄️ 空方資金費率過度擁擠（≤-0.03%/8H），防軋空暫不進場做空"
+    elif "GOLD_MACRO_BEAR_NO_LONG" in reason:
+        base = "🥇 黃金專屬雷達處於「強美元／實質利率空頭壓制期」，自動攔截接刀多單"
+    elif "GOLD_MACRO_BULL_NO_SHORT" in reason:
+        base = "🥇 黃金專屬雷達處於「實質利率下行／避險多頭順風期」，自動攔截逆勢空單"
+    elif "MACRO_RISK_OFF_NO_LONG" in reason:
+        base = "🛡️ 華爾街總經處於「避險防禦期」，自動攔截做多訊號保護本金"
+    elif "MACRO_RISK_ON_NO_SHORT" in reason:
+        base = "🚀 華爾街總經處於「風險開啟期」，自動攔截逆勢做空訊號"
+    elif "GOLD_TACTICAL_STALL_TP" in reason:
+        base = "🐟 黃金戰術空單收割：急跌浮盈後橫盤 4 根止跌，防央行買盤 V 轉自動平倉鎖利"
+    elif "CHOP_STALL_TAKE_PROFIT" in reason:
+        base = "🐟 震盪收割檔：浮盈衝高後橫盤 6 根推不動，趁帳面獲利自動平倉落袋"
+    elif "DYNAMIC_CLIMAX_TP2" in reason or "INTRADAY_DYNAMIC_CLIMAX_TP2" in reason:
+        base = "🎯 觸發動態極值高潮止盈（100% 限價全平落袋）"
+    elif "CHANDELIER_2.5ATR_TRAIL_STOP" in reason or "DYNAMIC_TRAIL_STOP" in reason:
+        base = "觸發動態追蹤止損自動結算"
+    elif "CHANDELIER_2.5ATR_CLOSE_BREACH" in reason or "DYNAMIC_CLOSE_BREACH" in reason:
+        base = "4H 收盤跌破／突破最新動態追蹤止損線自動結算"
+    elif "INTRADAY_2.5ATR_TRAIL_STOP" in reason or "INTRADAY_DYNAMIC_TRAIL_STOP" in reason:
+        base = "盤中每小時巡檢觸及動態移動止損即時結算"
+    elif "H_DC20_SQZ_LONG" in reason:
+        base = "黃金 COMEX 有效盤突破／真蓄力起爆（未達過熱極值、非長上影誘多且順 EMA100 做多）"
+    elif "H_DC20_SQZ_SHORT" in reason:
+        base = "黃金 COMEX 有效盤破位／真蓄力破位（未達超賣極值、避開前低支撐牆且順 EMA100 做空）"
+    elif "A_Donchian_LONG" in reason:
+        base = "突破前 20 根高點且站上 EMA100 長期均線（順勢做多）"
+    elif "A_Donchian_SHORT" in reason:
+        base = "跌破前 20 根低點且低於 EMA100 長期均線（順勢做空）"
+    elif "B_RightPullback_LONG" in reason:
+        base = "多頭回踩 EMA21 支撐不破並收陽線確認轉強（右側做多）"
+    elif "B_RightPullback_SHORT" in reason:
+        base = "空頭反彈觸及 EMA21 壓力不過並收陰線確認轉弱（右側做空）"
+    elif "C_VolSqueeze_LONG" in reason:
+        base = "布林通道極度壓縮蓄力後放量向上突破上軌（起爆做多）"
+    elif "C_VolSqueeze_SHORT" in reason:
+        base = "布林通道極度壓縮蓄力後向下跌破下軌（起爆做空）"
+    elif "D_BB_TrendPB_LONG" in reason:
+        base = "順大勢(EMA50>EMA100)深回踩布林下軌收陽確認（震盪高勝率低接做多）"
+    elif "D_BB_TrendPB_SHORT" in reason:
+        base = "順大勢(EMA50<EMA100)反彈觸布林上軌收陰確認（震盪高空不追跌）"
+    elif "D_EMA50_DeepPB_LONG" in reason:
+        base = "順大勢(EMA50>EMA100)深回踩 EMA50 強收陽確認（震盪低接做多）"
+    elif "D_EMA50_DeepPB_SHORT" in reason:
+        base = "順大勢(EMA50<EMA100)反彈觸 EMA50 強收陰確認（震盪高空不追跌）"
+    elif "D_GoldFloorBounce_LONG" in reason:
+        base = "黃金熊市末期底部超賣強陽反彈快多（0.48R戰術收割）"
+    else:
+        return reason
+    return base + suffix_zh
 
 
 def explain_macro_component_zh(ticker: str, close_val: float, ma20_val: float, roc5_pct: float, score: float) -> Tuple[str, str]:
