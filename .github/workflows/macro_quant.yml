@@ -2,10 +2,11 @@ name: Wall Street Macro & Crypto 4H Quant v2
 
 on:
   schedule:
-    # Hourly intraday stop-loss patrol + 4H confirmed bar execution (Discord stays silent unless SL hit, new entry, or new 4H close)
-    - cron: '11 * * * *'
-    # Off-peak backup on 4H bar closes
-    - cron: '29 0,4,8,12,16,20 * * *'
+    # Twice-hourly off-peak intraday stop-loss patrol + 4H execution (avoids :00/:15/:30/:45 GitHub cron stampede;
+    # Discord stays silent unless SL/TP hit, new entry, or new 4H confirmed close)
+    - cron: '13,43 * * * *'
+    # Off-peak backup after 4H bar closes
+    - cron: '23 0,4,8,12,16,20 * * *'
   workflow_dispatch:
     inputs:
       source:

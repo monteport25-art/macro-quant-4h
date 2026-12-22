@@ -5918,6 +5918,7 @@ def generate_html_report(
                 "direction": dir_s,
                 "entryPrice": ep,
                 "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
+                "lastConfirmedTsMs": int(s.candle_open_ts_ms),
                 "trailingSl": float(s.trailing_sl),
                 "tp1Price": float(s.tp1_price or 0.0),
                 "tp2Price": float(s.tp2_price or 0.0),
@@ -6299,6 +6300,7 @@ def generate_html_report(
                 "direction": dir_s,
                 "entryPrice": ep,
                 "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
+                "lastConfirmedTsMs": int(s.candle_open_ts_ms),
                 "trailingSl": float(s.trailing_sl),
                 "tp1Price": float(s.tp1_price or 0.0),
                 "tp2Price": float(s.tp2_price or 0.0),
@@ -6588,6 +6590,7 @@ def generate_html_report(
                 "direction": dir_s,
                 "entryPrice": ep,
                 "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
+                "lastConfirmedTsMs": int(s.candle_open_ts_ms),
                 "trailingSl": float(s.trailing_sl),
                 "tp1Price": float(s.tp1_price or 0.0),
                 "tp2Price": float(s.tp2_price or 0.0),
@@ -6824,6 +6827,7 @@ def generate_html_report(
                 "direction": "LONG",
                 "entryPrice": ep,
                 "entryTsMs": int(float(s.open_position_info.get("entry_ts_ms") or 0)),
+                "lastConfirmedTsMs": int(s.candle_open_ts_ms),
                 "trailingSl": float(s.trailing_sl),
                 "tp1Price": float(s.tp1_price or 0.0),
                 "tp2Price": float(s.tp2_price or 0.0),
@@ -7090,6 +7094,7 @@ def generate_html_report(
             live_assets_payload.append({
                 "symbol": sym_op,
                 "domKey": open_dom_key,
+                "slotPfx": slot_pfx,
                 "venue": venue_op,
                 "isOpenBoard": True,
                 "isPrimary": False,
@@ -7100,6 +7105,7 @@ def generate_html_report(
                 "direction": dir_op,
                 "entryPrice": ep_op,
                 "entryTsMs": entry_ts_op,
+                "lastConfirmedTsMs": int(sig_op.candle_open_ts_ms) if sig_op is not None else entry_ts_op,
                 "trailingSl": tsl_op,
                 "tp1Price": float(tp1_op or 0.0),
                 "tp2Price": float(tp2_op or 0.0),
@@ -7201,7 +7207,7 @@ def generate_html_report(
                 tp_cell_html = ""
 
             open_board_rows.append(f"""
-            <tr class="{'macro-row' if is_new_op else ''}">
+            <tr id="open-row-{open_dom_key}" data-slot="{slot_pfx}" data-dom-key="{open_dom_key}" class="{'macro-row' if is_new_op else ''}">
               <td class="cell-sym"><strong>{html.escape(sym_op)}</strong> <span class="mode-tag {grp_tag_cls}">{grp_lbl}</span>{plan_badge_op}{tier_extra}<br><span class="muted">{html.escape(qx.strategy_zh_name(strat_op))}</span></td>
               <td class="cell-dir">{dir_badge_op}<br><div style="margin-top:4px;">{state_badge_op}</div></td>
               <td class="cell-entry" data-label="進場價 / 時間"><strong>${fmt_price(ep_op, d_op)}</strong><br><span class="muted">{html.escape(entry_tw_op)}</span></td>
@@ -7235,7 +7241,7 @@ def generate_html_report(
       </div>
       <div class="pp-item">
         <span class="pp-lbl">各池持倉數</span>
-        <span class="pp-sub">主趨勢 <b>{len(open_rows)}</b> · 美股 <b>{len(bs_open_rows)}</b> · 蓄力 <b>{len(sq_open_rows)}</b> · 深回踩 <b>{len(dp_open_rows)}</b> · 擴充 <b>{len(exp_open_rows)}</b></span>
+        <span class="pp-sub">主趨勢 <b id="cnt-slot-MAIN">{len(open_rows)}</b> · 美股 <b id="cnt-slot-BS">{len(bs_open_rows)}</b> · 蓄力 <b id="cnt-slot-SQ">{len(sq_open_rows)}</b> · 深回踩 <b id="cnt-slot-DP">{len(dp_open_rows)}</b> · 擴充 <b id="cnt-slot-EXP">{len(exp_open_rows)}</b></span>
       </div>
     </div>
     """
@@ -7244,7 +7250,7 @@ def generate_html_report(
         open_positions_board_html = f"""
         <div class="card priority-board" id="open-positions-board" style="margin-bottom:14px;">
           <div class="sec-head" style="margin-bottom:8px;">
-            <h2>📌 全策略池實盤開倉總覽（共 {total_all_open} 筆持倉中）</h2>
+            <h2>📌 全策略池實盤開倉總覽（共 <span id="open-board-active-count">{total_all_open}</span> 筆活躍持倉）</h2>
             <div class="filter-btns">
               <button class="btn" onclick="switchTab('bstocks', true)">🇺🇸 幣安美股現貨 ({len(bs_open_rows)})</button>
               <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 蓄力組 ({len(sq_open_rows)})</button>
@@ -7256,8 +7262,20 @@ def generate_html_report(
           <div class="table-wrap mobile-cards-wrap">
             <table class="mobile-card-table open-pos-table">
               <thead><tr><th>標的 / 策略組別</th><th>方向 / 狀態</th><th>進場價 / 時間</th><th>交易所即時價</th><th>即時浮動盈虧</th><th>動態止損 / 動態止盈 (每4H更新)</th><th>信心與盲測體質</th><th>明細跳轉</th></tr></thead>
-              <tbody>{''.join(open_board_rows)}</tbody>
+              <tbody id="open-board-active-tbody">{''.join(open_board_rows)}<tr id="open-board-empty-row" style="display:none;"><td colspan="8" class="muted center" style="padding:14px;">目前無活躍持倉（下方部位盤中已觸及止損，待後端巡檢自動結算）</td></tr></tbody>
             </table>
+          </div>
+          <div id="breached-positions-wrap" class="breached-board-wrap" style="display:none;">
+            <div class="breached-board-head">
+              <strong>⚠️ 盤中已觸及止損・待後端自動結算（<span id="breached-board-count">0</span> 筆）</strong>
+              <span class="muted" style="font-size:0.74rem;">已依交易所即時 K 線確認觸損，自動移出上方活躍持倉與浮盈虧統計，將於下次後端巡檢完成帳本結算歸檔。</span>
+            </div>
+            <div class="table-wrap mobile-cards-wrap">
+              <table class="mobile-card-table open-pos-table breached-pos-table">
+                <thead><tr><th>標的 / 策略組別</th><th>方向 / 狀態</th><th>進場價 / 時間</th><th>交易所即時價</th><th>預估止損結算</th><th>動態止損 / 動態止盈</th><th>信心與盲測體質</th><th>明細跳轉</th></tr></thead>
+                <tbody id="open-board-breached-tbody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
         """
@@ -7752,6 +7770,10 @@ def generate_html_report(
     .conf-top {{ display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.78rem; }}
     .priority-board {{ border-left: 3px solid var(--cyan); }}
     .priority-board.priority-hot {{ border-left: 3px solid var(--green); border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.06); }}
+    .breached-board-wrap {{ margin-top: 12px; padding-top: 10px; border-top: 1px dashed rgba(239, 68, 68, 0.45); }}
+    .breached-board-head {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; margin-bottom: 8px; color: #fca5a5; font-size: 0.84rem; }}
+    .breached-pos-table tr.breached-row {{ background: rgba(239, 68, 68, 0.06); opacity: 0.88; }}
+    .sig-card.is-breached {{ border-color: rgba(239, 68, 68, 0.55); opacity: 0.86; }}
 
     /* Collapsible Technical Details */
     .tech-details {{ font-size: 0.76rem; color: var(--muted); }}
@@ -8037,6 +8059,7 @@ def generate_html_report(
         border-radius: 10px; padding: 10px 11px;
       }}
       .mobile-card-table tr.macro-row {{ border-left-color: var(--green); background: rgba(16, 185, 129, 0.06); }}
+      .mobile-card-table tr.breached-row {{ border-left-color: var(--red); background: rgba(239, 68, 68, 0.08); }}
       .mobile-card-table td {{
         display: block; padding: 0; border: none; white-space: normal;
         word-break: break-word; min-width: 0; font-size: 0.80rem;
@@ -8740,27 +8763,23 @@ __LIVE_SCRIPT__
       }
 
       function refreshTotalUpnl(isLive) {
-        const keys = Object.keys(upnlMap);
-        if (keys.length) {
+        const el = document.getElementById('total-live-upnl');
+        if (el) {
+          const keys = Object.keys(upnlMap);
           let sum = 0;
           for (const k of keys) sum += upnlMap[k];
-          const el = document.getElementById('total-live-upnl');
-          if (el) {
-            el.textContent = (sum >= 0 ? '+$' : '-$') + Math.abs(sum).toFixed(2);
-            el.className = 'g-val ' + (sum > 0 ? 'pos' : (sum < 0 ? 'neg' : 'cyan'));
-          }
+          el.textContent = keys.length ? ((sum >= 0 ? '+$' : '-$') + Math.abs(sum).toFixed(2)) : '$0.00';
+          el.className = 'pp-val ' + (keys.length ? (sum > 0 ? 'pos' : (sum < 0 ? 'neg' : 'cyan')) : 'cyan');
           const tag = document.getElementById('total-upnl-tag');
           if (tag && isLive) tag.textContent = '即時';
         }
-        const allKeys = Object.keys(openBoardUpnlMap);
-        if (allKeys.length) {
+        const allEl = document.getElementById('all-pool-live-upnl');
+        if (allEl) {
+          const allKeys = Object.keys(openBoardUpnlMap);
           let allSum = 0;
           for (const ak of allKeys) allSum += openBoardUpnlMap[ak];
-          const allEl = document.getElementById('all-pool-live-upnl');
-          if (allEl) {
-            allEl.textContent = (allSum >= 0 ? '+$' : '-$') + Math.abs(allSum).toFixed(2);
-            allEl.className = allSum > 0 ? 'pos' : (allSum < 0 ? 'neg' : 'cyan');
-          }
+          allEl.textContent = allKeys.length ? ((allSum >= 0 ? '+$' : '-$') + Math.abs(allSum).toFixed(2)) : '$0.00';
+          allEl.className = 'pp-val ' + (allKeys.length ? (allSum > 0 ? 'pos' : (allSum < 0 ? 'neg' : 'cyan')) : 'cyan');
         }
       }
 
@@ -8816,8 +8835,32 @@ __LIVE_SCRIPT__
 
       const slBreached = {};
 
+      function syncOpenBoardCounts() {
+        const activeRows = document.querySelectorAll('#open-board-active-tbody tr[data-slot]');
+        const breachedRows = document.querySelectorAll('#open-board-breached-tbody tr[data-slot]');
+        const activeCntEl = document.getElementById('open-board-active-count');
+        if (activeCntEl) activeCntEl.textContent = String(activeRows.length);
+        const emptyRow = document.getElementById('open-board-empty-row');
+        if (emptyRow) emptyRow.style.display = activeRows.length === 0 ? '' : 'none';
+        const breachedWrap = document.getElementById('breached-positions-wrap');
+        if (breachedWrap) breachedWrap.style.display = breachedRows.length > 0 ? '' : 'none';
+        const breachedCntEl = document.getElementById('breached-board-count');
+        if (breachedCntEl) breachedCntEl.textContent = String(breachedRows.length);
+
+        const slotCounts = { MAIN: 0, BS: 0, SQ: 0, DP: 0, EXP: 0 };
+        activeRows.forEach(tr => {
+          const sl = tr.getAttribute('data-slot');
+          if (sl && Object.prototype.hasOwnProperty.call(slotCounts, sl)) slotCounts[sl] += 1;
+        });
+        Object.keys(slotCounts).forEach(sl => {
+          const el = document.getElementById('cnt-slot-' + sl);
+          if (el) el.textContent = String(slotCounts[sl]);
+        });
+      }
+
       function markSlBreached(asset, distPct) {
         const key = asset.domKey || asset.symbol;
+        const already = Boolean(slBreached[key]);
         slBreached[key] = true;
         const slDistEl = document.getElementById('live-sl-dist-' + key);
         if (slDistEl) {
@@ -8831,6 +8874,42 @@ __LIVE_SCRIPT__
         if (badgeEl) {
           badgeEl.textContent = '已觸及止損';
           badgeEl.className = 'badge badge-red';
+        }
+        if (asset.trailingSl > 0 && asset.entryPrice > 0) {
+          const slip = 0.0002;
+          const estExit = asset.direction === 'LONG'
+            ? asset.trailingSl * (1 - slip)
+            : asset.trailingSl * (1 + slip);
+          const estPnl = Number(asset.partialPnlUsd || 0) + (asset.direction === 'LONG'
+            ? (estExit - asset.entryPrice) * asset.qty
+            : (asset.entryPrice - estExit) * asset.qty);
+          const estR = asset.riskUsd > 0 ? (estPnl / asset.riskUsd) : 0;
+          const upnlEl = document.getElementById('live-upnl-' + key);
+          if (upnlEl) {
+            const sign = estPnl >= 0 ? '+$' : '-$';
+            const rSign = estR >= 0 ? '+' : '';
+            upnlEl.innerHTML = sign + Math.abs(estPnl).toFixed(2) + ' <span class="f-sub">(' + rSign + estR.toFixed(2) + 'R)</span>';
+            upnlEl.className = (asset.isOpenBoard ? '' : 'f-big ') + (estPnl >= 0 ? 'pos' : 'neg');
+          }
+          const tagEl = document.getElementById('upnl-tag-' + key);
+          if (tagEl) tagEl.textContent = '預估止損';
+        }
+        if (!already) {
+          if (asset.isPrimary) delete upnlMap[asset.symbol];
+          if (asset.isOpenBoard) delete openBoardUpnlMap[key];
+          if (asset.isPrimary || asset.isOpenBoard) refreshTotalUpnl(true);
+          if (!asset.isOpenBoard) {
+            const cardEl = document.getElementById('card-' + key);
+            if (cardEl) cardEl.classList.add('is-breached');
+          } else {
+            const rowEl = document.getElementById('open-row-' + key);
+            const breachedTbody = document.getElementById('open-board-breached-tbody');
+            if (rowEl && breachedTbody && rowEl.parentNode !== breachedTbody) {
+              rowEl.classList.add('breached-row');
+              breachedTbody.appendChild(rowEl);
+              syncOpenBoardCounts();
+            }
+          }
         }
       }
 
@@ -8864,6 +8943,13 @@ __LIVE_SCRIPT__
           }
 
           if (asset.holding) {
+            if (slBreached[key]) {
+              const distPctB = asset.trailingSl > 0
+                ? (asset.direction === 'LONG' ? ((px - asset.trailingSl) / px) * 100 : ((asset.trailingSl - px) / px) * 100)
+                : undefined;
+              markSlBreached(asset, distPctB);
+              continue;
+            }
             const baseP = Number(asset.partialPnlUsd || 0);
             const upnl = baseP + (asset.direction === 'LONG'
               ? (px - asset.entryPrice) * asset.qty
@@ -8918,17 +9004,17 @@ __LIVE_SCRIPT__
         const barCache = {};
         for (const asset of ASSETS) {
           if (!asset.holding || !(asset.trailingSl > 0)) continue;
-          let c = barCache[asset.instId];
-          if (c === undefined) {
-            c = null;
+          let candles = barCache[asset.instId];
+          if (candles === undefined) {
+            candles = [];
             if (asset.venue === 'BINANCE_SPOT') {
               for (const host of BIN_REST_HOSTS) {
                 try {
-                  const res = await fetch(host + '/api/v3/klines?symbol=' + encodeURIComponent(asset.instId) + '&interval=4h&limit=1');
+                  const res = await fetch(host + '/api/v3/klines?symbol=' + encodeURIComponent(asset.instId) + '&interval=4h&limit=4');
                   if (!res.ok) continue;
                   const j = await res.json();
-                  if (Array.isArray(j) && j[0]) {
-                    c = [j[0][0], j[0][1], j[0][2], j[0][3]];
+                  if (Array.isArray(j) && j.length) {
+                    candles = j.map(k => [k[0], k[1], k[2], k[3]]);
                     break;
                   }
                 } catch (_) {}
@@ -8936,25 +9022,31 @@ __LIVE_SCRIPT__
             } else {
               for (const host of OKX_REST_HOSTS) {
                 try {
-                  const res = await fetch(host + '/api/v5/market/candles?instId=' + encodeURIComponent(asset.instId) + '&bar=4H&limit=1');
+                  const res = await fetch(host + '/api/v5/market/candles?instId=' + encodeURIComponent(asset.instId) + '&bar=4H&limit=4');
                   if (!res.ok) continue;
                   const j = await res.json();
-                  if (j && j.code === '0' && j.data && j.data[0]) {
-                    c = j.data[0];
+                  if (j && j.code === '0' && Array.isArray(j.data) && j.data.length) {
+                    candles = j.data;
                     break;
                   }
                 } catch (_) {}
               }
             }
-            barCache[asset.instId] = c;
+            barCache[asset.instId] = candles;
           }
-          if (c) {
-            const ts = Number(c[0]);
-            const high = Number(c[2]);
-            const low = Number(c[3]);
-            if (ts > (asset.entryTsMs || 0)) {
-              const hit = asset.direction === 'LONG' ? (low <= asset.trailingSl) : (high >= asset.trailingSl);
-              if (hit) markSlBreached(asset);
+          if (candles && candles.length) {
+            const refTs = Math.max(Number(asset.lastConfirmedTsMs || 0), Number(asset.entryTsMs || 0));
+            for (const c of candles) {
+              const ts = Number(c[0]);
+              const high = Number(c[2]);
+              const low = Number(c[3]);
+              if (ts > refTs) {
+                const hit = asset.direction === 'LONG' ? (low <= asset.trailingSl) : (high >= asset.trailingSl);
+                if (hit) {
+                  markSlBreached(asset);
+                  break;
+                }
+              }
             }
           }
         }

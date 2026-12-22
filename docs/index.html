@@ -103,6 +103,10 @@
     .conf-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.78rem; }
     .priority-board { border-left: 3px solid var(--cyan); }
     .priority-board.priority-hot { border-left: 3px solid var(--green); border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.06); }
+    .breached-board-wrap { margin-top: 12px; padding-top: 10px; border-top: 1px dashed rgba(239, 68, 68, 0.45); }
+    .breached-board-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; margin-bottom: 8px; color: #fca5a5; font-size: 0.84rem; }
+    .breached-pos-table tr.breached-row { background: rgba(239, 68, 68, 0.06); opacity: 0.88; }
+    .sig-card.is-breached { border-color: rgba(239, 68, 68, 0.55); opacity: 0.86; }
 
     /* Collapsible Technical Details */
     .tech-details { font-size: 0.76rem; color: var(--muted); }
@@ -388,6 +392,7 @@
         border-radius: 10px; padding: 10px 11px;
       }
       .mobile-card-table tr.macro-row { border-left-color: var(--green); background: rgba(16, 185, 129, 0.06); }
+      .mobile-card-table tr.breached-row { border-left-color: var(--red); background: rgba(239, 68, 68, 0.08); }
       .mobile-card-table td {
         display: block; padding: 0; border: none; white-space: normal;
         word-break: break-word; min-width: 0; font-size: 0.80rem;
@@ -444,7 +449,7 @@
       </div>
     </header>
 
-    <div class="callout callout-hold">📌 <strong>目前無新進場訊號，全池維持持倉：</strong>[美股現貨·方案M/N] MUB 做多（追蹤止損 $738.18） ｜ [美股現貨·方案M/N] TSLAB 做多（追蹤止損 $381.25） ｜ [深度回踩·方案O] SOL 做空（追蹤止損 $58.90） ｜ [深度回踩·方案O] ETH 做空（追蹤止損 $1,536.04） ｜ [擴充池·方案G~L/N] NEAR 做空（追蹤止損 $2.159） — 交易所止損單對齊青色追蹤價即可。</div>
+    <div class="callout callout-hold">📌 <strong>目前無新進場訊號，全池維持持倉：</strong>[美股現貨·方案M/N] MUB 做多（追蹤止損 $738.18） ｜ [美股現貨·方案M/N] TSLAB 做多（追蹤止損 $381.25） ｜ [深度回踩·方案O] ETH 做空（追蹤止損 $1,536.04） — 交易所止損單對齊青色追蹤價即可。</div>
 
     
 
@@ -453,12 +458,12 @@
     
         <div class="card priority-board" id="open-positions-board" style="margin-bottom:14px;">
           <div class="sec-head" style="margin-bottom:8px;">
-            <h2>📌 全策略池實盤開倉總覽（共 5 筆持倉中）</h2>
+            <h2>📌 全策略池實盤開倉總覽（共 <span id="open-board-active-count">3</span> 筆活躍持倉）</h2>
             <div class="filter-btns">
               <button class="btn" onclick="switchTab('bstocks', true)">🇺🇸 幣安美股現貨 (2)</button>
               <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 蓄力組 (0)</button>
-              <button class="btn" onclick="jumpToPosition('arena', 'panel-arena')">🎯 深度回踩 (2)</button>
-              <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 (1)</button>
+              <button class="btn" onclick="jumpToPosition('arena', 'panel-arena')">🎯 深度回踩 (1)</button>
+              <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 (0)</button>
             </div>
           </div>
           
@@ -469,7 +474,7 @@
       </div>
       <div class="pp-item">
         <span class="pp-lbl">全策略池即時浮盈虧</span>
-        <strong class="pos pp-val" id="all-pool-live-upnl">$+10.66</strong>
+        <strong class="pos pp-val" id="all-pool-live-upnl">$+1.98</strong>
       </div>
       <div class="pp-item">
         <span class="pp-lbl">主帳本已結算累計</span>
@@ -477,15 +482,15 @@
       </div>
       <div class="pp-item">
         <span class="pp-lbl">各池持倉數</span>
-        <span class="pp-sub">主趨勢 <b>0</b> · 美股 <b>2</b> · 蓄力 <b>0</b> · 深回踩 <b>2</b> · 擴充 <b>1</b></span>
+        <span class="pp-sub">主趨勢 <b id="cnt-slot-MAIN">0</b> · 美股 <b id="cnt-slot-BS">2</b> · 蓄力 <b id="cnt-slot-SQ">0</b> · 深回踩 <b id="cnt-slot-DP">1</b> · 擴充 <b id="cnt-slot-EXP">0</b></span>
       </div>
     </div>
     
           <div class="table-wrap mobile-cards-wrap">
             <table class="mobile-card-table open-pos-table">
               <thead><tr><th>標的 / 策略組別</th><th>方向 / 狀態</th><th>進場價 / 時間</th><th>交易所即時價</th><th>即時浮動盈虧</th><th>動態止損 / 動態止盈 (每4H更新)</th><th>信心與盲測體質</th><th>明細跳轉</th></tr></thead>
-              <tbody>
-            <tr class="">
+              <tbody id="open-board-active-tbody">
+            <tr id="open-row-OPEN-BS-TSLAB" data-slot="BS" data-dom-key="OPEN-BS-TSLAB" class="">
               <td class="cell-sym"><strong>TSLAB</strong> <span class="mode-tag tag-macro">美股現貨</span> <span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 5px;">方案M/N</span> <span class="badge badge-blue" style="font-size:0.66rem;padding:1px 6px;">特斯拉 Tesla</span><br><span class="muted">順勢布林外軌深回踩</span></td>
               <td class="cell-dir"><span class="badge badge-green">做多</span><br><div style="margin-top:4px;"><span class="badge badge-slate" id="live-badge-OPEN-BS-TSLAB">持倉追蹤中</span></div></td>
               <td class="cell-entry" data-label="進場價 / 時間"><strong>$387.71</strong><br><span class="muted">2026-12-22 20:00 UTC+8</span></td>
@@ -496,7 +501,7 @@
               <td class="cell-act"><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('bstocks', 'card-BS-TSLAB')">看美股現貨 ›</button></td>
             </tr>
             
-            <tr class="">
+            <tr id="open-row-OPEN-BS-MUB" data-slot="BS" data-dom-key="OPEN-BS-MUB" class="">
               <td class="cell-sym"><strong>MUB</strong> <span class="mode-tag tag-macro">美股現貨</span> <span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 5px;">方案M/N</span> <span class="badge badge-green" style="font-size:0.66rem;padding:1px 6px;">美光 Micron</span><br><span class="muted">順勢布林外軌深回踩</span></td>
               <td class="cell-dir"><span class="badge badge-green">做多</span><br><div style="margin-top:4px;"><span class="badge badge-slate" id="live-badge-OPEN-BS-MUB">持倉追蹤中</span></div></td>
               <td class="cell-entry" data-label="進場價 / 時間"><strong>$770.58</strong><br><span class="muted">2026-12-23 00:00 UTC+8</span></td>
@@ -507,40 +512,30 @@
               <td class="cell-act"><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('bstocks', 'card-BS-MUB')">看美股現貨 ›</button></td>
             </tr>
             
-            <tr class="">
-              <td class="cell-sym"><strong>SOL</strong> <span class="mode-tag tag-tech">深度回踩</span> <span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 5px;">方案O</span><br><span class="muted">順勢布林外軌深回踩</span></td>
-              <td class="cell-dir"><span class="badge badge-red">做空</span><br><div style="margin-top:4px;"><span class="badge badge-slate" id="live-badge-OPEN-DP-SOL">持倉追蹤中</span></div></td>
-              <td class="cell-entry" data-label="進場價 / 時間"><strong>$60.26</strong><br><span class="muted">2026-12-20 00:00 UTC+8</span></td>
-              <td class="cell-px" data-label="交易所即時價"><strong id="live-px-OPEN-DP-SOL">$57.92</strong><br><span class="live-chg muted" id="live-chg-OPEN-DP-SOL">4H 收盤</span></td>
-              <td class="cell-upnl" data-label="即時浮動盈虧"><strong class="pos" style="font-size:0.96rem;" id="live-upnl-OPEN-DP-SOL">$+4.21 <span class="f-sub">(+0.72R)</span></strong> <span class="live-mini-tag" id="upnl-tag-OPEN-DP-SOL">4H</span><br><span class="muted">現存 0.8579 SOL</span></td>
-              <td class="cell-sl" data-label="動態止損 / 動態止盈"><strong class="cyan">$58.90</strong> <span class="muted" style="font-size:0.72rem;">(🐟已減半鎖淨賺)</span><br><span class="sl-pill pos" id="live-sl-dist-OPEN-DP-SOL">緩衝 +1.69%</span><div style="margin-top:4px;font-size:0.74rem;"><span class="pos">✅ 已減倉 $+2.20</span> · 全平 <b>$55.26</b></div></td>
-              <td class="cell-conf" data-label="信心與盲測體質"><strong class="cyan">69 分</strong> <span class="badge badge-amber" style="font-size:0.66rem;padding:1px 6px;">⚖️ B 級次選</span><br><span class="muted">盲測 57.6% · 獲利因子 2.79</span></td>
-              <td class="cell-act"><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('arena', 'panel-arena')">看賽場方案O ›</button></td>
-            </tr>
-            
-            <tr class="">
+            <tr id="open-row-OPEN-DP-ETH" data-slot="DP" data-dom-key="OPEN-DP-ETH" class="">
               <td class="cell-sym"><strong>ETH</strong> <span class="mode-tag tag-tech">深度回踩</span> <span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 5px;">方案O</span><br><span class="muted">順勢 EMA50 深回踩</span></td>
               <td class="cell-dir"><span class="badge badge-red">做空</span><br><div style="margin-top:4px;"><span class="badge badge-slate" id="live-badge-OPEN-DP-ETH">持倉追蹤中</span></div></td>
               <td class="cell-entry" data-label="進場價 / 時間"><strong>$1,480.80</strong><br><span class="muted">2026-12-22 00:00 UTC+8</span></td>
               <td class="cell-px" data-label="交易所即時價"><strong id="live-px-OPEN-DP-ETH">$1,481.87</strong><br><span class="live-chg muted" id="live-chg-OPEN-DP-ETH">4H 收盤</span></td>
               <td class="cell-upnl" data-label="即時浮動盈虧"><strong class="neg" style="font-size:0.96rem;" id="live-upnl-OPEN-DP-ETH">$-0.07 <span class="f-sub">(-0.01R)</span></strong> <span class="live-mini-tag" id="upnl-tag-OPEN-DP-ETH">4H</span><br><span class="muted">現存 0.0630 ETH</span></td>
               <td class="cell-sl" data-label="動態止損 / 動態止盈"><strong class="cyan">$1,536.04</strong> <span class="muted" style="font-size:0.72rem;">(🐟震盪檔 2.5x ATR)</span><br><span class="sl-pill pos" id="live-sl-dist-OPEN-DP-ETH">緩衝 +3.66%</span><div style="margin-top:4px;font-size:0.74rem;">🐟 ⚡0.65R快收 <b class="cyan">$1,422.71</b> ｜ 🎯0.80R減50% <b class="pos">$1,409.95</b> · 1.60R全平 <b>$1,345.57</b></div></td>
-              <td class="cell-conf" data-label="信心與盲測體質"><strong class="cyan">76 分</strong> <span class="badge badge-blue" style="font-size:0.66rem;padding:1px 6px;">✅ A 級優質</span><br><span class="muted">盲測 50.0% · 獲利因子 2.08</span></td>
+              <td class="cell-conf" data-label="信心與盲測體質"><strong class="cyan">76 分</strong> <span class="badge badge-blue" style="font-size:0.66rem;padding:1px 6px;">✅ A 級優質</span><br><span class="muted">盲測 50.0% · 獲利因子 2.05</span></td>
               <td class="cell-act"><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('arena', 'panel-arena')">看賽場方案O ›</button></td>
             </tr>
-            
-            <tr class="">
-              <td class="cell-sym"><strong>NEAR</strong> <span class="mode-tag tag-tech">擴充池</span> <span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 5px;">方案G~L/N</span> <span class="badge badge-blue" style="font-size:0.66rem;padding:1px 6px;">大深度主流</span><br><span class="muted">低波布林壓縮起爆</span></td>
-              <td class="cell-dir"><span class="badge badge-red">做空</span><br><div style="margin-top:4px;"><span class="badge badge-slate" id="live-badge-OPEN-EXP-NEAR">持倉追蹤中</span></div></td>
-              <td class="cell-entry" data-label="進場價 / 時間"><strong>$2.220</strong><br><span class="muted">2026-12-22 00:00 UTC+8</span></td>
-              <td class="cell-px" data-label="交易所即時價"><strong id="live-px-OPEN-EXP-NEAR">$2.104</strong><br><span class="live-chg muted" id="live-chg-OPEN-EXP-NEAR">4H 收盤</span></td>
-              <td class="cell-upnl" data-label="即時浮動盈虧"><strong class="pos" style="font-size:0.96rem;" id="live-upnl-OPEN-EXP-NEAR">$+4.47 <span class="f-sub">(+0.72R)</span></strong> <span class="live-mini-tag" id="upnl-tag-OPEN-EXP-NEAR">4H</span><br><span class="muted">現存 18.6421 NEAR</span></td>
-              <td class="cell-sl" data-label="動態止損 / 動態止盈"><strong class="cyan">$2.159</strong> <span class="muted" style="font-size:0.72rem;">(🐟已減半鎖淨賺)</span><br><span class="sl-pill pos" id="live-sl-dist-OPEN-EXP-NEAR">緩衝 +2.61%</span><div style="margin-top:4px;font-size:0.74rem;"><span class="pos">✅ 已減倉 $+2.31</span> · 全平 <b>$1.983</b></div></td>
-              <td class="cell-conf" data-label="信心與盲測體質"><strong class="cyan">89 分</strong> <span class="badge badge-green" style="font-size:0.66rem;padding:1px 6px;">🔥 S 級首選</span><br><span class="muted">盲測 45.5% · 獲利因子 1.48</span></td>
-              <td class="cell-act"><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('arena', 'card-EXP-NEAR')">看賽場卡片 ›</button></td>
-            </tr>
-            </tbody>
+            <tr id="open-board-empty-row" style="display:none;"><td colspan="8" class="muted center" style="padding:14px;">目前無活躍持倉（下方部位盤中已觸及止損，待後端巡檢自動結算）</td></tr></tbody>
             </table>
+          </div>
+          <div id="breached-positions-wrap" class="breached-board-wrap" style="display:none;">
+            <div class="breached-board-head">
+              <strong>⚠️ 盤中已觸及止損・待後端自動結算（<span id="breached-board-count">0</span> 筆）</strong>
+              <span class="muted" style="font-size:0.74rem;">已依交易所即時 K 線確認觸損，自動移出上方活躍持倉與浮盈虧統計，將於下次後端巡檢完成帳本結算歸檔。</span>
+            </div>
+            <div class="table-wrap mobile-cards-wrap">
+              <table class="mobile-card-table open-pos-table breached-pos-table">
+                <thead><tr><th>標的 / 策略組別</th><th>方向 / 狀態</th><th>進場價 / 時間</th><th>交易所即時價</th><th>預估止損結算</th><th>動態止損 / 動態止盈</th><th>信心與盲測體質</th><th>明細跳轉</th></tr></thead>
+                <tbody id="open-board-breached-tbody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
         
@@ -549,7 +544,7 @@
         <details class="guide-drawer" style="margin-bottom:12px;">
           <summary>🏆 本輪無新進場訊號｜點擊展開全池盲測體質 Top 6 待命名單</summary>
           <div class="guide-body">
-            <div class="meta-pills"><span class="pill"><b>#1 STRK</b> <span class="muted">(⭐ 中大盤獨角獸)</span> 盲測勝率 <b>62%</b> · 獲利因子 <b class="cyan">3.15</b></span><span class="pill"><b>#2 ETH</b> <span class="muted">(核心主力)</span> 盲測勝率 <b>58%</b> · 獲利因子 <b class="cyan">2.88</b></span><span class="pill"><b>#3 ENA</b> <span class="muted">(中盤 DeFi)</span> 盲測勝率 <b>48%</b> · 獲利因子 <b class="cyan">2.07</b></span><span class="pill"><b>#4 AERO</b> <span class="muted">(薄盤口高爆發)</span> 盲測勝率 <b>63%</b> · 獲利因子 <b class="cyan">2.05</b></span><span class="pill"><b>#5 ZK</b> <span class="muted">(薄盤口高滑價)</span> 盲測勝率 <b>54%</b> · 獲利因子 <b class="cyan">2.01</b></span><span class="pill"><b>#6 WIF</b> <span class="muted">(中盤迷因觀察)</span> 盲測勝率 <b>48%</b> · 獲利因子 <b class="cyan">1.98</b></span></div>
+            <div class="meta-pills"><span class="pill"><b>#1 STRK</b> <span class="muted">(⭐ 中大盤獨角獸)</span> 盲測勝率 <b>66%</b> · 獲利因子 <b class="cyan">3.48</b></span><span class="pill"><b>#2 ETH</b> <span class="muted">(核心主力)</span> 盲測勝率 <b>61%</b> · 獲利因子 <b class="cyan">3.31</b></span><span class="pill"><b>#3 ENA</b> <span class="muted">(中盤 DeFi)</span> 盲測勝率 <b>52%</b> · 獲利因子 <b class="cyan">2.31</b></span><span class="pill"><b>#4 ZEC</b> <span class="muted">(大深度低相關)</span> 盲測勝率 <b>65%</b> · 獲利因子 <b class="cyan">2.15</b></span><span class="pill"><b>#5 AERO</b> <span class="muted">(薄盤口高爆發)</span> 盲測勝率 <b>63%</b> · 獲利因子 <b class="cyan">2.05</b></span><span class="pill"><b>#6 WIF</b> <span class="muted">(中盤迷因觀察)</span> 盲測勝率 <b>50%</b> · 獲利因子 <b class="cyan">2.02</b></span></div>
             <div class="muted" style="font-size:0.72rem;">IS校準雙軌計分模型（N=1,887 樣本內校準，等級門檻 S≥82 / A≥70 / B≥58 / C<58）：突破組看溫和放量(1.15~1.75x)+懲罰爆量高潮陷阱(70)｜回踩組看放量承接(1.75~2.50x)+較深回撤與順EMA100(70) ＋ 總經/8H等效費率順風(30)</div>
           </div>
         </details>
@@ -561,7 +556,7 @@
             <span><strong>⚡ 下一根 4H 即將觸發預警（Pre-Signal）</strong> <span class="badge badge-amber" style="font-size:0.66rem;padding:1px 6px;">🔥 2 檔距觸發 ≤2.5%</span></span>
             <span class="muted" style="font-size:0.71rem;">已過濾總經禁用方向與已持倉標的｜先做好掛單心理準備</span>
           </div>
-          <div class="ps-list"><span class="ps-chip ps-hot"><b>ENA</b> <span class="muted">(擴充)</span> <b class="pos">多</b> 觸發 <b>$0.1147</b> <span class="amber-txt">差 0.77%</span> <span class="muted" style="font-size:0.69rem;">回踩布林下軌低接</span></span><span class="ps-chip ps-hot"><b>GOLD</b> <span class="muted">(主力)</span> <b class="neg">空</b> 觸發 <b>$3,662.72</b> <span class="amber-txt">差 1.71%</span> <span class="muted" style="font-size:0.69rem;">深反彈 EMA50 做空</span></span><span class="ps-chip"><b>AERO</b> <span class="muted">(擴充)</span> <b class="pos">多</b> 觸發 <b>$0.3682</b> <span class="muted">差 2.95%</span> <span class="muted" style="font-size:0.69rem;">回踩布林下軌低接</span></span><span class="ps-chip"><b>DOGE</b> <span class="muted">(擴充)</span> <b class="neg">空</b> 觸發 <b>$0.05068</b> <span class="muted">差 4.80%</span> <span class="muted" style="font-size:0.69rem;">反彈布林上軌高空</span></span><span class="ps-chip"><b>SOL</b> <span class="muted">(主力)</span> <b class="neg">空</b> 觸發 <b>$61.04</b> <span class="muted">差 5.38%</span> <span class="muted" style="font-size:0.69rem;">反彈布林上軌高空</span></span></div>
+          <div class="ps-list"><span class="ps-chip ps-hot"><b>ENA</b> <span class="muted">(擴充)</span> <b class="pos">多</b> 觸發 <b>$0.1147</b> <span class="amber-txt">差 0.77%</span> <span class="muted" style="font-size:0.69rem;">回踩布林下軌低接</span></span><span class="ps-chip ps-hot"><b>GOLD</b> <span class="muted">(主力)</span> <b class="neg">空</b> 觸發 <b>$3,662.72</b> <span class="amber-txt">差 1.71%</span> <span class="muted" style="font-size:0.69rem;">深反彈 EMA50 做空</span></span><span class="ps-chip"><b>NEAR</b> <span class="muted">(擴充)</span> <b class="pos">多</b> 觸發 <b>$2.048</b> <span class="muted">差 2.64%</span> <span class="muted" style="font-size:0.69rem;">底部極端超賣觸下軌收陽快多(RSI≤32)</span></span><span class="ps-chip"><b>AERO</b> <span class="muted">(擴充)</span> <b class="pos">多</b> 觸發 <b>$0.3682</b> <span class="muted">差 2.95%</span> <span class="muted" style="font-size:0.69rem;">回踩布林下軌低接</span></span><span class="ps-chip"><b>WIF</b> <span class="muted">(擴充)</span> <b class="pos">多</b> 觸發 <b>$0.1012</b> <span class="muted">差 4.00%</span> <span class="muted" style="font-size:0.69rem;">底部極端超賣觸下軌收陽快多(RSI≤32)</span></span></div>
         </div>
         
 
@@ -571,31 +566,40 @@
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <h2>📊 總經變動快報（對比上根 4H 收盤）</h2>
           <span class="pill" style="font-size:0.72rem;padding:2px 9px;">對比：<strong>上根 4H (12-23 00:00)</strong></span>
-          <span class="badge badge-amber" style="font-size:0.72rem;padding:2px 8px;">➡️ 與上根 4H (12-23 00:00)持平（維持偏空）</span>
+          <span class="badge badge-red" style="font-size:0.72rem;padding:2px 8px;">⬇️ 比上根 4H (12-23 00:00)更空（壓力擴大）</span>
         </div>
         <button type="button" class="btn" onclick="switchTab('macro', true)">看完整總經與泡泡圖 ›</button>
       </div>
       <div class="grid-3 macro-mini-grid">
         <div class="macro-mini-tile" style="border-top-color:var(--red);">
           <div class="mm-head"><span>🌐 幣圈／美股總經</span><span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 6px;">🐟 震盪收割檔</span></div>
-          <div class="mm-main"><span class="badge badge-red" style="font-size:0.76rem;padding:2px 8px;">🔴 偏空</span> <span class="muted" style="font-size:0.86rem;">-4.67</span> <span class="muted">→</span> <strong class="neg" style="font-size:1.18rem;">-4.67</strong> <span class="muted" style="font-size:0.78rem;font-weight:700;">(+0.00)</span></div>
+          <div class="mm-main"><span class="badge badge-red" style="font-size:0.76rem;padding:2px 8px;">🔴 偏空</span> <span class="muted" style="font-size:0.86rem;">-4.67</span> <span class="muted">→</span> <strong class="neg" style="font-size:1.18rem;">-5.29</strong> <span class="neg" style="font-size:0.78rem;font-weight:700;">(-0.62)</span></div>
           <div class="mm-sub">總經評分 <b>-1.5/±8</b>（多空雙向）· VIX <b>17.0</b> · 2026-12-21</div>
         </div>
-        <div class="macro-mini-tile" style="border-top-color:var(--red);">
-          <div class="mm-head"><span>🛢️ WTI 原油（油價先行錨）</span><span class="score-pill neg" style="font-size:0.65rem;padding:1px 6px;">貢獻 -0.5分</span></div>
-          <div class="mm-main"><strong class="neg" style="font-size:1.30rem;">$81.94</strong> <span class="muted" style="font-size:0.75rem;">4H 持平 · 近5日 <b class="neg">+5.7%</b></span></div>
-          <div class="mm-sub"><b class="neg">高油價推升通膨・偏空</b> · 年內位階 <b>33%</b></div>
+        <div class="macro-mini-tile" style="border-top-color:var(--amber);">
+          <div class="mm-head"><span>🛢️ WTI 原油（油價先行錨）</span><span class="score-pill neu" style="font-size:0.65rem;padding:1px 6px;">貢獻 -0.5分</span></div>
+          <div class="mm-main"><strong class="neu" style="font-size:1.30rem;">$77.73</strong> <span class="pos" style="font-size:0.76rem;font-weight:700;">上根 $81.94 → -4.21</span></div>
+          <div class="mm-sub"><b class="neu">偏高觀察・留意通膨黏性</b> · 年內位階 <b>19%</b></div>
         </div>
         
         <div class="macro-mini-tile" style="border-top-color:#eab308;">
           <div class="mm-head"><span>🥇 黃金專屬總經</span><span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 6px;">🐟 黃金震盪區間 0.48R</span></div>
-          <div class="mm-main"><span class="badge badge-red" style="font-size:0.76rem;padding:2px 8px;">黃金空頭壓制（禁逆勢多）</span> <strong>-3.50</strong><span class="muted" style="font-size:0.73rem;">/±8</span></div>
-          <div class="mm-sub">10Y實質 <b>2.76%</b> · DXY <b>106.2</b> · 位階 <b>10%</b></div>
+          <div class="mm-main"><span class="badge badge-amber" style="font-size:0.76rem;padding:2px 8px;">黃金中性雙向（含預期鈍化）</span> <strong>-0.50</strong><span class="muted" style="font-size:0.73rem;">/±8</span> <span class="pos" style="font-size:0.75rem;font-weight:700;">(-3.5 → -0.5)</span></div>
+          <div class="mm-sub">10Y實質 <b>2.84%</b> · DXY <b>106.2</b> · 位階 <b>10%</b></div>
         </div>
         
       </div>
-      <div class="diff-flat-note">✅ 本根 4H 各項核心總經指標與 上根 4H (12-23 00:00) 持平（無新增突發變動）</div>
-      <div class="diff-unchanged-line"><span class="muted">無變動：</span><span>WTI 原油（油價） <b>$81.94</b></span> · <span>CPI 通膨年增率 <b>3.00%</b></span> · <span>10Y 實質利率 <b>2.76%</b></span> · <span>CME 加息機率 <b>100%</b></span> · <span>高收益債 HY 利差 <b>3.25%</b></span> · <span>美元指數 DXY <b>106.16</b></span> · <span>VIX 恐慌指數 <b>17.00</b></span> · <span>Fed 官員語氣 <b>1.56</b></span> · <span>黃金總經分數 <b>-3.50分</b></span></div>
+      
+        <div class="table-wrap" style="margin-top:10px;">
+          <table class="compact-diff-table">
+            <thead>
+              <tr><th>本根 4H 有變動的指標</th><th>上根 4H (12-23 00:00)</th><th>本次 4H</th><th>變化</th><th>市場解讀</th></tr>
+            </thead>
+            <tbody><tr><td><strong>🛢️ WTI 原油（油價）</strong></td><td class="muted">$81.94</td><td><strong>$77.73</strong></td><td><strong class="pos">-4.21</strong></td><td class="pos" style="font-size:0.76rem;">🟢 緩和（通膨成本舒緩）</td></tr><tr><td><strong>CPI 通膨年增率</strong></td><td class="muted">3.00%</td><td><strong>3.73%</strong></td><td><strong class="neg">+0.73%</strong></td><td class="neg" style="font-size:0.76rem;">🔴 更空（通膨壓力上升）</td></tr><tr><td><strong>10Y 實質利率</strong></td><td class="muted">2.76%</td><td><strong>2.84%</strong></td><td><strong class="neg">+0.08%</strong></td><td class="neg" style="font-size:0.76rem;">🔴 更空（壓抑風險資產與黃金）</td></tr><tr><td><strong>CME 加息機率</strong></td><td class="muted">100%</td><td><strong>84%</strong></td><td><strong class="pos">-16%</strong></td><td class="pos" style="font-size:0.76rem;">🟢 緩和（加息壓力緩和）</td></tr><tr><td><strong>高收益債 HY 利差</strong></td><td class="muted">3.25%</td><td><strong>3.57%</strong></td><td><strong class="neg">+0.32%</strong></td><td class="neg" style="font-size:0.76rem;">🔴 更空（信用避險升溫）</td></tr><tr><td><strong>🥇 黃金總經分數</strong></td><td class="muted">-3.50分</td><td><strong>-0.50分</strong></td><td><strong class="pos">+3.00分</strong></td><td class="pos" style="font-size:0.76rem;">🟢 緩和（黃金環境轉強）</td></tr></tbody>
+          </table>
+        </div>
+        
+      <div class="diff-unchanged-line"><span class="muted">無變動：</span><span>美元指數 DXY <b>106.16</b></span> · <span>VIX 恐慌指數 <b>17.00</b></span> · <span>Fed 官員語氣 <b>1.56</b></span></div>
       
       <div class="macro-causal-chain-box" id="macro-causal-chain-box">
         <div class="fwd-head">
@@ -611,17 +615,17 @@
             <span class="cs-title">① 源頭物價 → 預判CPI</span>
             <span class="badge badge-green" style="font-size:0.64rem;padding:1px 6px;">🟢 源頭已降溫</span>
           </div>
-          <div class="cs-metrics">WTI <b>$81.9</b> (-21%距60高)<br>CPI <b>3.00%</b> · T5Y <b>2.25%</b></div>
-          <div class="cs-ded">WTI 自60日高點跌 -21.3% 至 $81.9、5Y通膨壓回 2.25%，預告未來 1~2 月 CPI 退潮</div>
+          <div class="cs-metrics">WTI <b>$77.7</b> (-29%距60高)<br>CPI <b>3.73%</b> · T5Y <b>2.13%</b></div>
+          <div class="cs-ded">WTI 自60日高點跌 -29.2% 至 $77.7、5Y通膨壓回 2.13%，預告未來 1~2 月 CPI 退潮</div>
         </div>
         
         <div class="chain-step">
           <div class="cs-top">
             <span class="cs-title">② 就業景氣 → Fed空間</span>
-            <span class="badge badge-red" style="font-size:0.64rem;padding:1px 6px;">🔴 過熱撐升息</span>
+            <span class="badge badge-amber" style="font-size:0.64rem;padding:1px 6px;">🟡 降溫但仍穩</span>
           </div>
-          <div class="cs-metrics">非農3均 <b>+100k</b> · 失業 <b>4.1%</b><br>10Y-2Y曲線 <b>+0.00%</b></div>
-          <div class="cs-ded">非農3月均 +100k、失業率 4.1%，強勁就業給足 Fed 升息底氣</div>
+          <div class="cs-metrics">非農3均 <b>+47k</b> · 失業 <b>4.0%</b><br>10Y-2Y曲線 <b>+0.16%</b></div>
+          <div class="cs-ded">非農 +47k（已離過熱）、失業率 4.0% 穩健，暫無衰退迫降壓力</div>
         </div>
         
         <div class="chain-step">
@@ -629,8 +633,8 @@
             <span class="cs-title">③ 美債收益率 → 估值錨</span>
             <span class="badge badge-red" style="font-size:0.64rem;padding:1px 6px;">🔴 高息壓估值</span>
           </div>
-          <div class="cs-metrics">2Y-FF <b>+1.01%</b> · 10Y <b>5.01%</b><br><b>10Y實質 2.76%</b> · CME +2.7碼</div>
-          <div class="cs-ded">10Y實質 2.76%＋2Y-FF +1.01% 高企，大幅墊高無息資產（BTC/黃金）持有成本</div>
+          <div class="cs-metrics">2Y-FF <b>+0.67%</b> · 10Y <b>5.01%</b><br><b>10Y實質 2.84%</b> · CME +2.2碼</div>
+          <div class="cs-ded">10Y實質 2.84%＋2Y-FF +0.67% 高企，大幅墊高無息資產（BTC/黃金）持有成本</div>
         </div>
         
         <div class="chain-step">
@@ -638,8 +642,8 @@
             <span class="cs-title">④ 美元×信用VIX → 流動性</span>
             <span class="badge badge-red" style="font-size:0.64rem;padding:1px 6px;">🔴 強美元吸血</span>
           </div>
-          <div class="cs-metrics"><b>DXY 106.2</b> (94%位階)<br>HY <b>3.25%</b> · VIX <b>17.0</b></div>
-          <div class="cs-ded">高美債利差吸金推升 DXY (106.2)，疊加 HY 利差 3.25% 偏緊，壓抑風險資產反彈</div>
+          <div class="cs-metrics"><b>DXY 106.2</b> (94%位階)<br>HY <b>3.57%</b> · VIX <b>17.0</b></div>
+          <div class="cs-ded">高美債利差吸金推升 DXY (106.2)，疊加 HY 利差 3.57% 偏緊，壓抑風險資產反彈</div>
         </div>
         
         <div class="chain-step">
@@ -651,10 +655,10 @@
           <div class="cs-ded">BTC 已宣洩至地板區 (9%、20日 -26.0%)；債市仍在反映舊通膨，先盯反轉拼圖</div>
         </div>
         </div>
-        <div class="fwd-body" style="margin-top:7px;">源頭油價已自 60 日高點大跌 -21.3% 至 $81.9（預告未來 1~2 月通膨降溫），但美債 10Y 實質利率 (2.76%) 與強美元 DXY (106.2) 仍在滯後收水。此時在地板區追空勝率遞減，重點盯緊下面 3 塊「反轉大底拼圖」何時湊齊！</div>
+        <div class="fwd-body" style="margin-top:7px;">源頭油價已自 60 日高點大跌 -29.2% 至 $77.7（預告未來 1~2 月通膨降溫），但美債 10Y 實質利率 (2.84%) 與強美元 DXY (106.2) 仍在滯後收水。此時在地板區追空勝率遞減，重點盯緊下面 3 塊「反轉大底拼圖」何時湊齊！</div>
         <div class="chain-puzzle-row">
           <span class="muted" style="font-size:0.73rem;font-weight:700;">🧩 下一輪大底反轉 3 塊拼圖進度：</span>
-          <span class="badge badge-green" style="font-size:0.71rem;padding:2px 8px;">✅ 1. 源頭已降溫（WTI 距高點 -21% · T5Y 2.25%）</span><span class="badge badge-amber" style="font-size:0.71rem;padding:2px 8px;">🟡 2. 就業臨界（非農 +100k · 看失業率 &gt;4.2%）</span><span class="badge badge-slate" style="font-size:0.71rem;padding:2px 8px;">⏳ 3. 等債市與美元放手（10Y實質 &lt;2.50% · 2Y-FF &lt;+0.35% · DXY &lt;103.5）</span>
+          <span class="badge badge-green" style="font-size:0.71rem;padding:2px 8px;">✅ 1. 源頭已降溫（WTI 距高點 -29% · T5Y 2.13%）</span><span class="badge badge-amber" style="font-size:0.71rem;padding:2px 8px;">🟡 2. 就業臨界（非農 +47k · 看失業率 &gt;4.2%）</span><span class="badge badge-slate" style="font-size:0.71rem;padding:2px 8px;">⏳ 3. 等債市與美元放手（10Y實質 &lt;2.50% · 2Y-FF &lt;+0.35% · DXY &lt;103.5）</span>
         </div>
         <details class="chain-guide">
           <summary>📖 白話秒懂：油價 ➔ CPI ➔ 非農 ➔ 美債收益率 ➔ 美元 DXY ➔ HY利差/VIX 怎麼環環相扣？</summary>
@@ -672,7 +676,7 @@
         <div class="fwd-head">
           <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
             <strong>🥇 黃金專屬 5 步大局因果推演（1~3 個月宏觀週期・與幣圈脫鉤）</strong>
-            <span class="badge badge-amber" style="font-size:0.73rem;padding:2px 9px;">🟧 劇本：黃金緊縮主跌末段・低位雙向震盪築底</span>
+            <span class="badge badge-slate" style="font-size:0.73rem;padding:2px 9px;">⚖️ 劇本：黃金大週期過渡震盪期</span>
           </div>
           <span class="muted" style="font-size:0.72rem;">油價/通膨 → 就業 → 10Y實質利率 → 美元/避險分流 → 黃金位階</span>
         </div>
@@ -682,17 +686,17 @@
             <span class="cs-title">① 源頭通膨 → 利率預期</span>
             <span class="badge badge-green" style="font-size:0.64rem;padding:1px 6px;">🟢 源頭已降溫</span>
           </div>
-          <div class="cs-metrics">WTI <b>$81.9</b> (-21%距60高)<br>CPI <b>3.00%</b> · T5Y <b>2.25%</b></div>
-          <div class="cs-ded">WTI 距60高點 -21.3%（$81.9）、T5Y 2.25%，預告未來 1~2 月通膨壓力降溫，利好利率鬆綁預期</div>
+          <div class="cs-metrics">WTI <b>$77.7</b> (-29%距60高)<br>CPI <b>3.73%</b> · T5Y <b>2.13%</b></div>
+          <div class="cs-ded">WTI 距60高點 -29.2%（$77.7）、T5Y 2.13%，預告未來 1~2 月通膨壓力降溫，利好利率鬆綁預期</div>
         </div>
         
         <div class="chain-step">
           <div class="cs-top">
             <span class="cs-title">② 就業景氣 → 避險/降息</span>
-            <span class="badge badge-red" style="font-size:0.64rem;padding:1px 6px;">🔴 過熱撐升息</span>
+            <span class="badge badge-amber" style="font-size:0.64rem;padding:1px 6px;">🟡 降溫但仍穩</span>
           </div>
-          <div class="cs-metrics">非農3均 <b>+100k</b> · 失業 <b>4.1%</b><br>10Y-2Y曲線 <b>+0.00%</b></div>
-          <div class="cs-ded">非農3均 +100k、失業 4.1%，強就業撐住高利率，削弱降息與避險買金動能</div>
+          <div class="cs-metrics">非農3均 <b>+47k</b> · 失業 <b>4.0%</b><br>10Y-2Y曲線 <b>+0.16%</b></div>
+          <div class="cs-ded">非農 +47k、失業率 4.0%，尚無衰退避險潮，黃金仍由實質利率主導</div>
         </div>
         
         <div class="chain-step">
@@ -700,8 +704,8 @@
             <span class="cs-title">③ 10Y實質利率 → 黃金核心錨</span>
             <span class="badge badge-red" style="font-size:0.64rem;padding:1px 6px;">🔴 實質高息壓金</span>
           </div>
-          <div class="cs-metrics"><b>DFII10 2.76%</b> (MA20 2.71%)<br>2Y-FF <b>+1.01%</b> · CME +2.7碼</div>
-          <div class="cs-ded">10Y實質 2.76%（高於MA20 2.71%）大幅拉高黃金無息持有成本</div>
+          <div class="cs-metrics"><b>DFII10 2.84%</b> (MA20 2.84%)<br>2Y-FF <b>+0.67%</b> · CME +2.2碼</div>
+          <div class="cs-ded">10Y實質 2.84%（高於MA20 2.84%）大幅拉高黃金無息持有成本</div>
         </div>
         
         <div class="chain-step">
@@ -709,23 +713,23 @@
             <span class="cs-title">④ 美元×避險分流 → 吸血/買金</span>
             <span class="badge badge-red" style="font-size:0.64rem;padding:1px 6px;">🔴 強美元吸血</span>
           </div>
-          <div class="cs-metrics"><b>DXY 106.2</b> (MA50 103.5)<br>VIX <b>17.0</b> · HY <b>3.20%</b></div>
+          <div class="cs-metrics"><b>DXY 106.2</b> (MA50 103.5)<br>VIX <b>17.0</b> · HY <b>3.57%</b></div>
           <div class="cs-ded">DXY 106.2 站穩 MA20/MA50 (103.5) 吸金，美元計價黃金承受流動性抽乾壓力</div>
         </div>
         
         <div class="chain-step">
           <div class="cs-top">
             <span class="cs-title">⑤ 黃金位階 → 大局戰略</span>
-            <span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 6px;">🟠 地板雙向震盪</span>
+            <span class="badge badge-slate" style="font-size:0.64rem;padding:1px 6px;">⚪ 中段震盪</span>
           </div>
           <div class="cs-metrics">GC=F <b>$3,636</b> (<b>10%</b>位階)<br>20日漲跌 <b>+3.4%</b></div>
-          <div class="cs-ded">黃金自身已跌至 10% 地板（20日 +3.4%）；債市滯後收水，停用追空改雙向收割</div>
+          <div class="cs-ded">黃金位階 10%（20日 +3.4%），實質利率與避險分流未形成單邊共振</div>
         </div>
         </div>
-        <div class="fwd-body" style="margin-top:7px;">源頭油價已自 60 日高點大跌 -21.3% 至 $81.9，但 10Y 實質利率 (2.76%) 與 DXY (106.2) 仍在滯後壓盤。黃金自身 120 日位階已到 10% 地板區，系統自動切換為「雙向區間震盪」：底部超賣觸下軌收陽快多（0.48R收割）＋ 反彈 EMA50 高空（0.48R收割），停用低位追破底空！</div>
+        <div class="fwd-body" style="margin-top:7px;">黃金目前未處於單邊極端宏觀共振（既非純避險爆發也非高位緊縮見頂），維持紀律以 4H 結構與 0.48R 戰術收割檔應對，靜待實質利率與美元表態。</div>
         <div class="chain-puzzle-row">
-          <span class="muted" style="font-size:0.73rem;font-weight:700;">🧩 黃金下一輪大底反轉 3 塊拼圖：</span>
-          <span class="badge badge-green" style="font-size:0.71rem;padding:2px 8px;">✅ 1. 源頭已降溫（WTI 距60高 -21% · T5Y 2.25%）</span><span class="badge badge-amber" style="font-size:0.71rem;padding:2px 8px;">🟡 2. 實質利率5日拐點（目前 2.76% · 5日 +0.12% · 看跌破 MA20 2.71%）</span><span class="badge badge-slate" style="font-size:0.71rem;padding:2px 8px;">⏳ 3. 等美元鬆手或避險接力（DXY &lt;103.5 或 VIX/HY 激發純避險買金）</span>
+          <span class="muted" style="font-size:0.73rem;font-weight:700;">🧩 黃金下個單邊大週期觸發拼圖：</span>
+          <span class="badge badge-slate" style="font-size:0.71rem;padding:2px 8px;">① 實質利率：DFII10 2.84% vs MA20 (2.84%)</span><span class="badge badge-slate" style="font-size:0.71rem;padding:2px 8px;">② 美元結構：DXY 106.2 vs MA50 (103.5)</span><span class="badge badge-slate" style="font-size:0.71rem;padding:2px 8px;">③ 位階與避險：黃金 10% · VIX 17.0</span>
         </div>
         <details class="chain-guide">
           <summary>📖 白話秒懂：為什麼黃金有時跟幣圈一起跌，有時卻脫鉤大漲？</summary>
@@ -753,7 +757,7 @@
       <div class="ne-event-bar">
         <div class="ne-event-title-wrap">
           <div class="ne-title">美國核心 PCE 物價指數年增率（聯準會最愛通膨指標）</div>
-          <div class="ne-time">週三 2026-12-23 21:30 UTC+8 ｜ 倒數 <strong id="next-event-countdown" class="amber-txt" data-target-ms="1798032600000">17小時 27分</strong></div>
+          <div class="ne-time">週三 2026-12-23 21:30 UTC+8 ｜ 倒數 <strong id="next-event-countdown" class="amber-txt" data-target-ms="1798032600000">16小時 32分</strong></div>
           <div class="muted" style="font-size:0.75rem;margin-top:4px;">📌 聯準會官方設定 2% 通膨目標所直接採用的個人消費支出核心物價年增率。</div>
         </div>
         <div class="ne-nums">
@@ -761,13 +765,25 @@
           <div class="ne-num-item"><span>前值</span><strong>3.3%</strong></div>
         </div>
       </div>
-      <div class="ne-context"><strong>盤面脈絡：</strong>BTC 120日位階 <b>9%</b>（20日 <b>-26.0%</b>） · CME 加息機率 <b>100%</b> · DXY <b>106.2</b> · 10Y實質 <b>2.76%</b> · 🛢️ WTI油價 <b>$81.94</b> · 黃金位階 <b>10%</b><br><span style="color:#e2e8f0;">空頭已提前大幅宣洩（低位擁擠），一旦數據<b>低於預期或未惡化</b>，容易引爆空頭回補急彈；但若高於預期仍會破底加速。</span></div>
-      <div class="ne-frontrun-bar"><strong>⚡ 大局週期視角 × 公布前偷跑推斷：</strong>大局已進入「緊縮主跌末段」（WTI 距高點 -21%、BTC 已跌至 9% 地板）；市場對高通膨已高度定價，若本次數據未超預期惡化，配合能源降溫預期將加速醞釀空頭回補與築底。<br><strong>🥇 黃金大局視角：</strong>黃金已處「主跌末段地板區」（位階 10%）：重大通膨數據前傾向雙向區間震盪，低位追空勝率遞減；若數據未超預期惡化且實質利率轉跌，易觸發空頭回補快反彈。</div>
+      <div class="ne-context"><strong>盤面脈絡：</strong>BTC 120日位階 <b>9%</b>（20日 <b>-26.0%</b>） · CME 加息機率 <b>84%</b> · DXY <b>106.2</b> · 10Y實質 <b>2.84%</b> · 🛢️ WTI油價 <b>$77.73</b> · 黃金位階 <b>10%</b><br><span style="color:#e2e8f0;">空頭已提前大幅宣洩（低位擁擠），一旦數據<b>低於預期或未惡化</b>，容易引爆空頭回補急彈；但若高於預期仍會破底加速。</span></div>
+      <div class="ne-frontrun-bar"><strong>⚡ 大局週期視角 × 公布前偷跑推斷：</strong>大局已進入「緊縮主跌末段」（WTI 距高點 -29%、BTC 已跌至 9% 地板）；市場對高通膨已高度定價，若本次數據未超預期惡化，配合能源降溫預期將加速醞釀空頭回補與築底。<br><strong>🥇 黃金大局視角：</strong>黃金處「大週期過渡震盪期」（位階 10%）：重大數據前易壓縮區間，等待實質利率與 DXY 給出突破方向。</div>
       
+      <div class="ne-preest-box" id="event-inflation-preestimate">
+        <div class="ne-preest-head">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <strong>🛢️ 油價 × 核心CPI 量化落點預估（11 月核心 PCE 年增）</strong>
+            <span class="badge badge-amber" style="font-size:0.71rem;padding:2px 8px;">🟡 符合～略低於預期（僅限短線反抽・絕對值仍處通膨高位）</span>
+          </div>
+          <span class="ne-preest-range">推估落點 <strong class="cyan">3.3% ～ 3.4%</strong></span>
+        </div>
+        <div class="ne-preest-body">核心 PCE 剔除直接油價，且本份為 11 月 數據（近期 WTI 跌至 $77.7 尚未計入，要下個月才會反映）；前 1~2 月油價曾升至 $97～$102 透過運費／機票間接推升 11 月核心 CPI 年增至 2.93% (+0.06%)，但當月核心月增已放緩至 +0.24%（前月 +0.30%），月均油價亦自 $102.1 回落至 $89.4 (-12.4%)，二次惡化壓力收斂。</div>
+        <div class="ne-preest-verdict">模型量化推估落點約 3.34%（區間 3.3% ～ 3.4%），對比市場預期 3.4%（前值 3.3%），整體偏向「符合 3.4% ～ 略低・但仍處高位」；爆表 ≥3.5% 的尾部風險約 20~25%（須防醫療／金融服務細項意外跳升）。 ⚠️ 結構提醒（預期較前值 3.3% 再墊高）：即便符合或略低於預期，絕對水準仍遠高於 Fed 2% 目標（屬高通膨壓制區），最多觸發短線「沒爆表」空頭回補反抽，不代表中線轉多（幣圈與黃金反彈至均線仍須防壓制）。</div>
+      </div>
+        
       <div class="scenario-grid">
         <div class="sc-card sc-bull">
           <div class="sc-head">🟢 利多情境 <span>&lt; 3.4%</span></div>
-          <div class="sc-body">低於預期但絕對水準仍處通膨高位（搭配目前油價 $81.9，油價偏高需防能源外溢推升黏性） → <b>短線「沒爆表」空頭回補急彈</b>（幣圈與黃金反抽），<b>並非中線結構轉多</b>。操作：有賺分批鎖盈，等 4H 收盤站穩均線確認再評估，不追瞬間長紅。</div>
+          <div class="sc-body">低於預期但絕對水準仍處通膨高位（搭配目前油價 $77.7，油價暫未失控） → <b>短線「沒爆表」空頭回補急彈</b>（幣圈與黃金反抽），<b>並非中線結構轉多</b>。操作：有賺分批鎖盈，等 4H 收盤站穩均線確認再評估，不追瞬間長紅。</div>
         </div>
         <div class="sc-card sc-neu">
           <div class="sc-head">🟡 符合預期 <span>= 3.4%</span></div>
@@ -802,10 +818,10 @@
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub">策略：雙檔開倉｜大魚：COMEX有效盤突破(20)+蓄力 · 震盪空：EMA50深回踩高空｜黃金專屬5環大局因果前瞻解鎖（脫鉤BTC）</div>
               <div style="margin-top:5px;font-size:0.74rem;"><span class="badge badge-cyan" style="font-size:0.68rem;padding:2px 7px;">🐟 黃金震盪區間檔｜開倉：底部超賣快多／反彈EMA50高空｜止盈：0.48R減半·1.45R全平·4根停滯收割</span></div>
-              <div style="margin-top:5px;font-size:0.74rem;">🥇 黃金專屬風向：<span class="badge badge-red" style="font-size:0.68rem;padding:1px 6px;">黃金空頭壓制（禁逆勢多） (-3.50分)</span></div>
-              <div id="gold-chop-range-box" style="margin-top:6px;padding:6px 9px;border-radius:8px;background:rgba(56,189,248,0.09);border:1px solid rgba(56,189,248,0.35);font-size:0.73rem;color:#bae6fd;line-height:1.48;">🛑 實質利率5日急升＋強美元（暫停低位抄底快多） ｜ 🔴 反彈 EMA50 高空 $3,662.72 收陰(0.48R) ｜ 🐋 站上 EMA100 $3,684.79 且 EMA21&gt;EMA50 釋放多頭大魚</div>
+              <div style="margin-top:5px;font-size:0.74rem;">🥇 黃金專屬風向：<span class="badge badge-amber" style="font-size:0.68rem;padding:1px 6px;">黃金中性雙向（含預期鈍化） (-0.50分)</span></div>
               
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>65.5%</b> · 盈虧比 <b>0.72</b> · 獲利因子 <b>1.34</b></div>
+              
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>72.4%</b> · 盈虧比 <b>0.68</b> · 獲利因子 <b>1.75</b></div>
             </div>
             
           
@@ -818,8 +834,8 @@
               <span>短期均線 EMA21 <b>$3,637.23</b></span>
               <span>中期均線 EMA50 <b>$3,662.72</b></span>
               <span>多空生命線 EMA100 <b>$3,684.79</b></span>
-              <span>8H 等效資金費率 <b>+0.0040%</b></span>
-              <span>市場未平倉量 <b>$120.08M</b></span>
+              <span>8H 等效資金費率 <b>+0.0080%</b></span>
+              <span>市場未平倉量 <b>$120.64M</b></span>
               <span>交易標的代號 <b>XAU-USDT-SWAP</b></span>
             </div>
           </details>
@@ -847,7 +863,7 @@
               
               
               
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>51.2%</b> · 盈虧比 <b>1.74</b> · 獲利因子 <b>1.77</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>52.4%</b> · 盈虧比 <b>1.63</b> · 獲利因子 <b>1.74</b></div>
             </div>
             
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-red" style="font-size:0.63rem;padding:1px 5px;">📉 ETF資金流出</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMiygFBVV95cUxPMHB5czNZWkFWQk44WEo5MHFXN2lVV2QwSzVKT3VuOEhMWVVBVHlSVTI0SU1iU0l4YmtPRTZVZ1RiaWc2TlBGRklMMVNlbWc3UTNjZ3JkUHpoMzdvbzAxRU5xVVYtdHRnb3pTZFlJd3hDeXVaSDJSX2FMaXNBT3otVXVCNG4yTVJnWTZvZXRkRTVWV200MUN5V1lOeU4tZmFITXlKLTRiUVZFRHRiNTFubDU5MEdldzd2ZVl2LVY0MzViVTVFODZmMHNn?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Solana Price Forecast — SOL-USD ($57.17) $63 Upside Target on Alpenglow, Quantum Roa…</a><span class="muted" style="font-size:0.68rem;"> · 12-22 05:25</span></div><div class="cat-memo muted">📌 高吞吐銷毀部分手續費 + 動態通膨遞減｜核心催化：SIMD 通膨減量投票、Firedancer 升級、ETF 審查</div></div>
@@ -860,8 +876,8 @@
               <span>短期均線 EMA21 <b>$58.13</b></span>
               <span>中期均線 EMA50 <b>$58.09</b></span>
               <span>多空生命線 EMA100 <b>$59.55</b></span>
-              <span>8H 等效資金費率 <b>+0.0028%</b></span>
-              <span>市場未平倉量 <b>$160.89M</b></span>
+              <span>8H 等效資金費率 <b>+0.0046%</b></span>
+              <span>市場未平倉量 <b>$161.01M</b></span>
               <span>交易標的代號 <b>SOL-USDT-SWAP</b></span>
             </div>
           </details>
@@ -889,10 +905,10 @@
               
               
               
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>58.1%</b> · 盈虧比 <b>2.12</b> · 獲利因子 <b>2.88</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>60.7%</b> · 盈虧比 <b>2.17</b> · 獲利因子 <b>3.31</b></div>
             </div>
             
-          <div class="cat-inline"><div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div><div class="cat-memo muted">📌 EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div></div>
+          <div class="cat-inline"><div class="cat-warn">⚠️ <b>反向催化警示</b>：目前偏<b>做空</b>訊號，但近期偵測到「<b>⚡ 升級/ETF/合作</b>」（12-22 20:27），請留意逆勢軋空／拋壓！</div><div class="cat-news-row"><span class="badge badge-green" style="font-size:0.63rem;padding:1px 5px;">⚡ 升級/ETF/合作</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMi2wFBVV95cUxOd2wyeHRrUmM3RUFHQkxqRWtfOEZsRmVHT0ZZV0VjTzh0UlFPb21Ba2VvRHZHQ0tWSlRlTE1PbW85X09xa0JIRHNqRGhtdkg2ZEdCbUlHenZSeEtkWnF3TmpOUlJ0cmlyN3ZTSmpaQUt1RlNzcWhOUVF6NUg1aFpSRlRNNmhib3FMbHNfdTF0VDhNYjNlRXBrSXdLeGJhbENNUUd3YXUwNjZHWU1ORlh4UGtLd3Btd3Z1LURXVkpTWmNOSzIzQjN6WVdzSkh6WkxfbEppTjJxdHhpVjA?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum Price Forecast: ETH correction extends below $1,500 despite spot ETF inflow…</a><span class="muted" style="font-size:0.68rem;"> · 12-22 20:27</span></div><div class="cat-memo muted">📌 EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div></div>
           <details class="tech-details">
             <summary>📊 點擊展開技術指標與白話數據解讀</summary>
             <div class="ind-strip">
@@ -902,8 +918,8 @@
               <span>短期均線 EMA21 <b>$1,494.85</b></span>
               <span>中期均線 EMA50 <b>$1,484.81</b></span>
               <span>多空生命線 EMA100 <b>$1,497.52</b></span>
-              <span>8H 等效資金費率 <b>+0.0033%</b></span>
-              <span>市場未平倉量 <b>$1.01B</b></span>
+              <span>8H 等效資金費率 <b>+0.0028%</b></span>
+              <span>市場未平倉量 <b>$989.98M</b></span>
               <span>交易標的代號 <b>ETH-USDT-SWAP</b></span>
             </div>
           </details>
@@ -920,11 +936,11 @@
               </div>
               <div class="btc-right">
                 <span>趨勢：<strong class="neg">偏空（低於 EMA100）</strong></span>
-                <span>費率 <b>+0.0064%</b></span>
-                <span>OI <b>$1.42B</b></span>
+                <span>費率 <b>+0.0077%</b></span>
+                <span>OI <b>$1.45B</b></span>
                 <span class="muted">（僅觀察不開單）</span>
               </div>
-              <div style="width:100%;margin-top:4px;"><div class="cat-inline"><div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div><div class="cat-memo muted">📌 總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置</div></div></div>
+              <div style="width:100%;margin-top:4px;"><div class="cat-inline"><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMihgJBVV95cUxQLUJlT2VULWlJQUQtNFRFQ3YwMjByUmxSeGRGeVN2Sm5FdEV5STl2NFFfSlFYak1GcHplQ0lnd3pEWUJqZWY0SG1Wa0E4UWtyZ1RHZ24zVjVhdG5BWk5STVNBTWdDdkVOdG1UZFpGQV9ra0Jmb1o3cFNjbjFNQUJ3T2lMZXR3RVY2Q2VDa3I4M3VfbHdJQXZBVnBKbVFUT0FSQXdZS2pQcThUR3ZPM3VheXNqUDA5Z2hpUkdxQzNyZ0w4SjlvamM4cDcyaVFLODVKbV9SN3UxMy1VX0RvVTZ4VG9Db09RbUxqRkdFLUtRZWhRalh3M1FJcjJ2SnVsZjBwVzc0SUx30gGLAkFVX3lxTFA2dHNRZHV2NWxGVURWbnRua2tMa1JpNXZ5ZFp2ZWZMYkZqUWQ2QWJxYmJINFpRSEtoa25YMFdmX0N2U2FvNVl0Wl9zNjZpTkJQWjBOcWtwNVoxVXFEZ2FERTNYT2dRSDFSVnE3OVA3Y25nU0FMVGw2LVBkTVlxZG1vUWoyU3BtRS16ZUVEU0V5TFYyTld6MGQ2R203dGhYVXBselhEWnVON2FoR0NnMUhMaHdCQXBDZWJfd1gxbFQwSjBUWEhNMzZqbGhsTFNPa1QzamtwM0NLblRWRFBzLV9LSEpHVjVZdG9KLWVJLXdPa0VrVHpNSHVhRzN5am0wMU1zTzdza1RKVS1Rdw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Own Bitcoin (BTC USD) through an ETF? The year-end tax move direct holders may have,…</a><span class="muted" style="font-size:0.68rem;"> · 12-23 03:54</span></div><div class="cat-memo muted">📌 總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置</div></div></div>
             </div>
             
 
@@ -934,8 +950,8 @@
       <button class="tab-btn" id="tab-calendar" onclick="switchTab('calendar')">📅 每日財經與財報日曆 (112)</button>
       <button class="tab-btn" id="tab-arena" onclick="switchTab('arena')">🏆 多策略賽場 (A~P｜14套方案)</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經與恐慌指標 (-1.5分)</button>
-      <button class="tab-btn" id="tab-catalysts" onclick="switchTab('catalysts')">🪙 個別幣事件雷達 (72H:5)</button>
-      <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年盲測驗證 (盲測 +74.7%)</button>
+      <button class="tab-btn" id="tab-catalysts" onclick="switchTab('catalysts')">🪙 個別幣事件雷達 (72H:7)</button>
+      <button class="tab-btn" id="tab-backtest" onclick="switchTab('backtest')">📈 2年盲測驗證 (盲測 +78.9%)</button>
       <button class="tab-btn" id="tab-guide" onclick="switchTab('guide')">📖 指標白話百科與指南</button>
     </div>
 
@@ -1211,7 +1227,7 @@
             </div>
             
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">2年美股盲測 PF 3.89 · 點差 0.9bp · BTC相關 0.34 ｜ 24H成交 $7.01M · 點差 1.6bp ｜ ETF 無單一個股財報雷</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">2年美股盲測 PF 3.89 · 點差 0.9bp · BTC相關 0.34 ｜ 24H成交 $6.89M · 點差 2.6bp ｜ ETF 無單一個股財報雷</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-06-11（1165 根 4H）｜盲測期報酬 <span class="neg"><b>-0.2%</b></span> · 最大回撤 -0.2%</div>
         </div>
         
@@ -1251,7 +1267,7 @@
             </div>
             
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">美股2年+幣安實盤雙盲測皆勝 · 高彈性趨勢 ｜ 24H成交 $2.74M · 點差 0.3bp ｜ 下次財報 2027-01-28</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">美股2年+幣安實盤雙盲測皆勝 · 高彈性趨勢 ｜ 24H成交 $2.60M · 點差 1.5bp ｜ 下次財報 2027-01-28</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-06-11（1165 根 4H）｜盲測期報酬 <span class="pos"><b>+0.4%</b></span> · 最大回撤 -2.1%</div>
         </div>
         
@@ -1278,7 +1294,7 @@
             </div>
             
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">幣安 bStocks 成交王 · 點差 0.8bp · BTC相關 0.38 ｜ 24H成交 $36.97M · 點差 0.7bp ｜ 下次財報 2027-02-25</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">幣安 bStocks 成交王 · 點差 0.8bp · BTC相關 0.38 ｜ 24H成交 $36.62M · 點差 0.7bp ｜ 下次財報 2027-02-25</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-06-11（1165 根 4H）｜盲測期報酬 <span class="pos"><b>+0.0%</b></span> · 最大回撤 0.0%</div>
         </div>
         
@@ -1305,7 +1321,7 @@
             </div>
             
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">點差僅 0.3bp · BTC相關性僅 0.29 極佳分散 ｜ 24H成交 $5.93M · 點差 0.3bp ｜ 下次財報 2027-02-04</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">點差僅 0.3bp · BTC相關性僅 0.29 極佳分散 ｜ 24H成交 $5.91M · 點差 0.3bp ｜ 下次財報 2027-02-04</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-07-07（1010 根 4H）｜盲測期報酬 <span class="pos"><b>+0.0%</b></span> · 最大回撤 0.0%</div>
         </div>
         
@@ -1326,13 +1342,13 @@
           </div>
           
             <div class="focus-panel focus-wait">
-              <div class="wait-main">💵 帳戶可用本金／總槓桿已達風控上限，暫停新增部位</div>
+              <div class="wait-main">⏱️ 已過 4H 收盤 45 分鐘開倉時效窗（每小時巡檢僅負責止損，不追舊價補單）</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill pos">多頭排列（EMA21 &gt; EMA50｜待回踩收陽確認買入）</span></div>
-              <div class="conf-strip">  <div class="conf-top">    <span>信心指數 <strong class="cyan">67 分</strong> <span class="badge badge-amber" style="font-size:0.68rem;padding:1px 6px;">⚖️ B 級次選</span></span>    <span class="muted" style="font-size:0.73rem;">盲測勝率 <b>0.0%</b> · 盈虧比 <b>0.00</b> · 獲利因子 <b>0.00</b></span>  </div>  <div class="muted" style="font-size:0.72rem;margin-top:4px;">縮量偏弱 0.4x · 深乖離彈性佳(2.6ATR) · 總經中性</div></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>0.0%</b> · 盈虧比 <b>0.00</b> · 獲利因子 <b>0.00</b></div>
             </div>
             
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">美股2年+幣安實盤雙盲測皆正報酬 · 點差 0.7bp ｜ 24H成交 $523.6K · 點差 5.5bp ｜ 下次財報 2027-02-03</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">美股2年+幣安實盤雙盲測皆正報酬 · 點差 0.7bp ｜ 24H成交 $502.8K · 點差 9.0bp ｜ 下次財報 2027-02-03</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-06-23（1094 根 4H）｜盲測期報酬 <span class="pos"><b>+0.0%</b></span> · 最大回撤 0.0%</div>
         </div>
         
@@ -1353,13 +1369,13 @@
           </div>
           
             <div class="focus-panel focus-wait">
-              <div class="wait-main">💵 帳戶可用本金／總槓桿已達風控上限，暫停新增部位</div>
+              <div class="wait-main">⏱️ 已過 4H 收盤 45 分鐘開倉時效窗（每小時巡檢僅負責止損，不追舊價補單）</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill pos">多頭排列（EMA21 &gt; EMA50｜待回踩收陽確認買入）</span></div>
-              <div class="conf-strip">  <div class="conf-top">    <span>信心指數 <strong class="cyan">80 分</strong> <span class="badge badge-blue" style="font-size:0.68rem;padding:1px 6px;">✅ A 級優質</span></span>    <span class="muted" style="font-size:0.73rem;">盲測勝率 <b>0.0%</b> · 盈虧比 <b>0.00</b> · 獲利因子 <b>0.00</b></span>  </div>  <div class="muted" style="font-size:0.72rem;margin-top:4px;">溫和放量確認 1.2x · 健康回踩空間(1.4ATR) · 總經中性</div></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>0.0%</b> · 盈虧比 <b>0.00</b> · 獲利因子 <b>0.00</b></div>
             </div>
             
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">一籃子百大科技股無個股暴雷風險 · 點差 0.6bp ｜ 24H成交 $2.16M · 點差 0.1bp ｜ ETF 無單一個股財報雷</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">一籃子百大科技股無個股暴雷風險 · 點差 0.6bp ｜ 24H成交 $2.20M · 點差 0.1bp ｜ ETF 無單一個股財報雷</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-06-30（1052 根 4H）｜盲測期報酬 <span class="pos"><b>+0.0%</b></span> · 最大回撤 0.0%</div>
         </div>
         </div>
@@ -1427,7 +1443,7 @@
         <div class="filter-btns">
           <button class="btn" onclick="switchTab('bstocks')">🇺🇸 幣安美股現貨 (持倉 2)</button>
           <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 低波蓄力組 (持倉 0)</button>
-          <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 (持倉 1)</button>
+          <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 (持倉 0)</button>
         </div>
       </div>
       <div class="muted" style="margin-bottom:10px;">不干擾主帳本 ｜ 方案 M、N 新增「幣圈＋黃金＋幣安美股現貨」跨市場配置，總經轉空時美股現貨自動退守 USDT 現金、幣圈順勢做空</div>
@@ -1447,8 +1463,8 @@
         <tr class="">
           <td><strong>現行主帳本｜大局因果鏈前瞻</strong> <span class="mode-tag tag-macro">⭐ 現行主帳本</span><br><span class="muted">現行主帳本：GOLD / SOL / ETH 雙檔開倉 ＋ 5環大局因果鏈前瞻解鎖 ＋ 幣圈＋黃金主跌末段地板保護（黃金底部超賣快多＋反彈高空＋0.48R收割）</span></td>
           <td><strong>2.0%</strong></td>
-          <td>獲利因子 <strong>1.55</strong><br><span class="pos">+79.5%</span> <span class="muted">/ 回撤 -13.3%</span></td>
-          <td>獲利因子 <strong class="cyan">2.00</strong> <span class="muted">(59%勝)</span><br><span class="pos"><strong>+74.7%</strong></span> <span class="muted">/ 回撤 -11.0%</span></td>
+          <td>獲利因子 <strong>1.81</strong><br><span class="pos">+139.4%</span> <span class="muted">/ 回撤 -10.7%</span></td>
+          <td>獲利因子 <strong class="cyan">2.19</strong> <span class="muted">(62%勝)</span><br><span class="pos"><strong>+78.9%</strong></span> <span class="muted">/ 回撤 -13.9%</span></td>
           <td>已結算 <strong>13</strong> 筆 <span class="muted">(38%勝)</span><br><span class="neg"><strong>$-13.55</strong> (-2.26R)</span></td>
           <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
@@ -1457,8 +1473,8 @@
         <tr class="">
           <td><strong>方案 B｜純低波蓄力組</strong> <span class="mode-tag tag-macro">高勝率少出手</span><br><span class="muted">GOLD / SOL / ETH 全面跑 VolSqueeze（絕不追高）</span></td>
           <td><strong>2.0%</strong></td>
-          <td>獲利因子 <strong>1.26</strong><br><span class="pos">+29.3%</span> <span class="muted">/ 回撤 -19.9%</span></td>
-          <td>獲利因子 <strong class="cyan">2.64</strong> <span class="muted">(61%勝)</span><br><span class="pos"><strong>+69.8%</strong></span> <span class="muted">/ 回撤 -9.2%</span></td>
+          <td>獲利因子 <strong>1.14</strong><br><span class="pos">+15.4%</span> <span class="muted">/ 回撤 -21.0%</span></td>
+          <td>獲利因子 <strong class="cyan">2.91</strong> <span class="muted">(62%勝)</span><br><span class="pos"><strong>+69.3%</strong></span> <span class="muted">/ 回撤 -7.6%</span></td>
           <td>已結算 <strong>4</strong> 筆 <span class="muted">(50%勝)</span><br><span class="neg"><strong>$-5.44</strong> (-0.92R)</span></td>
           <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
@@ -1467,8 +1483,8 @@
         <tr class="macro-row">
           <td><strong>方案 D｜穩健雙策略</strong> <span class="mode-tag tag-macro">3 幣雙策最穩</span><br><span class="muted">現行 3 幣趨勢 + GOLD 低波蓄力（降單筆風險至 1.5%）</span></td>
           <td><strong>1.5%</strong></td>
-          <td>獲利因子 <strong>1.58</strong><br><span class="pos">+69.8%</span> <span class="muted">/ 回撤 -11.4%</span></td>
-          <td>獲利因子 <strong class="cyan">1.97</strong> <span class="muted">(60%勝)</span><br><span class="pos"><strong>+56.8%</strong></span> <span class="muted">/ 回撤 -8.8%</span></td>
+          <td>獲利因子 <strong>1.79</strong><br><span class="pos">+107.4%</span> <span class="muted">/ 回撤 -11.4%</span></td>
+          <td>獲利因子 <strong class="cyan">2.11</strong> <span class="muted">(62%勝)</span><br><span class="pos"><strong>+58.5%</strong></span> <span class="muted">/ 回撤 -11.6%</span></td>
           <td>已結算 <strong>15</strong> 筆 <span class="muted">(33%勝)</span><br><span class="neg"><strong>$-18.02</strong> (-4.02R)</span></td>
           <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
@@ -1477,8 +1493,8 @@
         <tr class="">
           <td><strong>方案 F｜進階雙策略</strong> <span class="mode-tag tag-macro">高報酬混搭</span><br><span class="muted">GOLD 雙策並跑 + SOL 右側回踩 + ETH 改跑低波蓄力</span></td>
           <td><strong>2.0%</strong></td>
-          <td>獲利因子 <strong>1.57</strong><br><span class="pos">+89.9%</span> <span class="muted">/ 回撤 -15.9%</span></td>
-          <td>獲利因子 <strong class="cyan">2.04</strong> <span class="muted">(62%勝)</span><br><span class="pos"><strong>+79.2%</strong></span> <span class="muted">/ 回撤 -7.3%</span></td>
+          <td>獲利因子 <strong>1.64</strong><br><span class="pos">+101.1%</span> <span class="muted">/ 回撤 -11.9%</span></td>
+          <td>獲利因子 <strong class="cyan">2.21</strong> <span class="muted">(64%勝)</span><br><span class="pos"><strong>+81.9%</strong></span> <span class="muted">/ 回撤 -10.8%</span></td>
           <td>已結算 <strong>12</strong> 筆 <span class="muted">(33%勝)</span><br><span class="neg"><strong>$-14.43</strong> (-2.41R)</span></td>
           <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
@@ -1487,68 +1503,68 @@
         <tr class="macro-row">
           <td><strong>方案 G｜6 幣穩健擴充</strong> <span class="mode-tag tag-macro">6 幣控回撤</span><br><span class="muted">現行 3 幣趨勢 + DOGE(蓄力) + ZEC(回踩) + NEAR(蓄力)（單筆 1.5%）</span></td>
           <td><strong>1.5%</strong></td>
-          <td>獲利因子 <strong>1.48</strong><br><span class="pos">+107.8%</span> <span class="muted">/ 回撤 -17.2%</span></td>
-          <td>獲利因子 <strong class="cyan">1.88</strong> <span class="muted">(54%勝)</span><br><span class="pos"><strong>+95.6%</strong></span> <span class="muted">/ 回撤 -17.4%</span></td>
-          <td>已結算 <strong>17</strong> 筆 <span class="muted">(47%勝)</span><br><span class="neg"><strong>$-0.59</strong> (-0.13R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+3.35</span></td>
-          <td><span class="badge badge-blue">持倉 1 筆</span><br><span class="muted">NEAR(擴充蓄力·做空)</span></td>
+          <td>獲利因子 <strong>1.58</strong><br><span class="pos">+147.7%</span> <span class="muted">/ 回撤 -18.2%</span></td>
+          <td>獲利因子 <strong class="cyan">2.00</strong> <span class="muted">(56%勝)</span><br><span class="pos"><strong>+100.8%</strong></span> <span class="muted">/ 回撤 -18.5%</span></td>
+          <td>已結算 <strong>18</strong> 筆 <span class="muted">(50%勝)</span><br><span class="pos"><strong>$+1.96</strong> (+0.42R)</span></td>
+          <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
         
 
         <tr class="">
           <td><strong>方案 H｜6 幣進階擴充</strong> <span class="mode-tag tag-macro">6 幣高報酬</span><br><span class="muted">現行 3 幣趨勢 + DOGE(蓄力) + ZEC(回踩) + NEAR(蓄力)（單筆 2.0%）</span></td>
           <td><strong>2.0%</strong></td>
-          <td>獲利因子 <strong>1.46</strong><br><span class="pos">+158.5%</span> <span class="muted">/ 回撤 -22.2%</span></td>
-          <td>獲利因子 <strong class="cyan">1.88</strong> <span class="muted">(54%勝)</span><br><span class="pos"><strong>+136.4%</strong></span> <span class="muted">/ 回撤 -22.5%</span></td>
-          <td>已結算 <strong>17</strong> 筆 <span class="muted">(47%勝)</span><br><span class="neg"><strong>$-0.79</strong> (-0.13R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+4.47</span></td>
-          <td><span class="badge badge-blue">持倉 1 筆</span><br><span class="muted">NEAR(擴充蓄力·做空)</span></td>
+          <td>獲利因子 <strong>1.55</strong><br><span class="pos">+224.6%</span> <span class="muted">/ 回撤 -23.5%</span></td>
+          <td>獲利因子 <strong class="cyan">2.00</strong> <span class="muted">(56%勝)</span><br><span class="pos"><strong>+144.8%</strong></span> <span class="muted">/ 回撤 -23.9%</span></td>
+          <td>已結算 <strong>18</strong> 筆 <span class="muted">(50%勝)</span><br><span class="pos"><strong>$+2.61</strong> (+0.42R)</span></td>
+          <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
         
 
         <tr class="macro-row">
           <td><strong>方案 I｜8 幣精華控回撤</strong> <span class="mode-tag tag-macro">⭐ 精簡最強</span><br><span class="muted">現行 6 幣 + STRK(突破) + AERO(回踩·中盤)（降單筆至 1.2%）</span></td>
           <td><strong>1.2%</strong></td>
-          <td>獲利因子 <strong>1.69</strong><br><span class="pos">+168.9%</span> <span class="muted">/ 回撤 -13.6%</span></td>
-          <td>獲利因子 <strong class="cyan">2.05</strong> <span class="muted">(56%勝)</span><br><span class="pos"><strong>+115.5%</strong></span> <span class="muted">/ 回撤 -12.7%</span></td>
-          <td>已結算 <strong>21</strong> 筆 <span class="muted">(48%勝)</span><br><span class="neg"><strong>$-4.33</strong> (-1.18R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+2.68</span></td>
-          <td><span class="badge badge-blue">持倉 1 筆</span><br><span class="muted">NEAR(擴充蓄力·做空)</span></td>
+          <td>獲利因子 <strong>1.74</strong><br><span class="pos">+189.4%</span> <span class="muted">/ 回撤 -12.9%</span></td>
+          <td>獲利因子 <strong class="cyan">2.18</strong> <span class="muted">(58%勝)</span><br><span class="pos"><strong>+121.3%</strong></span> <span class="muted">/ 回撤 -13.7%</span></td>
+          <td>已結算 <strong>22</strong> 筆 <span class="muted">(50%勝)</span><br><span class="neg"><strong>$-2.29</strong> (-0.63R)</span></td>
+          <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
         
 
         <tr class="macro-row">
           <td><strong>方案 J｜7 幣大深度核心</strong> <span class="mode-tag tag-macro">大資金友善</span><br><span class="muted">現行 6 幣 + STRK(突破)（剔除薄盤口 ZK/AERO/WIF 與短樣本 ENA，OI 皆 &gt;$15M）</span></td>
           <td><strong>1.4%</strong></td>
-          <td>獲利因子 <strong>1.71</strong><br><span class="pos">+191.3%</span> <span class="muted">/ 回撤 -14.1%</span></td>
-          <td>獲利因子 <strong class="cyan">1.99</strong> <span class="muted">(55%勝)</span><br><span class="pos"><strong>+115.2%</strong></span> <span class="muted">/ 回撤 -16.6%</span></td>
-          <td>已結算 <strong>18</strong> 筆 <span class="muted">(50%勝)</span><br><span class="pos"><strong>$+1.20</strong> (+0.27R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+3.13</span></td>
-          <td><span class="badge badge-blue">持倉 1 筆</span><br><span class="muted">NEAR(擴充蓄力·做空)</span></td>
+          <td>獲利因子 <strong>1.75</strong><br><span class="pos">+213.1%</span> <span class="muted">/ 回撤 -14.9%</span></td>
+          <td>獲利因子 <strong class="cyan">2.13</strong> <span class="muted">(57%勝)</span><br><span class="pos"><strong>+122.1%</strong></span> <span class="muted">/ 回撤 -17.7%</span></td>
+          <td>已結算 <strong>19</strong> 筆 <span class="muted">(53%勝)</span><br><span class="pos"><strong>$+3.58</strong> (+0.82R)</span></td>
+          <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
         
 
         <tr class="">
           <td><strong>方案 K｜10 幣終極分散</strong> <span class="mode-tag tag-macro">最高 PF / 低回撤</span><br><span class="muted">現行 6 幣 + STRK + AERO(中盤) + ZK + WIF(中盤)（降單筆至 1.0%）</span></td>
           <td><strong>1.0%</strong></td>
-          <td>獲利因子 <strong>1.55</strong><br><span class="pos">+146.3%</span> <span class="muted">/ 回撤 -14.6%</span></td>
-          <td>獲利因子 <strong class="cyan">2.03</strong> <span class="muted">(55%勝)</span><br><span class="pos"><strong>+124.5%</strong></span> <span class="muted">/ 回撤 -11.9%</span></td>
-          <td>已結算 <strong>25</strong> 筆 <span class="muted">(52%勝)</span><br><span class="neg"><strong>$-0.80</strong> (-0.21R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+2.24</span></td>
-          <td><span class="badge badge-blue">持倉 1 筆</span><br><span class="muted">NEAR(擴充蓄力·做空)</span></td>
+          <td>獲利因子 <strong>1.59</strong><br><span class="pos">+164.9%</span> <span class="muted">/ 回撤 -14.9%</span></td>
+          <td>獲利因子 <strong class="cyan">2.11</strong> <span class="muted">(56%勝)</span><br><span class="pos"><strong>+129.0%</strong></span> <span class="muted">/ 回撤 -12.7%</span></td>
+          <td>已結算 <strong>26</strong> 筆 <span class="muted">(54%勝)</span><br><span class="pos"><strong>$+0.90</strong> (+0.34R)</span></td>
+          <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
         
 
         <tr class="">
           <td><strong>方案 L｜11 幣全明星池</strong> <span class="mode-tag tag-macro">全池實盤對照</span><br><span class="muted">現行 3 幣趨勢 + 全部 8 檔擴充幣（大深度 6 檔 + 中盤 2 檔，單筆 1.0%）</span></td>
           <td><strong>1.0%</strong></td>
-          <td>獲利因子 <strong>1.58</strong><br><span class="pos">+169.7%</span> <span class="muted">/ 回撤 -14.6%</span></td>
-          <td>獲利因子 <strong class="cyan">1.96</strong> <span class="muted">(54%勝)</span><br><span class="pos"><strong>+135.3%</strong></span> <span class="muted">/ 回撤 -14.3%</span></td>
-          <td>已結算 <strong>25</strong> 筆 <span class="muted">(52%勝)</span><br><span class="neg"><strong>$-0.80</strong> (-0.21R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+2.24</span></td>
-          <td><span class="badge badge-blue">持倉 1 筆</span><br><span class="muted">NEAR(擴充蓄力·做空)</span></td>
+          <td>獲利因子 <strong>1.62</strong><br><span class="pos">+189.6%</span> <span class="muted">/ 回撤 -14.9%</span></td>
+          <td>獲利因子 <strong class="cyan">2.05</strong> <span class="muted">(56%勝)</span><br><span class="pos"><strong>+141.7%</strong></span> <span class="muted">/ 回撤 -15.1%</span></td>
+          <td>已結算 <strong>26</strong> 筆 <span class="muted">(54%勝)</span><br><span class="pos"><strong>$+0.90</strong> (+0.34R)</span></td>
+          <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
         
 
         <tr class="macro-row">
           <td><strong>方案 M｜幣股金全天候核心</strong> <span class="mode-tag tag-macro">⭐ 幣股雙棲首選</span><br><span class="muted">現行 3 主力(黃金/SOL/ETH) + 幣安美股 4 王牌現貨(輝達/美光/特斯拉/那指QQQ，單筆 1.5%)</span></td>
           <td><strong>1.5%</strong></td>
-          <td>獲利因子 <strong>1.55</strong><br><span class="pos">+56.5%</span> <span class="muted">/ 回撤 -10.1%</span></td>
-          <td>獲利因子 <strong class="cyan">1.83</strong> <span class="muted">(54%勝)</span><br><span class="pos"><strong>+57.7%</strong></span> <span class="muted">/ 回撤 -10.0%</span></td>
+          <td>獲利因子 <strong>1.83</strong><br><span class="pos">+94.5%</span> <span class="muted">/ 回撤 -8.1%</span></td>
+          <td>獲利因子 <strong class="cyan">1.93</strong> <span class="muted">(58%勝)</span><br><span class="pos"><strong>+58.3%</strong></span> <span class="muted">/ 回撤 -12.7%</span></td>
           <td>已結算 <strong>13</strong> 筆 <span class="muted">(38%勝)</span><br><span class="neg"><strong>$-10.16</strong> (-2.26R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+1.54</span></td>
           <td><span class="badge badge-blue">持倉 2 筆</span><br><span class="muted">TSLAB(美股現貨·做多)、MUB(美股現貨·做多)</span></td>
         </tr>
@@ -1557,28 +1573,28 @@
         <tr class="macro-row">
           <td><strong>方案 N｜跨市場全明星旗艦</strong> <span class="mode-tag tag-macro">全資產終極分散</span><br><span class="muted">大深度 7 幣核心 + 幣安美股 6 檔科技與指數現貨（橫跨幣圈・黃金・美股，單筆 1.0%）</span></td>
           <td><strong>1.0%</strong></td>
-          <td>獲利因子 <strong>1.71</strong><br><span class="pos">+117.8%</span> <span class="muted">/ 回撤 -10.4%</span></td>
-          <td>獲利因子 <strong class="cyan">1.76</strong> <span class="muted">(53%勝)</span><br><span class="pos"><strong>+72.5%</strong></span> <span class="muted">/ 回撤 -14.0%</span></td>
-          <td>已結算 <strong>18</strong> 筆 <span class="muted">(50%勝)</span><br><span class="pos"><strong>$+0.85</strong> (+0.27R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+3.26</span></td>
-          <td><span class="badge badge-blue">持倉 3 筆</span><br><span class="muted">NEAR(擴充蓄力·做空)、TSLAB(美股現貨·做多)、MUB(美股現貨·做多)</span></td>
+          <td>獲利因子 <strong>1.76</strong><br><span class="pos">+130.2%</span> <span class="muted">/ 回撤 -10.8%</span></td>
+          <td>獲利因子 <strong class="cyan">1.84</strong> <span class="muted">(55%勝)</span><br><span class="pos"><strong>+76.4%</strong></span> <span class="muted">/ 回撤 -14.9%</span></td>
+          <td>已結算 <strong>19</strong> 筆 <span class="muted">(53%勝)</span><br><span class="pos"><strong>$+2.55</strong> (+0.82R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+1.02</span></td>
+          <td><span class="badge badge-blue">持倉 2 筆</span><br><span class="muted">TSLAB(美股現貨·做多)、MUB(美股現貨·做多)</span></td>
         </tr>
         
 
         <tr class="macro-row">
           <td><strong>方案 O｜高低點深度回踩戰隊</strong> <span class="mode-tag tag-macro">🎯 波段高低點影子池</span><br><span class="muted">GOLD EMA50深回踩 + SOL 布林外軌深回踩 + ETH EMA50深回踩（不追突破・專抓波段高空低接）</span></td>
           <td><strong>2.0%</strong></td>
-          <td>獲利因子 <strong>1.12</strong><br><span class="pos">+18.0%</span> <span class="muted">/ 回撤 -14.8%</span></td>
-          <td>獲利因子 <strong class="cyan">1.96</strong> <span class="muted">(58%勝)</span><br><span class="pos"><strong>+57.1%</strong></span> <span class="muted">/ 回撤 -7.9%</span></td>
-          <td>已結算 <strong>4</strong> 筆 <span class="muted">(50%勝)</span><br><span class="neg"><strong>$-1.88</strong> (-0.30R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+4.14</span></td>
-          <td><span class="badge badge-blue">持倉 2 筆</span><br><span class="muted">SOL(趨勢·做空)、ETH(趨勢·做空)</span></td>
+          <td>獲利因子 <strong>1.19</strong><br><span class="pos">+29.9%</span> <span class="muted">/ 回撤 -15.1%</span></td>
+          <td>獲利因子 <strong class="cyan">1.88</strong> <span class="muted">(58%勝)</span><br><span class="pos"><strong>+51.3%</strong></span> <span class="muted">/ 回撤 -10.7%</span></td>
+          <td>已結算 <strong>5</strong> 筆 <span class="muted">(60%勝)</span><br><span class="pos"><strong>$+1.43</strong> (+0.26R)</span><br><span class="neg" style="font-size:0.74rem;">持倉浮盈虧 $-0.07</span></td>
+          <td><span class="badge badge-blue">持倉 1 筆</span><br><span class="muted">ETH(趨勢·做空)</span></td>
         </tr>
         
 
         <tr class="">
           <td><strong>方案 P｜純滯後總經對照組（原版方案A）</strong> <span class="mode-tag tag-macro">📊 原版對照池</span><br><span class="muted">不含5環大局因果鏈前瞻解鎖的純滯後總經版本，供與現行主帳本同 2% 風險盲測對照</span></td>
           <td><strong>2.0%</strong></td>
-          <td>獲利因子 <strong>1.49</strong><br><span class="pos">+64.4%</span> <span class="muted">/ 回撤 -13.3%</span></td>
-          <td>獲利因子 <strong class="cyan">2.17</strong> <span class="muted">(59%勝)</span><br><span class="pos"><strong>+74.5%</strong></span> <span class="muted">/ 回撤 -8.7%</span></td>
+          <td>獲利因子 <strong>1.66</strong><br><span class="pos">+100.9%</span> <span class="muted">/ 回撤 -10.7%</span></td>
+          <td>獲利因子 <strong class="cyan">2.14</strong> <span class="muted">(61%勝)</span><br><span class="pos"><strong>+69.2%</strong></span> <span class="muted">/ 回撤 -11.7%</span></td>
           <td>已結算 <strong>0</strong> 筆 <span class="muted">(0%勝)</span><br><span class="muted"><strong>$+0.00</strong> (+0.00R)</span></td>
           <td><span class="badge badge-slate">持倉 0 筆</span><br><span class="muted">空手待命</span></td>
         </tr>
@@ -1609,7 +1625,7 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 3.58% &gt; 門檻 2.37%）</span></div>
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>62.5%</b> · 盈虧比 <b>0.65</b> · 獲利因子 <b>1.05</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>42.9%</b> · 盈虧比 <b>1.24</b> · 獲利因子 <b>0.91</b></div>
             </div>
             
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 黃金震盪區間檔｜開倉：底部超賣快多／反彈EMA50高空｜止盈：0.48R減半·1.45R全平·4根停滯收割</span></div>
@@ -1634,7 +1650,7 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 7.63% &gt; 門檻 7.08%）</span></div>
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>55.9%</b> · 盈虧比 <b>1.93</b> · 獲利因子 <b>2.37</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>58.1%</b> · 盈虧比 <b>1.95</b> · 獲利因子 <b>2.63</b></div>
             </div>
             
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
@@ -1659,11 +1675,11 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neu">高波過濾（帶寬 9.25% &gt; 門檻 7.69%）</span></div>
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>64.0%</b> · 盈虧比 <b>2.11</b> · 獲利因子 <b>3.80</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>68.2%</b> · 盈虧比 <b>2.22</b> · 獲利因子 <b>4.85</b></div>
             </div>
             
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
-          <div class="cat-inline"><div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div><div class="cat-memo muted">📌 EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div></div>
+          <div class="cat-inline"><div class="cat-warn">⚠️ <b>反向催化警示</b>：目前偏<b>做空</b>訊號，但近期偵測到「<b>⚡ 升級/ETF/合作</b>」（12-22 20:27），請留意逆勢軋空／拋壓！</div><div class="cat-news-row"><span class="badge badge-green" style="font-size:0.63rem;padding:1px 5px;">⚡ 升級/ETF/合作</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMi2wFBVV95cUxOd2wyeHRrUmM3RUFHQkxqRWtfOEZsRmVHT0ZZV0VjTzh0UlFPb21Ba2VvRHZHQ0tWSlRlTE1PbW85X09xa0JIRHNqRGhtdkg2ZEdCbUlHenZSeEtkWnF3TmpOUlJ0cmlyN3ZTSmpaQUt1RlNzcWhOUVF6NUg1aFpSRlRNNmhib3FMbHNfdTF0VDhNYjNlRXBrSXdLeGJhbENNUUd3YXUwNjZHWU1ORlh4UGtLd3Btd3Z1LURXVkpTWmNOSzIzQjN6WVdzSkh6WkxfbEppTjJxdHhpVjA?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum Price Forecast: ETH correction extends below $1,500 despite spot ETF inflow…</a><span class="muted" style="font-size:0.68rem;"> · 12-22 20:27</span></div><div class="cat-memo muted">📌 EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div></div>
         </div>
         </div>
 
@@ -1759,45 +1775,6 @@
         <span class="muted">藍標＝大深度主流（DOGE/ZEC/NEAR/STRK/ZK/ENA）｜黃標＝中盤高爆發（AERO/WIF，大額留意深度）｜不干擾主帳本與 Discord 推播</span>
       </div>
       <div class="sig-grid" style="margin-bottom:14px;">
-        <div class="sig-card tone-hold-short" id="card-EXP-NEAR">
-          <div class="sig-head">
-            <div>
-              <span class="sym-title">NEAR</span><span class="badge badge-blue" style="font-size:0.68rem;padding:2px 6px;margin-left:4px;">大深度主流</span>
-              <span class="sym-sub">低波布林壓縮起爆 · NEAR-USDT-SWAP</span>
-            </div>
-            <span class="badge badge-red" id="live-badge-EXP-NEAR">擴充持倉 · 做空</span>
-          </div>
-          <div class="price-row">
-            <div class="price-main">
-              <span class="live-price" id="live-px-EXP-NEAR">$2.104</span>
-              <span class="live-chg muted" id="live-chg-EXP-NEAR">4H 收盤</span>
-            </div>
-          </div>
-          
-            <div class="focus-panel focus-hold">
-              <div class="conf-strip">  <div class="conf-top">    <span>信心指數 <strong class="cyan">89 分</strong> <span class="badge badge-green" style="font-size:0.68rem;padding:1px 6px;">🔥 S 級首選</span></span>    <span class="muted" style="font-size:0.73rem;">盲測勝率 <b>45.5%</b> · 盈虧比 <b>1.77</b> · 獲利因子 <b>1.48</b></span>  </div>  <div class="muted" style="font-size:0.72rem;margin-top:4px;">量能確認 1.1x · 收盤紮實乖離健康 · 順總經</div></div>
-              <div class="focus-main-row">
-                <div>
-                  <span class="f-lbl">未實現＋已減倉盈虧 <span class="live-mini-tag" id="upnl-tag-EXP-NEAR">4H</span></span>
-                  <div class="f-big pos" id="live-upnl-EXP-NEAR">$+4.47 <span class="f-sub">(+0.72R)</span></div>
-                </div>
-                <div class="right-align">
-                  <span class="f-lbl">動態止損 (🐟已減半鎖淨賺)</span>
-                  <div class="f-big cyan">$2.159</div>
-                </div>
-              </div>
-              <div class="sl-bar-row">
-                <span class="muted">進場 $2.220 ｜ 現存 18.6421 NEAR</span>
-                <span class="sl-pill pos" id="live-sl-dist-EXP-NEAR">緩衝 +2.61%</span>
-              </div>
-              <div class="milestone-line">🐟 震盪檔已減半鎖淨賺：<b class="pos">✅ 已落袋 $+2.31</b> ｜ 尾倉 1.60R 全平 <b>$1.983</b>（2.00x ATR 追蹤＋橫盤 6 根收割）</div>
-            </div>
-            
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">全視窗全勝 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0036%</strong></span> · OI $28.19M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
-          <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-red" style="font-size:0.63rem;padding:1px 5px;">🚨 安全/監管風險</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMihAFBVV95cUxORjZJa1FzZlhPY2h4MzBqWTdXcjh4OFp2TXlGNEtiV3JIUjZldVliQlBvYkJZMzR5SnV5cWhhWjNqbjE2NDh4Vi1OLXJjc3FxS2JLNXZaeUVFRnNhNnhLb2FyZXE5d0dleHg4c3llN3FFbTJNRHVwbWJXSTdycjVCVEE5V0k?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">NEAR Protocol security breach and hack details</a><span class="muted" style="font-size:0.68rem;"> · 12-21 05:32</span></div><div class="cat-memo muted">📌 手續費 70% 銷毀 + 鏈上通膨增發機制｜核心催化：AI/鏈抽象升級、ETF 資金流、安全事件與 OI 劇變</div></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.48</strong> · <span class="pos">+9.0%</span> · MDD -7.5%</div>
-        </div>
-        
         <div class="sig-card tone-wait" id="card-EXP-DOGE">
           <div class="sig-head">
             <div>
@@ -1816,12 +1793,12 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neg">空頭結構（EMA50 ≤ EMA100｜等待反彈高空不追跌）</span></div>
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>50.0%</b> · 盈虧比 <b>1.40</b> · 獲利因子 <b>1.38</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>50.0%</b> · 盈虧比 <b>1.45</b> · 獲利因子 <b>1.43</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">迷因藍籌 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0089%</strong></span> · OI $42.47M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">迷因藍籌 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $43.28M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-red" style="font-size:0.63rem;padding:1px 5px;">🚨 安全/監管風險</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxObmtGcFJIWUFld1VXa3ZwWWpXNU9QTmdRTUZTT045NXJyZnBsbDA2cjF5ZzJOXzRqUEF6ckx5ZnFWN2ZPd2RLMl9QQ1FPWHhPeWZIcl94SG1CZnY3WEFlTlRKOVVCc29ROUFKR0JuUy15LXNTYzhvRlhUVVpvbjAyYmlwSmJvRFVvWkpBOEtILU16b194bVRRa0RB?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Dogecoin Bridge Exploit: 2 Septillion Fake DOGE, $4.9M Taken</a><span class="muted" style="font-size:0.68rem;"> · 12-21 23:25</span></div><div class="cat-memo muted">📌 每年固定增發約 50 億枚（隨總量稀釋通膨率緩降）｜核心催化：ETF 審查進度、支付整合話題、資金費率擁擠度</div></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.38</strong> · <span class="pos">+8.0%</span> · MDD -5.9%</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.43</strong> · <span class="pos">+8.5%</span> · MDD -6.2%</div>
         </div>
         
         <div class="sig-card tone-wait" id="card-EXP-ZEC">
@@ -1842,12 +1819,38 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neg">空頭結構（EMA50 ≤ EMA100｜等待反彈高空不追跌）</span></div>
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>61.1%</b> · 盈虧比 <b>1.16</b> · 獲利因子 <b>1.80</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>64.7%</b> · 盈虧比 <b>1.19</b> · 獲利因子 <b>2.15</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.46 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0020%</strong></span> · OI $115.45M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.46 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $126.65M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMiyAFBVV95cUxOcXdVRkR5bmotdVdLNC1LN0EyNFhkS3E3aW5QeWlhY1p4RWIxVTk3MGk2QTQtWDhBTGZlclFjZ1VENl9FUjA1ZlhHdFk2RFRqSEFvOUFCYWpHLUZUV09PYmF6RTFRZVkyUWhmZWJwQUFLWUlneWZ0aFh2YW84Vmx5NzduenJwUlVvUEs5U1FHMXlxd00zekNoQnZ6d3pqTGZ6YllFaGw2Qnltcnp6VXBncWZDYlVqX01CV2pjUGl0dDJzNVRTekNQdA?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Zcash Moves Closer To Quantum Resistance With New Upgrade</a><span class="muted" style="font-size:0.68rem;"> · 12-20 14:32</span></div><div class="cat-memo muted">📌 總量 2,100 萬枚・減半週期與 BTC 同步｜核心催化：隱私合規與監管/下架風險、開發基金治理升級</div></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.80</strong> · <span class="pos">+7.5%</span> · MDD -8.4% ｜ OKX 起始 2025-11-06</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.15</strong> · <span class="pos">+9.1%</span> · MDD -7.0% ｜ OKX 起始 2025-11-06</div>
+        </div>
+        
+        <div class="sig-card tone-wait" id="card-EXP-NEAR">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">NEAR</span><span class="badge badge-blue" style="font-size:0.68rem;padding:2px 6px;margin-left:4px;">大深度主流</span>
+              <span class="sym-sub">順勢布林外軌深回踩 · NEAR-USDT-SWAP</span>
+            </div>
+            <span class="badge badge-slate" id="live-badge-EXP-NEAR">空手觀望</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-EXP-NEAR">$2.104</span>
+              <span class="live-chg muted" id="live-chg-EXP-NEAR">4H 收盤</span>
+            </div>
+          </div>
+          
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">🛡️ 盤中已觸發移動止損自動結算，等待下一根 4H 收盤重新評估</div>
+              <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neg">空頭結構（EMA50 ≤ EMA100｜等待反彈高空不追跌）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>44.1%</b> · 盈虧比 <b>1.85</b> · 獲利因子 <b>1.46</b></div>
+            </div>
+            
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">全視窗全勝 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0022%</strong></span> · OI $28.68M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-red" style="font-size:0.63rem;padding:1px 5px;">🚨 安全/監管風險</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMihAFBVV95cUxORjZJa1FzZlhPY2h4MzBqWTdXcjh4OFp2TXlGNEtiV3JIUjZldVliQlBvYkJZMzR5SnV5cWhhWjNqbjE2NDh4Vi1OLXJjc3FxS2JLNXZaeUVFRnNhNnhLb2FyZXE5d0dleHg4c3llN3FFbTJNRHVwbWJXSTdycjVCVEE5V0k?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">NEAR Protocol security breach and hack details</a><span class="muted" style="font-size:0.68rem;"> · 12-21 05:32</span></div><div class="cat-memo muted">📌 手續費 70% 銷毀 + 鏈上通膨增發機制｜核心催化：AI/鏈抽象升級、ETF 資金流、安全事件與 OI 劇變</div></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.46</strong> · <span class="pos">+8.8%</span> · MDD -7.5%</div>
         </div>
         
         <div class="sig-card tone-wait" id="card-EXP-STRK">
@@ -1868,12 +1871,12 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill pos">多頭結構（EMA50 &gt; EMA100｜等待回踩低接）</span></div>
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>62.1%</b> · 盈虧比 <b>1.93</b> · 獲利因子 <b>3.15</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>65.5%</b> · 盈虧比 <b>1.83</b> · 獲利因子 <b>3.48</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">全視窗全勝 · 單筆宜 ≤$10K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0042%</strong></span> · OI $13.27M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">全視窗全勝 · 單筆宜 ≤$10K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0037%</strong></span> · OI $14.21M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div><div class="cat-memo muted">📌 ⚠️ 高關注定期代幣解鎖（團隊/投資人線性釋放）｜核心催化：月度解鎖賣壓、STRK 質押機制與生態激勵</div></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>3.15</strong> · <span class="pos">+23.4%</span> · MDD -4.7%</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>3.48</strong> · <span class="pos">+24.6%</span> · MDD -4.7%</div>
         </div>
         
         <div class="sig-card tone-wait" id="card-EXP-AERO">
@@ -1897,7 +1900,7 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>63.2%</b> · 盈虧比 <b>1.20</b> · 獲利因子 <b>2.05</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $2.7M · 單筆限小額 &lt;$2K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0091%</strong></span> · OI $2.96M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $2.7M · 單筆限小額 &lt;$2K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0128%</strong></span> · OI $2.98M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div><div class="cat-memo muted">📌 Base 鏈龍頭 DEX・veAERO 鎖倉與公開市場回購｜核心催化：大規模回購公告 vs 每週 Emission 增發速率</div></div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.05</strong> · <span class="pos">+12.2%</span> · MDD -7.0% ｜ OKX 起始 2025-07-03</div>
         </div>
@@ -1920,12 +1923,12 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neg">空頭結構（EMA50 ≤ EMA100｜等待反彈高空不追跌）</span></div>
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>54.1%</b> · 盈虧比 <b>1.72</b> · 獲利因子 <b>2.01</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>54.1%</b> · 盈虧比 <b>1.63</b> · 獲利因子 <b>1.91</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $1.6M · 單筆限小額 &lt;$2K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0151%</strong></span> · OI $1.87M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $1.6M · 單筆限小額 &lt;$2K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0134%</strong></span> · OI $1.96M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <a href="https://news.google.com/rss/articles/CBMikwFBVV95cUxNZzNLLW1PSWlkODFhX1pibDNKYXo1SWRxVEhGME9sVGhvODJyWmNadDVTYUlzTXFTSVg5OVhWR2hRNWZQWnpyWlRYZVlhQ3FzZkZyODhXZVVSdnpHZ21ITFFBenNMUFZyVFYwakVHaVNicm5TX2Y2REpFSGtONHpObEl5MGFJRWxBRnhkUlNZcU1Ba2s?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">ZKsync Swaps Tokenholder Approval for Upgrade Veto</a><span class="muted" style="font-size:0.68rem;"> · 12-17 05:59</span></div><div class="cat-memo muted">📌 ⚠️ 高關注定期代幣解鎖（投資人/團隊懸崖釋放）｜核心催化：大額解鎖時點、Elastic Chain 升級與費率分配</div></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.01</strong> · <span class="pos">+18.0%</span> · MDD -5.5%</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.91</strong> · <span class="pos">+16.9%</span> · MDD -5.5%</div>
         </div>
         
         <div class="sig-card tone-wait" id="card-EXP-WIF">
@@ -1946,12 +1949,12 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill neg">空頭結構（EMA50 ≤ EMA100｜等待反彈高空不追跌）</span></div>
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>48.5%</b> · 盈虧比 <b>2.24</b> · 獲利因子 <b>1.98</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>50.0%</b> · 盈虧比 <b>2.14</b> · 獲利因子 <b>2.02</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">高波迷因 · 留意週期回撤 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $2.50M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">高波迷因 · 留意週期回撤 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $2.51M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div><div class="cat-memo muted">📌 全流通迷因幣（無回購銷毀與團隊解鎖）｜核心催化：交易所上/下架、大戶鯨魚流向、社群情緒脈衝</div></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.98</strong> · <span class="pos">+21.7%</span> · MDD -5.2%</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.02</strong> · <span class="pos">+22.1%</span> · MDD -5.2%</div>
         </div>
         
         <div class="sig-card tone-wait" id="card-EXP-ENA">
@@ -1972,12 +1975,12 @@
             <div class="focus-panel focus-wait">
               <div class="wait-main">⏸️ 尚未出現突破或回踩確認訊號，空手耐心等待</div>
               <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill pos">多頭結構（EMA50 &gt; EMA100｜等待回踩低接）</span></div>
-              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>47.8%</b> · 盈虧比 <b>2.39</b> · 獲利因子 <b>2.07</b></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>52.4%</b> · 盈虧比 <b>2.22</b> · 獲利因子 <b>2.31</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $8M · 單筆宜 ≤$10K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0004%</strong></span> · OI $13.38M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $8M · 單筆宜 ≤$10K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0027%</strong></span> · OI $13.66M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-green" style="font-size:0.63rem;padding:1px 5px;">🔥 回購/銷毀/通縮</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMi5AFBVV95cUxOb3Iyb2ZuTW5VYjlMSEROTUhyRHlEaUFPRUtucjV1dmEteTJDd09HNFVMRDJ3UlZkYmVSVTFJNFVEdUVlNDhMRkN1QzFxVUxhWnJJMWw4d3B5YWtuVVNPRWJBUXBIOXhXYy04MzViazdoSG9OUUE2c1lKZmwyd21RdWFzZjZ1N0JiUnBRTFBpTmc5OTRveWpObnVJNXVZbHJVVU5DODhKLUVZNl9yZzZ5d3duSG9fZFd0UVhHMUxqMm5CLWNtY01wUE5jbXk5QWhMUllwWVJRQ1JlZkxJazZSWURhVFA?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Key facts: Ethena&#x27;s USDe supply below buyback trigger; Pay activated six-month ENA l…</a><span class="muted" style="font-size:0.68rem;"> · 12-22 20:00</span></div><div class="cat-memo muted">📌 ⚠️ 定期代幣解鎖 + Fee Switch（費用開關/回購）預期｜核心催化：官方回購啟動或延後、USDe 規模與合作</div></div>
-          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.07</strong> · <span class="pos">+16.7%</span> · MDD -6.6% ｜ OKX 起始 2025-09-17</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.31</strong> · <span class="pos">+18.4%</span> · MDD -6.6% ｜ OKX 起始 2025-09-17</div>
         </div>
         </div>
 
@@ -1988,10 +1991,10 @@
         </div>
       </div>
       <div class="kpi-row">
-        <div class="kpi"><div class="k-lbl">擴充組持倉 (OPEN)</div><div class="k-val cyan">1</div></div>
-        <div class="kpi"><div class="k-lbl">擴充組已結算 (CLOSED)</div><div class="k-val">13</div></div>
-        <div class="kpi"><div class="k-lbl">擴充組實盤勝率</div><div class="k-val">69.2%</div></div>
-        <div class="kpi"><div class="k-lbl">擴充組累計淨損益</div><div class="k-val pos">$+14.19</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組持倉 (OPEN)</div><div class="k-val cyan">0</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組已結算 (CLOSED)</div><div class="k-val">14</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組實盤勝率</div><div class="k-val">71.4%</div></div>
+        <div class="kpi"><div class="k-lbl">擴充組累計淨損益</div><div class="k-val pos">$+17.59</div></div>
       </div>
       <div class="table-wrap">
         <table>
@@ -2011,16 +2014,16 @@
           </thead>
           <tbody>
         <tr>
-          <td><span class="badge badge-blue">持倉中</span></td>
+          <td><span class="badge badge-slate">已結算</span></td>
           <td><strong>NEAR</strong> <span class="badge badge-red">做空</span> <span class="muted">(蓄力)</span></td>
           <td>2026-12-22 00:00 UTC+8</td>
           <td>$2.220</td>
           <td class="cyan">$2.159</td>
-          <td>—</td>
-          <td>—</td>
-          <td>—</td>
-          <td><span class="muted">持倉追蹤中</span></td>
-          <td>—</td>
+          <td>2026-12-23 04:57:00 UTC+8</td>
+          <td>$2.159</td>
+          <td>$0.07</td>
+          <td><span class="pos"><strong>$+3.40</strong> (+0.55R)</span></td>
+          <td><span class="pos"><strong>$+17.59</strong></span></td>
         </tr>
         
 
@@ -2228,11 +2231,11 @@
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
           <h2 style="font-size:1.0rem;">🫧 華爾街預期傳導泡泡圖（先炒預期 × 聯準會鷹鴿語氣 × 資金制衡 × 大魚檔位）</h2>
           <span class="badge badge-cyan">🐟 震盪收割檔（非大魚時空・0.80R 有賺先收／不放到虧損）</span>
-          <span class="badge badge-red" style="font-size:0.68rem;">📊 CME FedWatch：加息機率 100% · 半年 +2.7碼</span>
+          <span class="badge badge-red" style="font-size:0.68rem;">📊 CME FedWatch：加息機率 84% · 半年 +2.2碼</span>
           <span class="badge badge-red" style="font-size:0.68rem;">🦅 聯準會明顯偏鷹（緊縮施壓）</span>
           <span class="badge badge-slate" style="font-size:0.68rem;">自動雷達 AUTO</span>
           
-          
+          <span class="badge badge-amber" style="font-size:0.68rem;">🔥 華爾街正提前搶跑利率預期</span>
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn active mq-btn-live">📡 實盤現況</button>
@@ -2243,11 +2246,11 @@
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;padding:9px 12px;border-radius:10px;background:rgba(239, 68, 68, 0.10);border:1px solid rgba(239, 68, 68, 0.45);">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="badge badge-red" style="font-size:0.86rem;padding:4px 10px;">🔴 偏空（利空主導）</span>
-          <span class="badge badge-amber" style="font-size:0.78rem;padding:3px 9px;">➡️ 與上根 4H (12-23 00:00)持平（維持偏空）</span>
-          <span style="font-size:0.78rem;color:#e2e8f0;">綜合力道 <b class="cyan">-4.7</b> <span class="muted">/ ±10</span></span>
+          <span class="badge badge-red" style="font-size:0.78rem;padding:3px 9px;">⬇️ 比上根 4H (12-23 00:00)更空（壓力擴大）</span>
+          <span style="font-size:0.78rem;color:#e2e8f0;">綜合力道 <b class="cyan">-5.3</b> <span class="muted">/ ±10</span></span>
         </div>
         <div style="font-size:0.74rem;color:#cbd5e1;">
-          變動追蹤：WTI原油 <b>$81.94</b> (5日 <b class="neg">+5.7%</b>) ｜ CME 5日 <b class="neg">+5.5bps</b> ｜ 2Y利差 15日 <b class="pos">-0.01%</b>
+          變動追蹤：WTI 原油（油價） <b class="pos">-4.21</b> ｜ CPI 通膨年增率 <b class="neg">+0.73%</b> ｜ 10Y 實質利率 <b class="neg">+0.08%</b> ｜ CME 加息機率 <b class="pos">-16%</b> ｜ 高收益債 HY 利差 <b class="neg">+0.32%</b> ｜ 黃金總經分數 <b class="pos">+3.00分</b>
         </div>
       </div>
 
@@ -2289,7 +2292,7 @@
       </div>
 
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:8px 11px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border);font-size:0.79rem;">
-        <div class="mq-insight-line" style="color:#e2e8f0;line-height:1.5;flex:1;min-width:240px;">雖然靜態總經仍偏緊縮（空頭壓力 1.9 分：10Y實質 2.76% · DXY 106.2 · HY利差 3.25%），但BTC 已跌入 120 日底部區（9% 分位、20日已宣洩 -26.0%），主跌大魚預期已充分定價進入震盪期 ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！</div>
+        <div class="mq-insight-line" style="color:#e2e8f0;line-height:1.5;flex:1;min-width:240px;">雖然靜態總經仍偏緊縮（空頭壓力 3.6 分：10Y實質 2.84% · DXY 106.2 · HY利差 3.57%），但BTC 已跌入 120 日底部區（9% 分位、20日已宣洩 -26.0%），主跌大魚預期已充分定價進入震盪期 ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！</div>
         <div style="display:flex;align-items:center;gap:10px;font-size:0.72rem;color:var(--muted);white-space:nowrap;">
           <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#ef4444;margin-right:4px;"></span>偏鷹／緊縮壓力</span>
           <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#10b981;margin-right:4px;"></span>偏鴿／寬鬆順風</span>
@@ -2306,18 +2309,18 @@
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:7px;font-size:0.75rem;margin-top:8px;">
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">① 通膨→利率傳導鏈 (去重計分)</span><br>
-            <strong class="neg">2Y利差 +1.01% · 10Y實質 2.76%</strong><br>
-            <span class="muted">CPI <b class="neu">3.00%</b> (黏性觀察) · WTI <b class="neg">$81.9</b></span>
+            <strong class="neg">2Y利差 +0.67% · 10Y實質 2.84%</strong><br>
+            <span class="muted">CPI <b class="neg">3.73%</b> (高通膨壓力) · WTI <b class="neu">$77.7</b></span>
           </div>
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">② 先炒預期斜率 vs Priced-In 鈍化</span><br>
-            <strong class="cyan">2Y利差15日 -0.01% · 離極值 -0.07%</strong><br>
-            <span class="muted">5Y通膨預期 <b>2.25%</b> (20日 <b>+0.00%</b>)</span>
+            <strong class="pos">2Y利差15日 -0.23% · 離極值 -0.30%</strong><br>
+            <span class="muted">5Y通膨預期 <b>2.13%</b> (20日 <b>-0.07%</b>)</span>
           </div>
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">③ 就業 × 通膨交叉制衡</span><br>
-            <strong class="pos">非農3月均 +100k · 失業率 4.1%</strong><br>
-            <span class="muted">10Y-2Y 殖利率曲線 <b>+0.00%</b></span>
+            <strong class="pos">非農3月均 +47k · 失業率 4.0%</strong><br>
+            <span class="muted">10Y-2Y 殖利率曲線 <b>+0.16%</b></span>
           </div>
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">④ 美元指數 DXY 獨立制衡</span><br>
@@ -2326,8 +2329,8 @@
           </div>
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">⑤ 華爾街高收益債信用利差</span><br>
-            <strong class="neu">HY OAS 3.25% (常態區間)</strong><br>
-            <span class="muted">離60日均線 <b>+0.00%</b>（飆升一票否決假反彈）</span>
+            <strong class="neu">HY OAS 3.57% (常態區間)</strong><br>
+            <span class="muted">離60日均線 <b>+0.04%</b>（飆升一票否決假反彈）</span>
           </div>
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">⑥ BTC 位階與防利多／利空出盡</span><br>
@@ -2340,7 +2343,7 @@
 
     <script>
     (function initAllMacroCausalBubbleMaps() {
-      const LIVE = {"cpi": 3.0, "coreCpi": 3.0, "cpiCooling": false, "fedSpeakScore": 1.56, "fedSpeakLabel": "🦅 聯準會明顯偏鷹（緊縮施壓）", "fedSpeakSummary": "近 7 日偵測 17 則聯準會動態（偏鷹 11 / 偏鴿 0），焦點：Federal Reserve（12-22 22:28 UTC+8）「Wall Street is Betting On a January Fed Rate Hike. Moody's Warns Ame」", "fwNextHikeProb": 100.0, "fwNextCutProb": 0.0, "fwSixMHikes": 2.74, "fwFiveDChgBps": 5.5, "fwCurve": "27-02: 4.35% → 27-04: 4.54% → 27-06: 4.68%", "fwCurrentFfr": 4.0, "oilUsd": 81.9, "oilRoc5": 5.7, "nfp3m": 100.0, "unrate": 4.1, "hikeSpread": 1.01, "hikeChg15": -0.01, "hikePeakDelta": -0.07, "t5yie": 2.25, "t5yieChg20": 0.0, "real10": 2.76, "tnx": 5.01, "tnxRoc5": 3.11, "dxy": 106.16, "dxyPos120": 94.1, "hyOas": 3.25, "hyVsMa60": 0.0, "vix": 17.0, "vixRoc5": -30.92, "nqScore": 3.0, "nqRoc5": 8.43, "btcPos120": 9.4, "btcRet20": -26.0, "btcShortLbl": "低位 9%", "macroScore": -1.5, "bearPts": 1.9, "bullPts": 0.0, "gearCode": "CHOP_HARVEST", "gearLabel": "🐟 震盪收割檔（非大魚時空・0.80R 有賺先收／不放到虧損）", "verdict": "雖然靜態總經仍偏緊縮（空頭壓力 1.9 分：10Y實質 2.76% · DXY 106.2 · HY利差 3.25%），但BTC 已跌入 120 日底部區（9% 分位、20日已宣洩 -26.0%），主跌大魚預期已充分定價進入震盪期 ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！", "shortExhausted": true, "longExhausted": false, "vetoLong": false, "vetoShort": false, "hawkRollover": false, "doveRollover": false, "nodeDeltas": {"cpi": "＝持平", "fedspeak": "＝持平", "rate_exp": "＝持平", "real10": "＝持平", "dxy": "＝持平", "credit": "＝持平", "nq": "＝持平"}};
+      const LIVE = {"cpi": 3.73, "coreCpi": 2.93, "cpiCooling": false, "fedSpeakScore": 1.56, "fedSpeakLabel": "🦅 聯準會明顯偏鷹（緊縮施壓）", "fedSpeakSummary": "近 7 日偵測 17 則聯準會動態（偏鷹 11 / 偏鴿 0），焦點：Federal Reserve（12-22 22:28 UTC+8）「Wall Street is Betting On a January Fed Rate Hike. Moody's Warns Ame」", "fwNextHikeProb": 84.0, "fwNextCutProb": 0.0, "fwSixMHikes": 2.2, "fwFiveDChgBps": 6.0, "fwCurve": "27-02: 4.35% → 27-04: 4.54% → 27-06: 4.69%", "fwCurrentFfr": 4.14, "oilUsd": 77.7, "oilRoc5": 5.7, "nfp3m": 47.0, "unrate": 4.0, "hikeSpread": 0.67, "hikeChg15": -0.23, "hikePeakDelta": -0.3, "t5yie": 2.13, "t5yieChg20": -0.07, "real10": 2.84, "tnx": 5.01, "tnxRoc5": 3.11, "dxy": 106.16, "dxyPos120": 94.1, "hyOas": 3.57, "hyVsMa60": 0.04, "vix": 17.0, "vixRoc5": -30.92, "nqScore": 3.0, "nqRoc5": 8.43, "btcPos120": 9.4, "btcRet20": -26.0, "btcShortLbl": "低位 9%", "macroScore": -1.5, "bearPts": 3.6, "bullPts": 0.8, "gearCode": "CHOP_HARVEST", "gearLabel": "🐟 震盪收割檔（非大魚時空・0.80R 有賺先收／不放到虧損）", "verdict": "雖然靜態總經仍偏緊縮（空頭壓力 3.6 分：10Y實質 2.84% · DXY 106.2 · HY利差 3.57%），但BTC 已跌入 120 日底部區（9% 分位、20日已宣洩 -26.0%），主跌大魚預期已充分定價進入震盪期 ➔ 自動熄燈切回【震盪收割檔】，有盈利先落袋！", "shortExhausted": true, "longExhausted": false, "vetoLong": false, "vetoShort": false, "hawkRollover": false, "doveRollover": false, "nodeDeltas": {"cpi": "▲更空", "fedspeak": "＝持平", "rate_exp": "↘緩和", "real10": "▲更空", "dxy": "＝持平", "credit": "＝持平", "nq": "＝持平"}};
       document.querySelectorAll('.mq-causal-widget').forEach((root) => {
         if (root.dataset.mqInit === '1') return;
         root.dataset.mqInit = '1';
@@ -2659,8 +2662,8 @@
       <div class="sec-head" style="margin-bottom:6px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <h2 style="font-size:0.96rem;">🥇 黃金專屬雙通道宏觀預期雷達（10Y實質利率 × 美元結構 × 避險/抽乾流動性分流）</h2>
-          <span class="badge badge-red">黃金空頭壓制（禁逆勢多） (-3.50 / ±8.0)</span>
-          <span class="badge badge-cyan" style="font-size:0.68rem;">🐟 黃金震盪檔｜🛑 實質利率急升暫停抄底多 ／ 保留反彈 EMA50 高空(0.48R)</span>
+          <span class="badge badge-amber">黃金中性雙向（含預期鈍化） (-0.50 / ±8.0)</span>
+          <span class="badge badge-cyan" style="font-size:0.68rem;">🐟 黃金震盪區間檔：底部強陽快多(≥0.55ATR·≥0.75x·0.48R) ／ 反彈 EMA50 高空(0.48R)</span>
           <span class="badge badge-slate" style="font-size:0.68rem;">對照幣圈總經：中性震盪（雙向）</span>
         </div>
         <span class="muted" style="font-size:0.72rem;">已與加密貨幣 NQ100/BTC 雷達脫鉤（生效日線 2026-12-22）</span>
@@ -2669,10 +2672,10 @@
         <svg viewBox="0 0 920 112" style="width:100%;min-width:640px;height:auto;display:block;" role="img" aria-label="黃金專屬四因子泡泡傳導條">
           <path d="M 110 56 L 790 56" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 5" opacity="0.7" />
           <g>
-            <circle cx="110" cy="56" r="38.0" fill="#ef4444" fill-opacity="0.22" stroke="#ef4444" stroke-width="2.2" />
+            <circle cx="110" cy="56" r="20.9" fill="#ef4444" fill-opacity="0.22" stroke="#ef4444" stroke-width="2.2" />
             <text x="110" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">10Y實質</text>
-            <text x="110" y="65" text-anchor="middle" font-size="12" font-weight="800" fill="#ef4444">2.76%</text>
-            <text x="110" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">貢獻 -2.50</text>
+            <text x="110" y="65" text-anchor="middle" font-size="12" font-weight="800" fill="#ef4444">2.84%</text>
+            <text x="110" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">貢獻 -0.50</text>
           </g>
           <g>
             <circle cx="290" cy="56" r="38.0" fill="#ef4444" fill-opacity="0.22" stroke="#ef4444" stroke-width="2.2" />
@@ -2681,10 +2684,10 @@
             <text x="290" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">貢獻 -2.50</text>
           </g>
           <g>
-            <circle cx="465" cy="56" r="18.0" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="2.2" />
+            <circle cx="465" cy="56" r="38.0" fill="#10b981" fill-opacity="0.22" stroke="#10b981" stroke-width="2.2" />
             <text x="465" y="50" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">5Y通膨</text>
-            <text x="465" y="65" text-anchor="middle" font-size="12" font-weight="800" fill="#f59e0b">2.25%</text>
-            <text x="465" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">貢獻 +0.0</text>
+            <text x="465" y="65" text-anchor="middle" font-size="12" font-weight="800" fill="#10b981">2.13%</text>
+            <text x="465" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">貢獻 +1.0</text>
           </g>
           <g>
             <circle cx="630" cy="56" r="32.2" fill="#10b981" fill-opacity="0.22" stroke="#10b981" stroke-width="2.2" />
@@ -2693,15 +2696,15 @@
             <text x="630" y="103" text-anchor="middle" font-size="11" fill="#94a3b8">VIX 17.0 · 黃金位階 10%</text>
           </g>
           <g>
-            <circle cx="815" cy="56" r="40" fill="#ef4444" fill-opacity="0.28" stroke="#ef4444" stroke-width="2.8" />
+            <circle cx="815" cy="56" r="40" fill="#f59e0b" fill-opacity="0.28" stroke="#f59e0b" stroke-width="2.8" />
             <text x="815" y="49" text-anchor="middle" font-size="11" font-weight="700" fill="#f8fafc">🥇 黃金決策</text>
-            <text x="815" y="66" text-anchor="middle" font-size="15" font-weight="800" fill="#ef4444">-3.5分</text>
-            <text x="815" y="80" text-anchor="middle" font-size="10" fill="#e2e8f0">黃金空頭壓制</text>
+            <text x="815" y="66" text-anchor="middle" font-size="15" font-weight="800" fill="#f59e0b">-0.5分</text>
+            <text x="815" y="80" text-anchor="middle" font-size="10" fill="#e2e8f0">黃金中性雙向</text>
           </g>
         </svg>
       </div>
       <div style="font-size:0.79rem;color:#e2e8f0;line-height:1.48;margin-bottom:6px;">
-        🌊 全球流動性擴張順風（風險資產站穩均線＋法幣寬鬆 +1.5分） ｜ <span style="color:#fde68a;">🛡️ 主跌末段地板護盾＋🛑 實質利率急升煞車（DFII10 5日 +0.12% ≥ +0.05% 且強美元）➔ 暫停低位抄底快多防破底，僅保留反彈 EMA50 高空（0.48R收割），停用低位追破底空！</span>
+        🌊 全球流動性擴張順風（風險資產站穩均線＋法幣寬鬆 +1.5分） ｜ <span style="color:#fde68a;">🎯 多空非對稱檔位：多單享 2.5x ATR 大魚長抱；空單屬戰術回檔，啟用「0.48R 減半鎖盈＋4根停滯收割」防央行買盤 V 轉！</span>
       </div>
       
       <div id="gold-dual-gear-switch-panel" style="background:rgba(15,23,42,0.72);border:1px solid rgba(234,179,8,0.28);border-radius:10px;padding:9px 11px;margin-bottom:8px;">
@@ -2713,7 +2716,7 @@
           </div>
           <span class="badge badge-slate" style="font-size:0.65rem;padding:2px 7px;">GOLD_EXIT_GEAR_OVERRIDE=AUTO（獨立於幣圈）</span>
         </div>
-        <div class="muted" style="font-size:0.74rem;line-height:1.45;margin-bottom:7px;">主跌末段地板護盾啟動（黃金位階 10% ≤ 25% 且源頭已降溫），但 10Y 實質利率 5 日急升（+0.12% ≥ +0.05%）疊加強美元 ➔ 暫停低位抄底快多，僅保留反彈 EMA50 高空（0.48R 戰術收割）。</div>
+        <div class="muted" style="font-size:0.74rem;line-height:1.45;margin-bottom:7px;">高通膨＋高實質利率（DFII10 2.84% ≥ 2.25%）＋強美元（DXY 106.16）且金價仍在 EMA100（$3,684.8）之下 ➔ 多頭大魚開關鎖定熄燈（強制 0.48R 震盪收割），待站回 EMA100 才釋放趨勢長抱。</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;font-size:0.74rem;line-height:1.5;">
           <div style="background:var(--panel-2);border:1.5px solid rgba(56,189,248,0.62);border-radius:8px;padding:8px 10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
@@ -2739,8 +2742,8 @@
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:7px;font-size:0.75rem;margin-top:7px;">
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">① 10Y 實質殖利率 DFII10 (機會成本錨)</span><br>
-            <strong class="neg">2.76%（貢獻 -2.50 / ±2.5）</strong><br>
-            <span class="muted">MA20 <b>2.71%</b> · MA60 <b>2.72%</b> · 5日 <b>+0.12%</b></span>
+            <strong class="neg">2.84%（貢獻 -0.50 / ±2.5）</strong><br>
+            <span class="muted">MA20 <b>2.84%</b> · MA60 <b>2.77%</b> · 5日 <b>+0.03%</b></span>
           </div>
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">② 美元指數 DXY 長短結構</span><br>
@@ -2749,12 +2752,12 @@
           </div>
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">③ 5Y 通膨預期 T5YIE (抗通膨順風)</span><br>
-            <strong class="neu">2.25%（貢獻 +0.0 / ±1.0）</strong><br>
-            <span class="muted">20日均 <b>2.25%</b>（通膨黏著且實質利率不升＝利多黃金）</span>
+            <strong class="pos">2.13%（貢獻 +1.0 / ±1.0）</strong><br>
+            <span class="muted">20日均 <b>2.11%</b>（通膨黏著且實質利率不升＝利多黃金）</span>
           </div>
           <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;">
             <span class="muted">④ 跨資產避險 vs 美元流動性抽乾</span><br>
-            <strong class="pos">VIX 17.0 · HY利差 3.20%（+1.5分）</strong><br>
+            <strong class="pos">VIX 17.0 · HY利差 3.57%（+1.5分）</strong><br>
             <span class="muted">黃金120日位階 <b>10%</b> · 20日漲跌 <b>+3.4%</b></span>
           </div>
         </div>
@@ -2964,18 +2967,46 @@
     <div class="sec-head">
       <div>
         <h2>🪙 個別幣催化劑與代幣事件雷達（回購 / 銷毀 / 解鎖 / 升級 / 安全風險）</h2>
-        <div class="muted">涵蓋 11 檔追蹤幣種（BTC/ETH/SOL + 擴充 8 幣）｜資料來源：即時 RSS（Google News RSS 14 日滾動）｜更新：2026-12-23 04:02 UTC+8</div>
+        <div class="muted">涵蓋 11 檔追蹤幣種（BTC/ETH/SOL + 擴充 8 幣）｜資料來源：即時 RSS（Google News RSS 14 日滾動）｜更新：2026-12-23 04:57 UTC+8</div>
       </div>
     </div>
     <div class="kpi-row">
       <div class="kpi"><div class="k-lbl">追蹤幣種數</div><div class="k-val cyan">12</div></div>
-      <div class="kpi"><div class="k-lbl">14日命中催化快訊</div><div class="k-val">19</div></div>
-      <div class="kpi"><div class="k-lbl">72H 高關注幣種</div><div class="k-val neu">5</div></div>
-      <div class="kpi"><div class="k-lbl">反向催化衝突警示</div><div class="k-val pos">0</div></div>
+      <div class="kpi"><div class="k-lbl">14日命中催化快訊</div><div class="k-val">27</div></div>
+      <div class="kpi"><div class="k-lbl">72H 高關注幣種</div><div class="k-val neu">7</div></div>
+      <div class="kpi"><div class="k-lbl">反向催化衝突警示</div><div class="k-val neg">1</div></div>
     </div>
-    <div class="callout callout-hold" style="margin-bottom:12px;">🔥 <strong>近 72 小時內共有 5 檔加密貨幣出現高關注催化事件</strong>（僅供人工複核與倉位風險提醒，不破壞純量化回測一致性）。</div>
+    <div class="callout callout-danger" style="margin-bottom:12px;">⚠️ <strong>偵測到持倉／新訊號反向催化衝突：</strong><b>ETH</b>（做空 vs ⚡ 升級/ETF/合作：Ethereum Price Forecast: ETH correction extends belo）</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:12px;">
       
+        <div class="card" style="border-color:rgba(245,158,11,0.55);">
+          <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+            <div>
+              <strong style="font-size:0.96rem;">ETH</strong>
+              <span class="muted" style="font-size:0.76rem;margin-left:4px;">以太坊 Ethereum</span>
+              <span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;">訊號：做空</span>
+            </div>
+            <span class="badge badge-green" style="font-size:0.69rem;padding:2px 7px;">🔥 近期偏多催化</span>
+          </div>
+          <div class="cat-warn" style="margin-bottom:6px;">⚠️ <b>反向催化警示</b>：ETH 目前為<b>做空</b>，但近期有「⚡ 升級/ETF/合作」訊號！</div>
+          <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div>
+          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">⚡ 升級/ETF/合作</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-22 20:27 · FXStreet</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMi2wFBVV95cUxOd2wyeHRrUmM3RUFHQkxqRWtfOEZsRmVHT0ZZV0VjTzh0UlFPb21Ba2VvRHZHQ0tWSlRlTE1PbW85X09xa0JIRHNqRGhtdkg2ZEdCbUlHenZSeEtkWnF3TmpOUlJ0cmlyN3ZTSmpaQUt1RlNzcWhOUVF6NUg1aFpSRlRNNmhib3FMbHNfdTF0VDhNYjNlRXBrSXdLeGJhbENNUUd3YXUwNjZHWU1ORlh4UGtLd3Btd3Z1LURXVkpTWmNOSzIzQjN6WVdzSkh6WkxfbEppTjJxdHhpVjA?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum Price Forecast: ETH correction extends below $1,500 despite spot ETF inflows</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-22 08:44 · The Defiant</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMikAFBVV95cUxORGotUlRESmtRNXBTMXpuYWJ1QWRyaWlNeXNQblR1MllnenA2VVNvbEtMOHdGbktfaWd5RzdNS0pNM2FwN1g1VmFPRzhvOFgxaHI4c0lneDRaNG8wR3RDMUpUZGEyQVV4c2QzVkRiVy10NVdDSkxKcy1hVjcwM2lGYlJtVVR4YlZzZ3I4TElqOFU?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum Picks PQ-Orbit to Lead Its Izar Upgrade</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-22 05:06 · Cryptonews.net</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiWkFVX3lxTE5PWThLY1l3UzVlTzRrTWkxc3Yxc05Jbk96VGRvbkxjeEhvVGRUTkpNMXJuMXFWT0lKRW05VmtoMDB1YmpLVTN2ektpdEtLQ0RUVDdJTERpRVU5Zw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum ETF net inflows reach $47.7 million, ETH holds near $1,500</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-22 02:32 · 24/7 Wall St.</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMizwFBVV95cUxNZXBfMFN0TWJ6RUFLUkhtZWVSSVVlWHUtLWh5YTh6VVJkZFFCSVdMUHdCcDN1RUwtM2JXUFZ6aG0tTzBCZEVWZHIwNlNqU0FDOEZOSVN5UXJuUEMtM0RDbWpOVmxvRmkwTFBzN0xhNTFnN3g2dy0tc1FOVHY1YWx3bkg1Y1ppc09tZHoyZlI0U2VJLU13QU1MMVdPQTlRYy1lYVlTdHJRNnFWMlU0ZW8xOU85bXFpb3lWWml3SExSNVJaV1ZBeEJFLWhlSzE1MnM?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Solana Plans a Quantum-Safe Upgrade for February. How Far Behind Is Ethereum?</a></div></div></div>
+        </div>
+        
+        <div class="card" style="border-color:rgba(56,189,248,0.38);">
+          <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+            <div>
+              <strong style="font-size:0.96rem;">BTC</strong>
+              <span class="muted" style="font-size:0.76rem;margin-left:4px;">比特幣 Bitcoin</span>
+              
+            </div>
+            <span class="badge badge-amber" style="font-size:0.69rem;padding:2px 7px;">⚖️ 多空交錯</span>
+          </div>
+          
+          <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置</div>
+          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-23 03:54 · The Economic Times</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMihgJBVV95cUxQLUJlT2VULWlJQUQtNFRFQ3YwMjByUmxSeGRGeVN2Sm5FdEV5STl2NFFfSlFYak1GcHplQ0lnd3pEWUJqZWY0SG1Wa0E4UWtyZ1RHZ24zVjVhdG5BWk5STVNBTWdDdkVOdG1UZFpGQV9ra0Jmb1o3cFNjbjFNQUJ3T2lMZXR3RVY2Q2VDa3I4M3VfbHdJQXZBVnBKbVFUT0FSQXdZS2pQcThUR3ZPM3VheXNqUDA5Z2hpUkdxQzNyZ0w4SjlvamM4cDcyaVFLODVKbV9SN3UxMy1VX0RvVTZ4VG9Db09RbUxqRkdFLUtRZWhRalh3M1FJcjJ2SnVsZjBwVzc0SUx30gGLAkFVX3lxTFA2dHNRZHV2NWxGVURWbnRua2tMa1JpNXZ5ZFp2ZWZMYkZqUWQ2QWJxYmJINFpRSEtoa25YMFdmX0N2U2FvNVl0Wl9zNjZpTkJQWjBOcWtwNVoxVXFEZ2FERTNYT2dRSDFSVnE3OVA3Y25nU0FMVGw2LVBkTVlxZG1vUWoyU3BtRS16ZUVEU0V5TFYyTld6MGQ2R203dGhYVXBselhEWnVON2FoR0NnMUhMaHdCQXBDZWJfd1gxbFQwSjBUWEhNMzZqbGhsTFNPa1QzamtwM0NLblRWRFBzLV9LSEpHVjVZdG9KLWVJLXdPa0VrVHpNSHVhRzN5am0wMU1zTzdza1RKVS1Rdw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Own Bitcoin (BTC USD) through an ETF? The year-end tax move direct holders may have, but ETF investors may</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">🔥 回購/銷毀/通縮</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-22 19:17 · 24/7 Wall St.</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMi2gFBVV95cUxOSVB6T0xMV3k5ODRaQTA2bDZDM3VxM1pEX2FpMDhEdzk1akxLcmJmS2w0YXFwNFlRdktfanU5SWFSd3dYd1NkY1hJaTJwR3RpU1JXYjM2c2ZuRmZ2YVNJaDRZRTVzY1NRRlBndGwyaHhHNEhpaTBoUGxJQjNwcU9PSWlpM1BNWXROUXVkZk5qb1hJZkFRQzd2clNHbnZsaDZWWGJYaGxDQ3VMVW9keFZyV2xnSm11bnNMSDlLdFE1bGJUOFNPMmUtR0FTWGpqTlJnbjk2MWNKalh1UQ?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Will Strategy Keep Spending More on Buybacks Than Bitcoin as BTC Trades Below $50,000?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">📉 ETF資金流出</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-22 18:34 · Yahoo Finance</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMipwFBVV95cUxNTkhrdV9sRFdKWDhMbjhBUDdVYzBER0hYMURpTlA2SWNWRk1DczhqdXZfQkszdjd1dlVJWGVxVldKcWhMekUxaEtuRnh1cy1tMFNqTkxNMHRiTU9ZWHNQSkVFcHFPTDBLSk5zV2R0Y0VUV3JZR3dwYTRuMDFJaUw2bndSclZFNHo2SWFmYnZYN0xkR0c4R2JtME1icFNvOXo4ZklOYm9WUQ?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Bitcoin Faces Holiday Liquidity Squeeze As Network Fees Sink To 2020 Lows, ETF Outflows Top $900M</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">📉 ETF資金流出</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-22 17:10 · Hedgeweek</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMilgFBVV95cUxONl95QUhRczlYY2lzamg3ZmtndXJEVC1rMUhoRG9MUDh6LXoyWHZpT1pFR3ZKemt2cmFheUhTUWdJUHpLUC1sR3cwTWNKT1VqRWJCRkhlclduWHI2ZWtrR0tmeHdLMnpFR2tDVjlQWDliYzYxblVVUlJQR013RDlDREJSZ0Jyald6WFdOcWM1YmVXcHZKR2c?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Bitcoin ETF outflows hit $7.4bn as institutional enthusiasm wanes</a></div></div></div>
+        </div>
+        
         <div class="card" style="border-color:rgba(56,189,248,0.38);">
           <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
             <div>
@@ -2983,11 +3014,11 @@
               <span class="muted" style="font-size:0.76rem;margin-left:4px;">狗狗幣 DOGE</span>
               
             </div>
-            <span class="badge badge-amber" style="font-size:0.69rem;padding:2px 7px;">⚖️ 多空交錯</span>
+            <span class="badge badge-red" style="font-size:0.69rem;padding:2px 7px;">🚨 近期偏空風險</span>
           </div>
           
           <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>每年固定增發約 50 億枚（隨總量稀釋通膨率緩降）｜核心催化：ETF 審查進度、支付整合話題、資金費率擁擠度</div>
-          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-21 23:25 · FinanceFeeds</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxObmtGcFJIWUFld1VXa3ZwWWpXNU9QTmdRTUZTT045NXJyZnBsbDA2cjF5ZzJOXzRqUEF6ckx5ZnFWN2ZPd2RLMl9QQ1FPWHhPeWZIcl94SG1CZnY3WEFlTlRKOVVCc29ROUFKR0JuUy15LXNTYzhvRlhUVVpvbjAyYmlwSmJvRFVvWkpBOEtILU16b194bVRRa0RB?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Dogecoin Bridge Exploit: 2 Septillion Fake DOGE, $4.9M Taken</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-21 22:41 · Coinpedia</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMirAFBVV95cUxQVkI1U2RyRnZ4MHlHRktOZHR1UTc5ZHM0aGlJZk9EcTNoSm1ITVNtUzg0djZsLTAyLVlMWFdOTC1tZzBXamp2THBzSHBuRnAyOEFlTkstSUpZTlNwWWh0VXBrbUwxeW0zdEpwc3czU2xQQmpDbXJGM1ZGWUJyNGtXZkg1UXFKcXVHZkI0aWJLdzZLY3NvQVg5czVRcVJZbldZLVJGbkxkaXZZU2JW0gGyAUFVX3lxTE1uUGFsM1FkOGhVZGE1UzBhOWI1UC0zeEFZRl8zaVMzTHFvT2w5ZVVyT2hXbXM3N2UwbVlpMm1HUlZtQzBYdmlYQ294d0dpZXlzbDBuaElfMUZtWDRZZHdQSW1pRGVUX3hJcko3Q0pxZUpTUkJtWno2aTdmUU1qaFJ0dDc0Ym1iTXk4ZDNrTHllWFZQYTJjd3lLaHdYTzhfa3dqeFZFSEZjZ3YzZmF3M3JFYlE?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Dogecoin Bridge Exploit: Attacker Mints 2 Septillion Fake DOGE, Steals $4.9 Million</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-21 20:00 · TradingView</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMi1wFBVV95cUxQSDIwOUp1MVhfa2U5MzFwdF94azdzWVV2anNfaWFFSEd4ZVlJQmNQdFpUdmpLakl0bW5BYk80bXBYTmdXVzFtRm1sTW1HNm9CNW5ZQ2xRUVBlNHNOWHQtRVR4VEpVRkc4WUxkT0dpaU13UXZ6SFFuUldLak5DdkJMa2VrdkQ0cnNPSTBJTWpXMmY2bE00Wnp2RWVWWnpWTU5CZ2hSdEl6Mk9PNDQ5S3liZmttZGQxLW5qd2o1TTlzZ0h4Zk1nVXZYMDRRdXBPT1g5UWNDZDhMTQ?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Key facts: Dogecoin exploit stole 40 million DOGE; wallets held 8.8 million DOGE</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">⚡ 升級/ETF/合作</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-20 06:17 · 24/7 Wall St.</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMi7wFBVV95cUxPOVI4dTl2QS0td1AtdmU2bVlQSU5RTXFHR0s2eS16dkh3blFNZEpFM3c1N1pIeDVYekJXSk1HekJyRzZMYTZnUGV6cFgwc29MLXVfMnN5aU1sYVpVNEZRN0FsTTNtQkNsaDBHVkFpZTlyRkpKcGNFU05nZEpsMWxDSlByMG1MUzFWNjVNZkUyUkR2T2V0Ry1SUTZady1jRHN2djJFQXlfcl9jb3dfZHZ5YWVla3F0NDl3blNuMmtHLVdhVXhldmNaMmpfR1gxZGlhSmE4SWpfSEtEV3BDNmNpVi1NZGx5ak9tS2tfTl9Xdw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Dogecoin and Litecoin Share Miners. What Does Litecoin&#x27;s Upcoming Halving Mean for the Future of DOGE?</a></div></div></div>
+          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-21 23:25 · FinanceFeeds</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxObmtGcFJIWUFld1VXa3ZwWWpXNU9QTmdRTUZTT045NXJyZnBsbDA2cjF5ZzJOXzRqUEF6ckx5ZnFWN2ZPd2RLMl9QQ1FPWHhPeWZIcl94SG1CZnY3WEFlTlRKOVVCc29ROUFKR0JuUy15LXNTYzhvRlhUVVpvbjAyYmlwSmJvRFVvWkpBOEtILU16b194bVRRa0RB?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Dogecoin Bridge Exploit: 2 Septillion Fake DOGE, $4.9M Taken</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-21 22:41 · Coinpedia</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMirAFBVV95cUxQVkI1U2RyRnZ4MHlHRktOZHR1UTc5ZHM0aGlJZk9EcTNoSm1ITVNtUzg0djZsLTAyLVlMWFdOTC1tZzBXamp2THBzSHBuRnAyOEFlTkstSUpZTlNwWWh0VXBrbUwxeW0zdEpwc3czU2xQQmpDbXJGM1ZGWUJyNGtXZkg1UXFKcXVHZkI0aWJLdzZLY3NvQVg5czVRcVJZbldZLVJGbkxkaXZZU2JW0gGyAUFVX3lxTE1uUGFsM1FkOGhVZGE1UzBhOWI1UC0zeEFZRl8zaVMzTHFvT2w5ZVVyT2hXbXM3N2UwbVlpMm1HUlZtQzBYdmlYQ294d0dpZXlzbDBuaElfMUZtWDRZZHdQSW1pRGVUX3hJcko3Q0pxZUpTUkJtWno2aTdmUU1qaFJ0dDc0Ym1iTXk4ZDNrTHllWFZQYTJjd3lLaHdYTzhfa3dqeFZFSEZjZ3YzZmF3M3JFYlE?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Dogecoin Bridge Exploit: Attacker Mints 2 Septillion Fake DOGE, Steals $4.9 Million</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-21 20:00 · TradingView</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMi1wFBVV95cUxQSDIwOUp1MVhfa2U5MzFwdF94azdzWVV2anNfaWFFSEd4ZVlJQmNQdFpUdmpLakl0bW5BYk80bXBYTmdXVzFtRm1sTW1HNm9CNW5ZQ2xRUVBlNHNOWHQtRVR4VEpVRkc4WUxkT0dpaU13UXZ6SFFuUldLak5DdkJMa2VrdkQ0cnNPSTBJTWpXMmY2bE00Wnp2RWVWWnpWTU5CZ2hSdEl6Mk9PNDQ5S3liZmttZGQxLW5qd2o1TTlzZ0h4Zk1nVXZYMDRRdXBPT1g5UWNDZDhMTQ?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Key facts: Dogecoin exploit stole 40 million DOGE; wallets held 8.8 million DOGE</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-21 17:36 · Crypto News Australia</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiwwFBVV95cUxOYm42NVZIMVVEd2I4blRYR0x6WTFyY3B3MEc4bElReHVBYlRyVk45eWlfS3g4eTcwam9EdG1iQW9CVTdEOXBIbVFNdG9sd3FrdERhM0V0ci0xdWh0VjhaZkpzWWpFV0JZLTlsdVlOTFZzc0lOd1pzbVFjazhIVXVFcUU0TXByZl9sbjFFSEd4V1lCOS1JTkRjQWh3eVN4Nm83bVJVY0JLaTZyRjc0aThiOGJ5UHlNNGZPY1lMNXA1UFNubkE?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Dogecoin Bridge Exploit Sees Hacker Mint Two Septillion Fake DOGE, Pocket US$2.9 Million</a></div></div></div>
         </div>
         
         <div class="card" style="border-color:rgba(56,189,248,0.38);">
@@ -2995,7 +3026,7 @@
             <div>
               <strong style="font-size:0.96rem;">SOL</strong>
               <span class="muted" style="font-size:0.76rem;margin-left:4px;">Solana</span>
-              <span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;">訊號：做空</span>
+              
             </div>
             <span class="badge badge-red" style="font-size:0.69rem;padding:2px 7px;">🚨 近期偏空風險</span>
           </div>
@@ -3037,7 +3068,7 @@
             <div>
               <strong style="font-size:0.96rem;">NEAR</strong>
               <span class="muted" style="font-size:0.76rem;margin-left:4px;">NEAR Protocol</span>
-              <span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;">訊號：做空</span>
+              
             </div>
             <span class="badge badge-red" style="font-size:0.69rem;padding:2px 7px;">🚨 近期偏空風險</span>
           </div>
@@ -3091,34 +3122,6 @@
         <div class="card" style="">
           <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
             <div>
-              <strong style="font-size:0.96rem;">BTC</strong>
-              <span class="muted" style="font-size:0.76rem;margin-left:4px;">比特幣 Bitcoin</span>
-              
-            </div>
-            <span class="badge badge-slate" style="font-size:0.69rem;padding:2px 7px;">⚪ 近期平靜</span>
-          </div>
-          
-          <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置</div>
-          <div style="margin-top:6px;"><div class="muted" style="font-size:0.77rem;padding:6px 0;">近 14 日無符合關鍵字（回購／銷毀／解鎖／升級／ETF／安全事件）的焦點新聞。</div></div>
-        </div>
-        
-        <div class="card" style="">
-          <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-            <div>
-              <strong style="font-size:0.96rem;">ETH</strong>
-              <span class="muted" style="font-size:0.76rem;margin-left:4px;">以太坊 Ethereum</span>
-              <span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;">訊號：做空</span>
-            </div>
-            <span class="badge badge-slate" style="font-size:0.69rem;padding:2px 7px;">⚪ 近期平靜</span>
-          </div>
-          
-          <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div>
-          <div style="margin-top:6px;"><div class="muted" style="font-size:0.77rem;padding:6px 0;">近 14 日無符合關鍵字（回購／銷毀／解鎖／升級／ETF／安全事件）的焦點新聞。</div></div>
-        </div>
-        
-        <div class="card" style="">
-          <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-            <div>
               <strong style="font-size:0.96rem;">STRK</strong>
               <span class="muted" style="font-size:0.76rem;margin-left:4px;">Starknet</span>
               
@@ -3157,33 +3160,33 @@
         <summary>💡 怎麼看懂這張回測成績單？什麼是「樣本內訓練」與「樣本外盲測」？（點擊展開白話解讀）</summary>
         <div class="guide-body">
           <div><b>為什麼要分兩段？</b>很多回測軟體拿過去兩年全部資料調出漂亮曲線，實盤卻馬上虧錢（稱為過擬合）。本系統嚴格把歷史切成<b>「前 70% 樣本內訓練區（藍線）」</b>選定參數後完全凍結，再丟進<b>「後 30% 從未看過的樣本外盲測區（綠線）」</b>獨立從 $300 起跑驗證。</div>
-          <div><b>看哪三個數字最準？</b>① <b>樣本外獲利因子 ≥ 1.30</b>（總賺金額 ÷ 總賠金額，目前主力三幣組合達 <b>2.00</b>）；② <b>樣本外最大回撤控制在 -20% 內</b>（目前僅 <b>-10.97%</b>）；③ <b>盈虧比 &gt; 1.8 倍</b>（代表賺一次大波段能抵掉兩三次小止損）。</div>
+          <div><b>看哪三個數字最準？</b>① <b>樣本外獲利因子 ≥ 1.30</b>（總賺金額 ÷ 總賠金額，目前主力三幣組合達 <b>2.19</b>）；② <b>樣本外最大回撤控制在 -20% 內</b>（目前僅 <b>-13.87%</b>）；③ <b>盈虧比 &gt; 1.8 倍</b>（代表賺一次大波段能抵掉兩三次小止損）。</div>
         </div>
       </details>
       <div class="card" style="margin-bottom:14px;">
         <div class="kpi-row">
           <div class="kpi">
             <div class="k-lbl">樣本外盲測總報酬 (2026-05-23~2026-12-22)</div>
-            <div class="k-val pos">+74.69%</div>
-            <div class="muted">$300 起跑期末淨值 $524.07</div>
+            <div class="k-val pos">+78.87%</div>
+            <div class="muted">$300 起跑期末淨值 $536.60</div>
           </div>
           <div class="kpi">
             <div class="k-lbl">樣本外盲測獲利因子（總賺÷總賠）</div>
-            <div class="k-val cyan">2.00</div>
-            <div class="muted">勝率 58.9% ｜ 盈虧比 1.47 倍</div>
+            <div class="k-val cyan">2.19</div>
+            <div class="muted">勝率 62.5% ｜ 盈虧比 1.38 倍</div>
           </div>
           <div class="kpi">
             <div class="k-lbl">樣本外盲測最大回撤（最深跌幅）</div>
-            <div class="k-val pos">-10.97%</div>
-            <div class="muted">盲測成交 107 筆 (GOLD:33 / SOL:43 / ETH:31)</div>
+            <div class="k-val pos">-13.87%</div>
+            <div class="muted">盲測成交 104 筆 (GOLD:34 / SOL:42 / ETH:28)</div>
           </div>
           <div class="kpi">
             <div class="k-lbl">樣本內訓練期表現 (2025-01-10~2026-05-23)</div>
-            <div class="k-val pos">+79.46%</div>
-            <div class="muted">獲利因子 1.55 ｜ 回撤 -13.27% ｜ 193 筆</div>
+            <div class="k-val pos">+139.39%</div>
+            <div class="muted">獲利因子 1.81 ｜ 回撤 -10.66% ｜ 187 筆</div>
           </div>
         </div>
-        <svg viewBox="0 0 820 200" class="eq-svg" role="img" aria-label="IS and OOS Equity Curve"><line x1="14" y1="169.4" x2="806" y2="169.4" stroke="#334155" stroke-dasharray="3,3" stroke-width="1"/><line x1="552.6" y1="16" x2="552.6" y2="184" stroke="#475569" stroke-dasharray="4,4" stroke-width="1.2"/><text x="18" y="26" fill="#94a3b8" font-size="10">樣本內訓練 70% ($300起)</text><text x="558.6" y="26" fill="#10b981" font-size="10" font-weight="700">樣本外盲測 30% ($300起)</text><polyline fill="none" stroke="#38bdf8" stroke-width="2.0" points="14.0,169.4 17.4,167.5 20.7,161.4 24.1,161.4 27.4,161.4 30.8,161.4 34.2,162.5 37.5,162.9 40.9,165.8 44.3,165.8 47.6,165.8 51.0,165.8 54.3,165.8 57.7,165.8 61.1,168.5 64.4,168.5 67.8,167.8 71.2,162.2 74.5,162.2 77.9,162.2 81.2,162.2 84.6,162.2 88.0,163.3 91.3,165.3 94.7,166.9 98.1,174.7 101.4,174.7 104.8,179.8 108.1,179.9 111.5,177.1 114.9,180.8 118.2,181.8 121.6,179.5 124.9,171.8 128.3,177.1 131.7,179.1 135.0,182.9 138.4,183.7 141.8,178.4 145.1,178.4 148.5,176.7 151.8,173.4 155.2,176.1 158.6,177.8 161.9,178.4 165.3,184.0 168.7,180.1 172.0,183.6 175.4,182.1 178.7,176.8 182.1,172.4 185.5,176.0 188.8,173.1 192.2,174.0 195.5,175.3 198.9,175.2 202.3,179.4 205.6,177.6 209.0,165.1 212.4,160.7 215.7,163.5 219.1,163.5 222.4,163.5 225.8,162.8 229.2,163.5 232.5,173.3 235.9,167.8 239.3,171.8 242.6,166.0 246.0,151.1 249.3,159.4 252.7,162.1 256.1,164.7 259.4,160.2 262.8,151.2 266.2,151.0 269.5,150.5 272.9,143.6 276.2,135.9 279.6,121.5 283.0,125.1 286.3,123.7 289.7,127.9 293.0,127.9 296.4,129.5 299.8,131.8 303.1,117.9 306.5,118.8 309.9,118.8 313.2,113.5 316.6,113.5 319.9,113.5 323.3,116.3 326.7,118.9 330.0,119.7 333.4,119.7 336.8,125.8 340.1,128.7 343.5,122.7 346.8,121.7 350.2,121.7 353.6,121.1 356.9,126.4 360.3,125.6 363.6,129.1 367.0,121.5 370.4,124.9 373.7,127.7 377.1,123.4 380.5,123.4 383.8,124.6 387.2,109.3 390.5,108.0 393.9,112.4 397.3,111.2 400.6,102.5 404.0,103.1 407.4,103.1 410.7,92.2 414.1,92.6 417.4,94.8 420.8,94.8 424.2,87.6 427.5,88.3 430.9,88.3 434.3,93.4 437.6,85.8 441.0,83.0 444.3,85.3 447.7,85.3 451.1,82.3 454.4,64.1 457.8,49.1 461.1,43.2 464.5,42.1 467.9,36.0 471.2,43.7 474.6,42.9 478.0,44.0 481.3,29.3 484.7,29.3 488.0,29.3 491.4,29.9 494.8,29.7 498.1,30.4 501.5,16.0 504.9,28.0 508.2,32.2 511.6,35.4 514.9,35.5 518.3,39.9 521.7,39.7 525.0,39.7 528.4,42.2 531.7,42.0 535.1,20.0 538.5,41.7 541.8,41.7 545.2,41.7 548.6,26.8"/><polyline fill="none" stroke="#10b981" stroke-width="2.6" points="556.6,169.4 559.7,169.4 562.9,169.4 566.0,169.4 569.2,169.4 572.3,168.4 575.5,168.4 578.7,168.4 581.8,169.0 585.0,170.2 588.1,166.9 591.3,166.9 594.4,163.6 597.6,163.6 600.8,163.9 603.9,167.7 607.1,168.8 610.2,169.6 613.4,167.9 616.6,168.2 619.7,158.5 622.9,158.5 626.0,162.5 629.2,159.5 632.3,158.8 635.5,157.5 638.7,155.6 641.8,154.7 645.0,146.4 648.1,148.7 651.3,150.7 654.4,154.2 657.6,155.1 660.8,99.7 663.9,89.2 667.1,88.6 670.2,83.6 673.4,84.9 676.5,89.9 679.7,87.2 682.9,87.2 686.0,96.8 689.2,86.4 692.3,86.6 695.5,91.3 698.6,94.3 701.8,89.4 705.0,85.3 708.1,85.5 711.3,87.3 714.4,87.3 717.6,88.9 720.7,83.6 723.9,89.4 727.1,100.4 730.2,98.6 733.4,101.7 736.5,94.7 739.7,97.4 742.9,103.6 746.0,102.5 749.2,102.5 752.3,107.5 755.5,108.7 758.6,105.7 761.8,96.8 765.0,100.6 768.1,98.5 771.3,88.1 774.4,71.7 777.6,64.5 780.7,63.9 783.9,47.2 787.1,53.3 790.2,59.3 793.4,52.6 796.5,53.0 799.7,43.0 802.8,47.2 806.0,35.3"/></svg>
+        <svg viewBox="0 0 820 200" class="eq-svg" role="img" aria-label="IS and OOS Equity Curve"><line x1="14" y1="181.6" x2="806" y2="181.6" stroke="#334155" stroke-dasharray="3,3" stroke-width="1"/><line x1="552.6" y1="16" x2="552.6" y2="184" stroke="#475569" stroke-dasharray="4,4" stroke-width="1.2"/><text x="18" y="26" fill="#94a3b8" font-size="10">樣本內訓練 70% ($300起)</text><text x="558.6" y="26" fill="#10b981" font-size="10" font-weight="700">樣本外盲測 30% ($300起)</text><polyline fill="none" stroke="#38bdf8" stroke-width="2.0" points="14.0,181.6 17.4,180.5 20.7,178.4 24.1,178.4 27.4,178.4 30.8,178.4 34.2,179.1 37.5,179.3 40.9,181.1 44.3,180.1 47.6,180.9 51.0,180.9 54.3,180.9 57.7,180.9 61.1,182.5 64.4,182.5 67.8,182.1 71.2,178.8 74.5,178.8 77.9,178.8 81.2,178.8 84.6,178.8 88.0,178.8 91.3,178.8 94.7,181.8 98.1,179.5 101.4,179.5 104.8,182.8 108.1,181.7 111.5,179.5 114.9,181.9 118.2,179.7 121.6,178.6 124.9,178.9 128.3,179.4 131.7,181.2 135.0,181.5 138.4,184.0 141.8,177.0 145.1,172.2 148.5,171.0 151.8,168.7 155.2,170.6 158.6,173.1 161.9,173.2 165.3,174.1 168.7,174.1 172.0,178.8 175.4,178.8 178.7,174.8 182.1,171.8 185.5,174.2 188.8,174.2 192.2,174.8 195.5,175.6 198.9,175.6 202.3,178.4 205.6,177.2 209.0,170.7 212.4,167.6 215.7,164.9 219.1,158.8 222.4,154.5 225.8,155.3 229.2,156.6 232.5,156.6 235.9,156.0 239.3,154.2 242.6,150.0 246.0,138.3 249.3,144.8 252.7,146.9 256.1,148.8 259.4,149.5 262.8,144.0 266.2,142.4 269.5,142.3 272.9,137.2 276.2,131.4 279.6,120.6 283.0,123.3 286.3,122.3 289.7,125.4 293.0,125.4 296.4,122.4 299.8,124.2 303.1,113.5 306.5,114.1 309.9,114.1 313.2,108.9 316.6,108.3 319.9,108.3 323.3,110.5 326.7,112.5 330.0,113.2 333.4,106.2 336.8,98.2 340.1,101.8 343.5,94.2 346.8,89.8 350.2,91.8 353.6,91.3 356.9,92.2 360.3,91.5 363.6,94.6 367.0,87.8 370.4,90.9 373.7,93.4 377.1,89.5 380.5,89.5 383.8,90.6 387.2,76.9 390.5,75.8 393.9,79.7 397.3,78.7 400.6,71.2 404.0,66.2 407.4,67.4 410.7,54.3 414.1,61.6 417.4,63.6 420.8,63.6 424.2,65.4 427.5,65.4 430.9,65.4 434.3,69.8 437.6,63.2 441.0,60.8 444.3,62.8 447.7,62.8 451.1,60.1 454.4,44.4 457.8,31.4 461.1,26.2 464.5,25.3 467.9,20.1 471.2,26.7 474.6,26.0 478.0,27.0 481.3,27.0 484.7,27.0 488.0,27.0 491.4,27.5 494.8,27.3 498.1,27.9 501.5,16.0 504.9,25.5 508.2,29.0 511.6,31.6 514.9,31.7 518.3,35.3 521.7,39.7 525.0,39.7 528.4,41.7 531.7,41.6 535.1,23.7 538.5,41.3 541.8,41.3 545.2,41.3 548.6,29.2"/><polyline fill="none" stroke="#10b981" stroke-width="2.6" points="556.6,181.6 559.7,181.6 562.9,181.6 566.0,181.6 569.2,180.3 572.3,179.7 575.5,179.7 578.7,179.7 581.8,181.5 585.0,182.3 588.1,180.2 591.3,180.2 594.4,178.2 597.6,178.2 600.8,178.4 603.9,179.6 607.1,181.6 610.2,181.6 613.4,180.5 616.6,180.7 619.7,174.8 622.9,174.8 626.0,176.8 629.2,173.7 632.3,173.3 635.5,170.6 638.7,169.4 641.8,168.8 645.0,163.8 648.1,164.8 651.3,166.4 654.4,168.6 657.6,169.2 660.8,134.4 663.9,127.8 667.1,127.4 670.2,124.2 673.4,125.1 676.5,128.2 679.7,126.1 682.9,126.2 686.0,126.7 689.2,128.2 692.3,128.4 695.5,131.4 698.6,133.2 701.8,130.2 705.0,127.3 708.1,127.5 711.3,128.6 714.4,128.6 717.6,129.6 720.7,126.3 723.9,130.0 727.1,136.8 730.2,135.6 733.4,137.6 736.5,136.4 739.7,138.1 742.9,141.8 746.0,141.2 749.2,141.2 752.3,144.2 755.5,144.9 758.6,143.1 761.8,137.7 765.0,140.0 768.1,138.8 771.3,132.4 774.4,122.4 777.6,118.0 780.7,117.7 783.9,107.5 787.1,111.3 790.2,111.3 793.4,107.1 796.5,107.3 799.7,100.1 802.8,102.8 806.0,95.4"/></svg>
         <div class="table-wrap" style="margin-top:10px;">
           <table>
             <thead>
@@ -3203,24 +3206,24 @@
               <tr>
                 <td><span class="mode-tag tag-tech">樣本內訓練 70%</span></td>
                 <td>2025-01-10~2026-05-23</td>
-                <td>193 <span class="muted">(GOLD:43 / SOL:82 / ETH:68)</span></td>
-                <td>45.1%</td>
-                <td>1.88</td>
-                <td><strong>1.55</strong></td>
-                <td class="pos"><strong>+79.46%</strong></td>
-                <td class="neg">-13.27%</td>
-                <td>$538.38</td>
+                <td>187 <span class="muted">(GOLD:43 / SOL:77 / ETH:67)</span></td>
+                <td>45.5%</td>
+                <td>2.25</td>
+                <td><strong>1.81</strong></td>
+                <td class="pos"><strong>+139.39%</strong></td>
+                <td class="neg">-10.66%</td>
+                <td>$718.18</td>
               </tr>
               <tr class="macro-row">
                 <td><span class="mode-tag tag-macro">樣本外盲測 30%</span></td>
                 <td>2026-05-23~2026-12-22</td>
-                <td><strong>107</strong> <span class="muted">(GOLD:33 / SOL:43 / ETH:31)</span></td>
-                <td>58.9%</td>
-                <td>1.47</td>
-                <td><strong class="cyan">2.00</strong></td>
-                <td class="pos"><strong>+74.69%</strong></td>
-                <td class="neg"><strong>-10.97%</strong></td>
-                <td><strong>$524.07</strong></td>
+                <td><strong>104</strong> <span class="muted">(GOLD:34 / SOL:42 / ETH:28)</span></td>
+                <td>62.5%</td>
+                <td>1.38</td>
+                <td><strong class="cyan">2.19</strong></td>
+                <td class="pos"><strong>+78.87%</strong></td>
+                <td class="neg"><strong>-13.87%</strong></td>
+                <td><strong>$536.60</strong></td>
               </tr>
             </tbody>
           </table>
@@ -3250,67 +3253,67 @@
         <tr>
           <td rowspan="2" class="sym-cell"><strong>GOLD</strong><br><span class="muted">COMEX有效盤突破(20)+蓄力防追高雙引擎<br>總經濾網開</span></td>
           <td><span class="mode-tag tag-tech">樣本內 70%</span> <span class="muted">2025-04-27~2026-06-24</span></td>
-          <td>47</td>
-          <td>53.2%</td>
-          <td>2.07</td>
-          <td>2.37</td>
-          <td class="pos">+36.31%</td>
-          <td class="neg">-5.52%</td>
-          <td>$408.92</td>
+          <td>48</td>
+          <td>56.2%</td>
+          <td>2.08</td>
+          <td>2.67</td>
+          <td class="pos">+40.01%</td>
+          <td class="neg">-5.90%</td>
+          <td>$420.04</td>
         </tr>
         <tr class="macro-row">
           <td><span class="mode-tag tag-macro">樣本外盲測 30%</span> <span class="muted">2026-06-24~2026-12-22</span></td>
           <td><strong>29</strong></td>
-          <td>65.5%</td>
-          <td>0.72</td>
-          <td><strong>1.34</strong></td>
-          <td class="pos"><strong>+5.52%</strong></td>
-          <td class="neg"><strong>-4.53%</strong></td>
-          <td><strong>$316.57</strong></td>
+          <td>72.4%</td>
+          <td>0.68</td>
+          <td><strong>1.75</strong></td>
+          <td class="pos"><strong>+9.56%</strong></td>
+          <td class="neg"><strong>-4.33%</strong></td>
+          <td><strong>$328.67</strong></td>
         </tr>
         
         <tr>
           <td rowspan="2" class="sym-cell"><strong>SOL</strong><br><span class="muted">右側均線回踩(21)<br>總經濾網開</span></td>
           <td><span class="mode-tag tag-tech">樣本內 70%</span> <span class="muted">2025-01-10~2026-05-23</span></td>
-          <td>82</td>
-          <td>39.0%</td>
-          <td>2.15</td>
-          <td>1.38</td>
-          <td class="pos">+17.90%</td>
-          <td class="neg">-11.97%</td>
-          <td>$353.71</td>
+          <td>77</td>
+          <td>42.9%</td>
+          <td>2.70</td>
+          <td>2.05</td>
+          <td class="pos">+43.58%</td>
+          <td class="neg">-5.82%</td>
+          <td>$430.75</td>
         </tr>
         <tr class="macro-row">
           <td><span class="mode-tag tag-macro">樣本外盲測 30%</span> <span class="muted">2026-05-23~2026-12-22</span></td>
-          <td><strong>43</strong></td>
-          <td>51.2%</td>
-          <td>1.74</td>
-          <td><strong>1.77</strong></td>
-          <td class="pos"><strong>+20.50%</strong></td>
-          <td class="neg"><strong>-9.66%</strong></td>
-          <td><strong>$361.51</strong></td>
+          <td><strong>42</strong></td>
+          <td>52.4%</td>
+          <td>1.63</td>
+          <td><strong>1.74</strong></td>
+          <td class="pos"><strong>+19.38%</strong></td>
+          <td class="neg"><strong>-10.51%</strong></td>
+          <td><strong>$358.14</strong></td>
         </tr>
         
         <tr>
           <td rowspan="2" class="sym-cell"><strong>ETH</strong><br><span class="muted">唐奇安突破(20)<br>總經濾網開</span></td>
           <td><span class="mode-tag tag-tech">樣本內 70%</span> <span class="muted">2025-01-10~2026-05-23</span></td>
-          <td>68</td>
-          <td>48.5%</td>
-          <td>1.48</td>
-          <td>1.35</td>
-          <td class="pos">+18.30%</td>
+          <td>67</td>
+          <td>43.3%</td>
+          <td>1.98</td>
+          <td>1.44</td>
+          <td class="pos">+26.10%</td>
           <td class="neg">-12.30%</td>
-          <td>$354.90</td>
+          <td>$378.29</td>
         </tr>
         <tr class="macro-row">
           <td><span class="mode-tag tag-macro">樣本外盲測 30%</span> <span class="muted">2026-05-23~2026-12-22</span></td>
-          <td><strong>31</strong></td>
-          <td>58.1%</td>
-          <td>2.12</td>
-          <td><strong>2.88</strong></td>
-          <td class="pos"><strong>+33.42%</strong></td>
+          <td><strong>28</strong></td>
+          <td>60.7%</td>
+          <td>2.17</td>
+          <td><strong>3.31</strong></td>
+          <td class="pos"><strong>+33.03%</strong></td>
           <td class="neg"><strong>-5.92%</strong></td>
-          <td><strong>$400.26</strong></td>
+          <td><strong>$399.09</strong></td>
         </tr>
         </tbody>
         </table>
@@ -3321,10 +3324,10 @@
             <strong>GOLD 淨值成長曲線 （自 2025-04-09 起 3735 根）</strong>
             <span class="muted">單筆 2% 風險 / 2.5倍ATR移動止損</span>
           </div>
-          <svg viewBox="0 0 420 130" class="eq-svg" role="img" aria-label="IS and OOS Equity Curve"><line x1="14" y1="105.7" x2="406" y2="105.7" stroke="#334155" stroke-dasharray="3,3" stroke-width="1"/><line x1="280.6" y1="16" x2="280.6" y2="114" stroke="#475569" stroke-dasharray="4,4" stroke-width="1.2"/><text x="18" y="26" fill="#94a3b8" font-size="10">樣本內訓練 70% ($300起)</text><text x="286.6" y="26" fill="#10b981" font-size="10" font-weight="700">樣本外盲測 30% ($300起)</text><polyline fill="none" stroke="#38bdf8" stroke-width="2.0" points="14.0,105.7 15.7,105.7 17.3,105.7 19.0,105.7 20.6,105.7 22.3,105.7 23.9,105.7 25.6,105.5 27.2,104.4 28.9,104.6 30.5,106.3 32.2,108.7 33.8,108.7 35.5,108.7 37.1,108.7 38.8,114.0 40.4,114.0 42.1,113.3 43.7,103.1 45.4,102.0 47.0,102.0 48.7,102.0 50.3,102.0 52.0,102.0 53.6,102.0 55.3,102.0 56.9,102.0 58.6,99.2 60.2,99.9 61.9,101.4 63.5,102.1 65.2,102.1 66.8,102.1 68.5,102.1 70.1,102.1 71.8,102.1 73.4,102.1 75.1,102.7 76.8,104.6 78.4,103.4 80.1,104.0 81.7,104.0 83.4,104.0 85.0,104.0 86.7,107.5 88.3,107.5 90.0,108.0 91.6,98.6 93.3,94.5 94.9,94.5 96.6,93.4 98.2,89.5 99.9,89.5 101.5,89.5 103.2,91.9 104.8,91.9 106.5,91.9 108.1,91.9 109.8,91.9 111.4,91.6 113.1,94.8 114.7,88.1 116.4,81.5 118.0,81.5 119.7,77.2 121.3,77.2 123.0,77.2 124.6,77.2 126.3,77.2 127.9,77.2 129.6,77.2 131.2,77.4 132.9,76.7 134.5,78.9 136.2,78.7 137.8,78.7 139.5,78.7 141.2,78.7 142.8,78.7 144.5,78.7 146.1,83.1 147.8,76.9 149.4,76.2 151.1,76.2 152.7,80.1 154.4,80.4 156.0,76.6 157.7,75.0 159.3,75.0 161.0,75.0 162.6,57.2 164.3,57.2 165.9,57.2 167.6,57.2 169.2,57.2 170.9,57.2 172.5,61.2 174.2,61.2 175.8,54.0 177.5,54.8 179.1,54.8 180.8,54.8 182.4,54.8 184.1,52.1 185.7,57.2 187.4,57.2 189.0,57.2 190.7,57.2 192.3,57.2 194.0,55.7 195.6,60.4 197.3,60.4 198.9,60.4 200.6,56.9 202.3,53.4 203.9,53.4 205.6,46.3 207.2,50.4 208.9,50.4 210.5,50.4 212.2,50.4 213.8,49.3 215.5,50.7 217.1,36.1 218.8,36.1 220.4,36.1 222.1,36.1 223.7,36.1 225.4,36.1 227.0,36.1 228.7,28.0 230.3,31.6 232.0,31.6 233.6,33.6 235.3,33.6 236.9,33.6 238.6,33.6 240.2,33.6 241.9,27.9 243.5,28.2 245.2,25.1 246.8,25.1 248.5,25.1 250.1,32.2 251.8,32.2 253.4,32.2 255.1,32.2 256.7,31.3 258.4,33.9 260.0,33.9 261.7,33.9 263.3,33.9 265.0,32.3 266.7,32.3 268.3,32.3 270.0,28.0 271.6,28.0 273.3,22.0 274.9,22.0 276.6,16.0"/><polyline fill="none" stroke="#10b981" stroke-width="2.6" points="284.6,105.7 286.1,105.7 287.6,105.7 289.2,105.7 290.7,104.0 292.2,103.1 293.8,104.5 295.3,101.2 296.9,101.1 298.4,96.9 299.9,96.9 301.5,96.9 303.0,96.9 304.5,97.0 306.1,98.2 307.6,100.4 309.2,102.1 310.7,102.1 312.2,107.3 313.8,98.7 315.3,98.7 316.8,100.6 318.4,100.6 319.9,100.6 321.5,100.6 323.0,100.6 324.5,98.3 326.1,97.6 327.6,97.6 329.1,97.6 330.7,97.6 332.2,97.6 333.8,97.6 335.3,97.6 336.8,96.3 338.4,95.7 339.9,92.9 341.4,92.9 343.0,92.9 344.5,96.0 346.0,91.7 347.6,92.5 349.1,92.5 350.7,92.5 352.2,92.5 353.7,92.5 355.3,90.3 356.8,90.3 358.3,90.6 359.9,94.5 361.4,98.6 363.0,98.6 364.5,96.7 366.0,91.4 367.6,91.4 369.1,91.4 370.6,94.7 372.2,94.7 373.7,94.7 375.3,94.7 376.8,94.7 378.3,94.7 379.9,94.7 381.4,94.7 382.9,94.7 384.5,94.7 386.0,94.7 387.6,90.3 389.1,90.0 390.6,90.0 392.2,89.5 393.7,90.9 395.2,94.8 396.8,100.1 398.3,100.1 399.9,100.1 401.4,100.1 402.9,98.7 404.5,96.6 406.0,92.1"/></svg>
+          <svg viewBox="0 0 420 130" class="eq-svg" role="img" aria-label="IS and OOS Equity Curve"><line x1="14" y1="106.4" x2="406" y2="106.4" stroke="#334155" stroke-dasharray="3,3" stroke-width="1"/><line x1="280.6" y1="16" x2="280.6" y2="114" stroke="#475569" stroke-dasharray="4,4" stroke-width="1.2"/><text x="18" y="26" fill="#94a3b8" font-size="10">樣本內訓練 70% ($300起)</text><text x="286.6" y="26" fill="#10b981" font-size="10" font-weight="700">樣本外盲測 30% ($300起)</text><polyline fill="none" stroke="#38bdf8" stroke-width="2.0" points="14.0,106.4 15.7,106.4 17.3,106.4 19.0,106.4 20.6,106.4 22.3,106.4 23.9,106.4 25.6,106.2 27.2,105.2 28.9,105.4 30.5,106.9 32.2,109.1 33.8,109.1 35.5,109.1 37.1,109.1 38.8,114.0 40.4,114.0 42.1,113.4 43.7,104.0 45.4,103.0 47.0,103.0 48.7,103.0 50.3,103.0 52.0,103.0 53.6,103.0 55.3,103.0 56.9,103.0 58.6,100.4 60.2,101.1 61.9,102.4 63.5,103.2 65.2,103.2 66.8,103.2 68.5,103.2 70.1,103.2 71.8,103.2 73.4,103.2 75.1,103.7 76.8,105.4 78.4,104.3 80.1,104.9 81.7,104.9 83.4,104.9 85.0,104.9 86.7,108.1 88.3,108.7 90.0,109.4 91.6,100.9 93.3,97.1 94.9,97.1 96.6,96.1 98.2,92.6 99.9,92.6 101.5,92.6 103.2,94.7 104.8,94.7 106.5,94.7 108.1,94.7 109.8,94.7 111.4,88.5 113.1,91.5 114.7,85.2 116.4,79.0 118.0,79.0 119.7,75.0 121.3,75.0 123.0,75.0 124.6,75.0 126.3,75.0 127.9,75.0 129.6,75.0 131.2,75.2 132.9,74.5 134.5,76.6 136.2,72.2 137.8,69.2 139.5,69.2 141.2,69.2 142.8,69.2 144.5,69.2 146.1,68.4 147.8,62.4 149.4,61.7 151.1,61.7 152.7,65.5 154.4,65.8 156.0,62.0 157.7,60.5 159.3,60.5 161.0,60.5 162.6,43.1 164.3,43.1 165.9,43.1 167.6,43.1 169.2,43.1 170.9,43.1 172.5,39.8 174.2,39.7 175.8,32.5 177.5,33.3 179.1,33.3 180.8,33.3 182.4,33.3 184.1,30.6 185.7,35.7 187.4,35.7 189.0,35.7 190.7,35.7 192.3,35.7 194.0,34.2 195.6,39.0 197.3,39.0 198.9,39.0 200.6,35.5 202.3,31.9 203.9,31.9 205.6,24.8 207.2,28.9 208.9,28.9 210.5,28.9 212.2,28.9 213.8,27.8 215.5,29.2 217.1,29.2 218.8,29.2 220.4,29.2 222.1,29.2 223.7,29.2 225.4,29.2 227.0,29.2 228.7,21.4 230.3,24.8 232.0,24.8 233.6,26.8 235.3,26.8 236.9,26.8 238.6,26.8 240.2,26.8 241.9,26.8 243.5,27.1 245.2,24.2 246.8,24.2 248.5,24.2 250.1,30.8 251.8,30.8 253.4,30.8 255.1,30.8 256.7,30.0 258.4,32.4 260.0,32.4 261.7,32.4 263.3,28.9 265.0,27.3 266.7,27.3 268.3,27.3 270.0,27.3 271.6,27.3 273.3,21.6 274.9,21.6 276.6,16.0"/><polyline fill="none" stroke="#10b981" stroke-width="2.6" points="284.6,106.4 286.1,106.4 287.6,106.4 289.2,106.4 290.7,104.6 292.2,104.6 293.8,104.6 295.3,101.6 296.9,101.5 298.4,97.6 299.9,97.6 301.5,97.6 303.0,97.0 304.5,94.3 306.1,95.4 307.6,95.4 309.2,95.4 310.7,95.3 312.2,100.2 313.8,92.0 315.3,92.0 316.8,93.8 318.4,93.8 319.9,93.8 321.5,93.8 323.0,93.8 324.5,91.6 326.1,91.0 327.6,91.0 329.1,91.0 330.7,91.0 332.2,91.0 333.8,91.0 335.3,91.0 336.8,91.0 338.4,89.9 339.9,87.3 341.4,87.3 343.0,87.3 344.5,90.2 346.0,86.2 347.6,86.4 349.1,86.5 350.7,86.5 352.2,86.5 353.7,86.5 355.3,84.5 356.8,84.5 358.3,84.7 359.9,88.4 361.4,92.3 363.0,92.3 364.5,90.5 366.0,90.5 367.6,90.5 369.1,90.5 370.6,93.6 372.2,93.6 373.7,93.6 375.3,93.6 376.8,93.6 378.3,93.6 379.9,93.6 381.4,93.6 382.9,93.6 384.5,93.6 386.0,93.6 387.6,89.5 389.1,89.2 390.6,89.2 392.2,88.7 393.7,90.0 395.2,93.7 396.8,93.7 398.3,93.7 399.9,93.7 401.4,92.4 402.9,91.1 404.5,89.2 406.0,84.8"/></svg>
           <div class="eq-foot">
-            <span>樣本內：<b>+36.3%</b> (獲利因子 2.37, 回撤 -5.5%)</span>
-            <span>盲測區：<b class="pos">+5.5%</b> (獲利因子 1.34, 回撤 -4.5%)</span>
+            <span>樣本內：<b>+40.0%</b> (獲利因子 2.67, 回撤 -5.9%)</span>
+            <span>盲測區：<b class="pos">+9.6%</b> (獲利因子 1.75, 回撤 -4.3%)</span>
           </div>
         </div>
         
@@ -3333,10 +3336,10 @@
             <strong>SOL 淨值成長曲線 （2 年滿 4380 根）</strong>
             <span class="muted">單筆 2% 風險 / 2.5倍ATR移動止損</span>
           </div>
-          <svg viewBox="0 0 420 130" class="eq-svg" role="img" aria-label="IS and OOS Equity Curve"><line x1="14" y1="84.9" x2="406" y2="84.9" stroke="#334155" stroke-dasharray="3,3" stroke-width="1"/><line x1="280.6" y1="16" x2="280.6" y2="114" stroke="#475569" stroke-dasharray="4,4" stroke-width="1.2"/><text x="18" y="26" fill="#94a3b8" font-size="10">樣本內訓練 70% ($300起)</text><text x="286.6" y="26" fill="#10b981" font-size="10" font-weight="700">樣本外盲測 30% ($300起)</text><polyline fill="none" stroke="#38bdf8" stroke-width="2.0" points="14.0,84.9 15.7,83.3 17.3,77.5 19.0,77.5 20.6,77.5 22.3,77.5 23.9,79.5 25.6,80.3 27.2,85.6 28.9,85.6 30.5,85.6 32.2,85.6 33.8,85.6 35.5,85.6 37.1,85.6 38.8,85.6 40.4,84.3 42.1,81.1 43.7,81.1 45.4,81.1 47.0,81.1 48.7,81.1 50.3,81.1 52.0,81.1 53.6,79.7 55.3,90.7 56.9,90.7 58.6,97.1 60.2,97.1 61.9,95.8 63.5,101.6 65.2,104.8 66.8,103.5 68.5,93.9 70.1,99.5 71.8,103.4 73.4,110.0 75.1,110.5 76.8,103.2 78.4,103.2 80.1,100.0 81.7,95.6 83.4,100.9 85.0,100.9 86.7,99.3 88.3,109.9 90.0,106.9 91.6,107.0 93.3,107.0 94.9,112.1 96.6,112.1 98.2,112.1 99.9,112.1 101.5,113.6 103.2,113.4 104.8,109.8 106.5,111.7 108.1,111.7 109.8,103.8 111.4,102.9 113.1,103.1 114.7,103.1 116.4,103.1 118.0,104.7 119.7,105.9 121.3,112.8 123.0,109.9 124.6,114.0 126.3,114.0 127.9,98.5 129.6,108.1 131.2,112.5 132.9,112.5 134.5,109.0 136.2,105.2 137.8,108.2 139.5,105.2 141.2,97.8 142.8,89.0 144.5,74.5 146.1,77.0 147.8,74.8 149.4,81.3 151.1,81.3 152.7,79.1 154.4,82.9 156.0,77.8 157.7,83.0 159.3,83.0 161.0,80.7 162.6,80.7 164.3,80.7 165.9,83.3 167.6,84.2 169.2,84.2 170.9,84.2 172.5,89.2 174.2,92.9 175.8,87.3 177.5,85.7 179.1,85.7 180.8,85.7 182.4,89.0 184.1,94.0 185.7,94.8 187.4,83.6 189.0,83.6 190.7,87.9 192.3,87.9 194.0,87.9 195.6,89.7 197.3,89.1 198.9,87.4 200.6,87.4 202.3,85.7 203.9,72.9 205.6,70.4 207.2,70.8 208.9,70.8 210.5,71.4 212.2,74.3 213.8,74.3 215.5,67.9 217.1,68.7 218.8,68.7 220.4,75.6 222.1,70.6 223.7,70.6 225.4,70.6 227.0,70.6 228.7,70.6 230.3,62.8 232.0,56.8 233.6,54.9 235.3,54.6 236.9,50.6 238.6,54.9 240.2,54.9 241.9,54.9 243.5,54.9 245.2,54.9 246.8,54.9 248.5,55.3 250.1,54.3 251.8,55.2 253.4,47.3 255.1,53.3 256.7,53.3 258.4,50.8 260.0,51.0 261.7,51.5 263.3,53.8 265.0,53.8 266.7,53.8 268.3,45.6 270.0,21.2 271.6,33.5 273.3,33.5 274.9,33.5 276.6,24.7"/><polyline fill="none" stroke="#10b981" stroke-width="2.6" points="284.6,84.9 286.1,84.9 287.6,84.9 289.2,84.9 290.7,84.9 292.2,84.9 293.8,84.9 295.3,84.9 296.9,88.7 298.4,88.7 299.9,88.7 301.5,88.7 303.0,88.7 304.5,88.6 306.1,91.3 307.6,91.3 309.2,91.3 310.7,91.3 312.2,91.3 313.8,95.5 315.3,91.4 316.8,91.4 318.4,98.3 319.9,92.3 321.5,90.4 323.0,82.9 324.5,79.5 326.1,78.7 327.6,75.7 329.1,80.8 330.7,80.8 332.2,86.8 333.8,89.4 335.3,52.1 336.8,37.6 338.4,37.6 339.9,30.2 341.4,32.2 343.0,36.4 344.5,32.3 346.0,32.3 347.6,40.6 349.1,35.3 350.7,39.3 352.2,43.4 353.7,43.4 355.3,43.4 356.8,37.3 358.3,37.1 359.9,39.8 361.4,39.8 363.0,49.6 364.5,49.9 366.0,45.8 367.6,49.7 369.1,47.0 370.6,54.5 372.2,51.6 373.7,54.0 375.3,57.0 376.8,54.2 378.3,54.2 379.9,61.7 381.4,61.7 382.9,61.4 384.5,60.2 386.0,60.2 387.6,57.2 389.1,48.5 390.6,38.3 392.2,34.2 393.7,34.2 395.2,22.9 396.8,22.9 398.3,22.9 399.9,16.4 401.4,17.0 402.9,17.0 404.5,19.8 406.0,16.0"/></svg>
+          <svg viewBox="0 0 420 130" class="eq-svg" role="img" aria-label="IS and OOS Equity Curve"><line x1="14" y1="106.0" x2="406" y2="106.0" stroke="#334155" stroke-dasharray="3,3" stroke-width="1"/><line x1="280.6" y1="16" x2="280.6" y2="114" stroke="#475569" stroke-dasharray="4,4" stroke-width="1.2"/><text x="18" y="26" fill="#94a3b8" font-size="10">樣本內訓練 70% ($300起)</text><text x="286.6" y="26" fill="#10b981" font-size="10" font-weight="700">樣本外盲測 30% ($300起)</text><polyline fill="none" stroke="#38bdf8" stroke-width="2.0" points="14.0,106.0 15.7,105.0 17.3,103.6 19.0,103.6 20.6,103.6 22.3,103.6 23.9,104.8 25.6,105.3 27.2,108.4 28.9,106.7 30.5,108.2 32.2,108.2 33.8,108.2 35.5,108.2 37.1,108.2 38.8,108.2 40.4,107.4 42.1,105.5 43.7,105.5 45.4,105.5 47.0,105.5 48.7,105.5 50.3,105.5 52.0,105.5 53.6,109.4 55.3,105.2 56.9,105.2 58.6,109.1 60.2,107.1 61.9,105.5 63.5,109.1 65.2,105.9 66.8,106.0 68.5,101.2 70.1,101.2 71.8,102.4 73.4,103.1 75.1,105.4 76.8,105.4 78.4,105.4 80.1,103.4 81.7,100.6 83.4,104.0 85.0,104.5 86.7,104.7 88.3,105.7 90.0,105.7 91.6,105.7 93.3,105.7 94.9,109.0 96.6,109.0 98.2,109.0 99.9,109.0 101.5,109.9 103.2,109.8 104.8,107.5 106.5,108.7 108.1,108.7 109.8,105.0 111.4,104.4 113.1,102.0 114.7,99.9 116.4,92.7 118.0,93.9 119.7,94.8 121.3,94.8 123.0,94.8 124.6,95.9 126.3,95.9 127.9,85.3 129.6,91.9 131.2,94.9 132.9,94.9 134.5,94.9 136.2,94.7 137.8,95.7 139.5,95.5 141.2,90.6 142.8,84.7 144.5,75.0 146.1,76.7 147.8,75.3 149.4,79.6 151.1,79.6 152.7,78.1 154.4,80.6 156.0,77.2 157.7,80.7 159.3,80.7 161.0,77.7 162.6,76.9 164.3,76.9 165.9,78.7 167.6,79.3 169.2,79.3 170.9,69.5 172.5,67.1 174.2,69.6 175.8,66.8 177.5,61.5 179.1,60.1 180.8,60.1 182.4,62.6 184.1,66.2 185.7,66.8 187.4,58.6 189.0,58.6 190.7,61.7 192.3,61.7 194.0,61.7 195.6,63.1 197.3,62.6 198.9,61.3 200.6,61.3 202.3,60.1 203.9,50.7 205.6,48.8 207.2,50.6 208.9,45.2 210.5,48.6 212.2,50.9 213.8,50.9 215.5,50.9 217.1,50.9 218.8,50.9 220.4,55.9 222.1,52.3 223.7,52.3 225.4,52.3 227.0,52.3 228.7,52.3 230.3,46.6 232.0,42.3 233.6,40.9 235.3,40.7 236.9,37.8 238.6,40.9 240.2,40.9 241.9,40.9 243.5,40.9 245.2,40.9 246.8,40.9 248.5,41.2 250.1,40.4 251.8,41.1 253.4,35.4 255.1,39.3 256.7,39.3 258.4,37.5 260.0,37.7 261.7,38.0 263.3,39.7 265.0,39.7 266.7,39.7 268.3,33.8 270.0,16.0 271.6,24.9 273.3,24.9 274.9,24.9 276.6,18.6"/><polyline fill="none" stroke="#10b981" stroke-width="2.6" points="284.6,106.0 286.1,106.0 287.6,106.0 289.2,106.0 290.7,106.0 292.2,106.0 293.8,106.0 295.3,106.0 296.9,108.2 298.4,108.2 299.9,108.2 301.5,108.2 303.0,108.2 304.5,108.2 306.1,109.8 307.6,109.8 309.2,109.8 310.7,109.8 312.2,109.8 313.8,112.3 315.3,109.9 316.8,109.9 318.4,114.0 319.9,110.4 321.5,109.2 323.0,104.8 324.5,102.8 326.1,102.3 327.6,100.5 329.1,103.6 330.7,103.5 332.2,107.1 333.8,108.7 335.3,86.4 336.8,77.8 338.4,77.8 339.9,73.4 341.4,74.6 343.0,77.1 344.5,74.1 346.0,74.3 347.6,78.0 349.1,78.4 350.7,80.9 352.2,83.3 353.7,83.3 355.3,83.3 356.8,79.7 358.3,79.6 359.9,81.2 361.4,81.2 363.0,87.0 364.5,87.1 366.0,84.8 367.6,87.1 369.1,85.4 370.6,89.9 372.2,88.2 373.7,89.6 375.3,91.4 376.8,89.7 378.3,89.7 379.9,94.2 381.4,94.2 382.9,94.0 384.5,93.2 386.0,93.2 387.6,91.5 389.1,86.3 390.6,80.3 392.2,77.9 393.7,77.9 395.2,71.2 396.8,71.2 398.3,71.2 399.9,67.4 401.4,67.7 402.9,67.7 404.5,69.4 406.0,67.1"/></svg>
           <div class="eq-foot">
-            <span>樣本內：<b>+17.9%</b> (獲利因子 1.38, 回撤 -12.0%)</span>
-            <span>盲測區：<b class="pos">+20.5%</b> (獲利因子 1.77, 回撤 -9.7%)</span>
+            <span>樣本內：<b>+43.6%</b> (獲利因子 2.05, 回撤 -5.8%)</span>
+            <span>盲測區：<b class="pos">+19.4%</b> (獲利因子 1.74, 回撤 -10.5%)</span>
           </div>
         </div>
         
@@ -3345,10 +3348,10 @@
             <strong>ETH 淨值成長曲線 （2 年滿 4380 根）</strong>
             <span class="muted">單筆 2% 風險 / 2.5倍ATR移動止損</span>
           </div>
-          <svg viewBox="0 0 420 130" class="eq-svg" role="img" aria-label="IS and OOS Equity Curve"><line x1="14" y1="103.3" x2="406" y2="103.3" stroke="#334155" stroke-dasharray="3,3" stroke-width="1"/><line x1="280.6" y1="16" x2="280.6" y2="114" stroke="#475569" stroke-dasharray="4,4" stroke-width="1.2"/><text x="18" y="26" fill="#94a3b8" font-size="10">樣本內訓練 70% ($300起)</text><text x="286.6" y="26" fill="#10b981" font-size="10" font-weight="700">樣本外盲測 30% ($300起)</text><polyline fill="none" stroke="#38bdf8" stroke-width="2.0" points="14.0,103.3 15.7,101.9 17.3,97.5 19.0,97.5 20.6,97.5 22.3,97.5 23.9,97.5 25.6,97.5 27.2,97.5 28.9,97.5 30.5,97.5 32.2,97.5 33.8,97.5 35.5,97.5 37.1,101.4 38.8,101.4 40.4,101.4 42.1,95.8 43.7,95.8 45.4,95.8 47.0,95.8 48.7,95.8 50.3,97.2 52.0,100.2 53.6,103.6 55.3,106.4 56.9,106.4 58.6,109.0 60.2,109.1 61.9,105.9 63.5,106.9 65.2,105.9 66.8,103.3 68.5,99.3 70.1,102.8 71.8,102.8 73.4,103.1 75.1,104.1 76.8,101.8 78.4,101.8 80.1,101.8 81.7,101.8 83.4,101.8 85.0,101.8 86.7,101.8 88.3,101.8 90.0,98.2 91.6,97.8 93.3,95.4 94.9,88.5 96.6,88.5 98.2,94.1 99.9,89.7 101.5,89.7 103.2,91.9 104.8,95.1 106.5,99.9 108.1,99.9 109.8,88.8 111.4,81.5 113.1,82.5 114.7,82.5 116.4,82.5 118.0,80.1 119.7,80.1 121.3,88.9 123.0,84.2 124.6,85.3 126.3,74.3 127.9,64.5 129.6,68.9 131.2,68.9 132.9,68.9 134.5,65.1 136.2,65.2 137.8,66.6 139.5,68.8 141.2,68.8 142.8,67.8 144.5,60.1 146.1,60.1 147.8,60.1 149.4,60.1 151.1,60.1 152.7,64.3 154.4,60.8 156.0,54.2 157.7,57.8 159.3,57.8 161.0,57.8 162.6,57.8 164.3,57.8 165.9,59.1 167.6,61.6 169.2,61.6 170.9,61.6 172.5,65.8 174.2,65.2 175.8,62.1 177.5,62.1 179.1,62.1 180.8,61.4 182.4,57.5 184.1,61.4 185.7,66.8 187.4,66.8 189.0,66.8 190.7,66.8 192.3,66.8 194.0,66.8 195.6,66.8 197.3,66.1 198.9,66.0 200.6,71.5 202.3,71.5 203.9,72.0 205.6,71.0 207.2,71.0 208.9,64.1 210.5,64.1 212.2,64.1 213.8,64.1 215.5,58.8 217.1,58.9 218.8,58.9 220.4,58.9 222.1,54.3 223.7,50.1 225.4,50.3 227.0,50.3 228.7,50.3 230.3,39.6 232.0,28.1 233.6,26.0 235.3,25.1 236.9,22.1 238.6,26.6 240.2,26.6 241.9,26.6 243.5,26.6 245.2,26.6 246.8,26.6 248.5,26.9 250.1,27.4 251.8,27.3 253.4,24.3 255.1,31.3 256.7,33.5 258.4,39.1 260.0,39.1 261.7,43.1 263.3,46.6 265.0,46.6 266.7,52.2 268.3,58.6 270.0,57.0 271.6,62.3 273.3,62.3 274.9,62.3 276.6,55.5"/><polyline fill="none" stroke="#10b981" stroke-width="2.6" points="284.6,103.3 286.1,103.3 287.6,103.3 289.2,103.3 290.7,103.3 292.2,103.3 293.8,103.3 295.3,103.3 296.9,104.6 298.4,106.4 299.9,106.4 301.5,106.4 303.0,106.4 304.5,106.4 306.1,104.7 307.6,109.5 309.2,114.0 310.7,114.0 312.2,114.0 313.8,114.0 315.3,106.1 316.8,106.1 318.4,106.1 319.9,106.1 321.5,106.1 323.0,106.1 324.5,106.1 326.1,104.0 327.6,100.3 329.1,99.4 330.7,100.1 332.2,100.1 333.8,99.3 335.3,53.4 336.8,53.4 338.4,53.4 339.9,53.4 341.4,53.4 343.0,55.9 344.5,55.9 346.0,55.9 347.6,65.9 349.1,55.2 350.7,55.2 352.2,57.4 353.7,57.4 355.3,57.4 356.8,55.7 358.3,56.1 359.9,56.1 361.4,56.1 363.0,52.6 364.5,46.0 366.0,51.4 367.6,56.4 369.1,56.4 370.6,56.4 372.2,56.4 373.7,57.8 375.3,59.5 376.8,59.9 378.3,59.9 379.9,59.9 381.4,61.3 382.9,57.9 384.5,47.7 386.0,52.4 387.6,52.4 389.1,47.0 390.6,41.6 392.2,36.5 393.7,36.7 395.2,27.1 396.8,27.1 398.3,27.1 399.9,24.7 401.4,24.6 402.9,16.1 404.5,20.2 406.0,16.0"/></svg>
+          <svg viewBox="0 0 420 130" class="eq-svg" role="img" aria-label="IS and OOS Equity Curve"><line x1="14" y1="104.9" x2="406" y2="104.9" stroke="#334155" stroke-dasharray="3,3" stroke-width="1"/><line x1="280.6" y1="16" x2="280.6" y2="114" stroke="#475569" stroke-dasharray="4,4" stroke-width="1.2"/><text x="18" y="26" fill="#94a3b8" font-size="10">樣本內訓練 70% ($300起)</text><text x="286.6" y="26" fill="#10b981" font-size="10" font-weight="700">樣本外盲測 30% ($300起)</text><polyline fill="none" stroke="#38bdf8" stroke-width="2.0" points="14.0,104.9 15.7,103.7 17.3,100.9 19.0,100.9 20.6,100.9 22.3,100.9 23.9,100.9 25.6,100.9 27.2,100.9 28.9,100.9 30.5,100.9 32.2,100.9 33.8,100.9 35.5,100.9 37.1,104.2 38.8,104.2 40.4,104.2 42.1,99.4 43.7,99.4 45.4,99.4 47.0,99.4 48.7,99.4 50.3,99.4 52.0,99.4 53.6,101.2 55.3,101.2 56.9,101.2 58.6,103.5 60.2,103.6 61.9,100.8 63.5,101.7 65.2,100.8 66.8,98.5 68.5,104.6 70.1,105.4 71.8,107.7 73.4,107.6 75.1,110.1 76.8,95.7 78.4,86.0 80.1,86.0 81.7,86.0 83.4,86.0 85.0,87.9 86.7,86.0 88.3,86.6 90.0,86.6 91.6,91.1 93.3,91.1 94.9,84.1 96.6,84.1 98.2,89.1 99.9,89.1 101.5,89.1 103.2,91.0 104.8,93.8 106.5,98.1 108.1,98.1 109.8,90.6 111.4,84.0 113.1,78.9 114.7,69.0 116.4,69.2 118.0,69.2 119.7,70.7 121.3,70.7 123.0,70.7 124.6,64.5 126.3,54.6 127.9,45.1 129.6,49.3 131.2,49.3 132.9,49.3 134.5,49.3 136.2,49.3 137.8,49.3 139.5,49.3 141.2,49.3 142.8,48.5 144.5,41.2 146.1,41.2 147.8,41.2 149.4,41.2 151.1,41.2 152.7,45.1 154.4,41.8 156.0,35.6 157.7,39.0 159.3,39.0 161.0,39.0 162.6,39.0 164.3,39.0 165.9,40.2 167.6,42.6 169.2,42.6 170.9,43.9 172.5,34.4 174.2,35.8 175.8,35.8 177.5,35.8 179.1,40.5 180.8,39.8 182.4,36.2 184.1,39.9 185.7,45.0 187.4,45.0 189.0,45.0 190.7,45.0 192.3,45.0 194.0,45.0 195.6,45.0 197.3,44.4 198.9,44.3 200.6,49.5 202.3,49.5 203.9,50.0 205.6,49.0 207.2,49.0 208.9,44.2 210.5,49.6 212.2,49.6 213.8,49.6 215.5,49.6 217.1,49.6 218.8,49.6 220.4,49.6 222.1,45.4 223.7,41.6 225.4,41.7 227.0,41.7 228.7,41.7 230.3,32.0 232.0,21.4 233.6,19.6 235.3,18.8 236.9,16.0 238.6,20.1 240.2,20.1 241.9,20.1 243.5,20.1 245.2,20.1 246.8,20.1 248.5,20.4 250.1,20.8 251.8,20.8 253.4,18.0 255.1,24.4 256.7,26.4 258.4,31.5 260.0,31.5 261.7,35.2 263.3,38.4 265.0,38.4 266.7,43.5 268.3,49.4 270.0,47.8 271.6,52.7 273.3,52.7 274.9,52.7 276.6,46.5"/><polyline fill="none" stroke="#10b981" stroke-width="2.6" points="284.6,104.9 286.1,104.9 287.6,104.9 289.2,104.9 290.7,104.9 292.2,104.9 293.8,104.9 295.3,104.9 296.9,106.0 298.4,107.5 299.9,107.5 301.5,107.5 303.0,107.5 304.5,107.5 306.1,106.0 307.6,110.2 309.2,114.0 310.7,114.0 312.2,114.0 313.8,114.0 315.3,107.2 316.8,107.2 318.4,107.2 319.9,107.2 321.5,107.2 323.0,107.2 324.5,107.2 326.1,105.4 327.6,102.6 329.1,101.1 330.7,102.3 332.2,102.3 333.8,101.6 335.3,62.4 336.8,62.4 338.4,62.4 339.9,62.4 341.4,62.4 343.0,64.5 344.5,64.5 346.0,64.5 347.6,64.5 349.1,64.5 350.7,64.5 352.2,66.4 353.7,66.4 355.3,66.4 356.8,64.9 358.3,65.2 359.9,65.2 361.4,65.2 363.0,62.2 364.5,56.6 366.0,61.2 367.6,65.5 369.1,65.5 370.6,65.5 372.2,65.5 373.7,66.7 375.3,68.1 376.8,68.5 378.3,68.5 379.9,68.5 381.4,69.7 382.9,66.7 384.5,58.1 386.0,62.1 387.6,62.1 389.1,57.5 390.6,52.8 392.2,48.5 393.7,48.6 395.2,40.4 396.8,40.4 398.3,40.4 399.9,38.4 401.4,38.4 402.9,31.0 404.5,34.6 406.0,31.0"/></svg>
           <div class="eq-foot">
-            <span>樣本內：<b>+18.3%</b> (獲利因子 1.35, 回撤 -12.3%)</span>
-            <span>盲測區：<b class="pos">+33.4%</b> (獲利因子 2.88, 回撤 -5.9%)</span>
+            <span>樣本內：<b>+26.1%</b> (獲利因子 1.44, 回撤 -12.3%)</span>
+            <span>盲測區：<b class="pos">+33.0%</b> (獲利因子 3.31, 回撤 -5.9%)</span>
           </div>
         </div>
         </div>
@@ -3461,7 +3464,7 @@
     </div>
 
     <footer>
-      戰報更新 2026-12-23 04:02:38 UTC+8 ｜ 華爾街總經 × 幣圈・黃金・幣安美股現貨 4H 量化實戰系統 v2 ｜ 單筆風險 2%・2.5倍ATR吊燈移動止損 ｜ 數據源：Yahoo Finance・OKX V5・Binance Spot・TradingView 財經日曆
+      戰報更新 2026-12-23 04:57:00 UTC+8 ｜ 華爾街總經 × 幣圈・黃金・幣安美股現貨 4H 量化實戰系統 v2 ｜ 單筆風險 2%・2.5倍ATR吊燈移動止損 ｜ 數據源：Yahoo Finance・OKX V5・Binance Spot・TradingView 財經日曆
     </footer>
   </div>
   <script>
@@ -3686,7 +3689,7 @@
     })();
 
     (function initLiveWarRoom() {
-      const ASSETS = [{"symbol": "GOLD", "domKey": "GOLD", "venue": "OKX_SWAP", "isPrimary": true, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3601.1, "holding": false}, {"symbol": "SOL", "domKey": "SOL", "venue": "OKX_SWAP", "isPrimary": true, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 57.92, "holding": false}, {"symbol": "ETH", "domKey": "ETH", "venue": "OKX_SWAP", "isPrimary": true, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1481.87, "holding": false}, {"symbol": "BTC", "domKey": "BTC", "venue": "OKX_SWAP", "isPrimary": true, "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 45425.7, "holding": false}, {"symbol": "GOLD", "domKey": "SQ-GOLD", "venue": "OKX_SWAP", "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3601.1, "holding": false}, {"symbol": "SOL", "domKey": "SQ-SOL", "venue": "OKX_SWAP", "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 57.92, "holding": false}, {"symbol": "ETH", "domKey": "SQ-ETH", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1481.87, "holding": false}, {"symbol": "NEAR", "domKey": "EXP-NEAR", "venue": "OKX_SWAP", "isPrimary": false, "instId": "NEAR-USDT-SWAP", "decimals": 3, "close4h": 2.104, "holding": true, "direction": "SHORT", "entryPrice": 2.22, "entryTsMs": 1797854400000, "trailingSl": 2.159, "tp1Price": 0.0, "tp2Price": 1.983, "partialPnlUsd": 2.31, "qty": 18.642079, "riskUsd": 6.22}, {"symbol": "DOGE", "domKey": "EXP-DOGE", "venue": "OKX_SWAP", "isPrimary": false, "instId": "DOGE-USDT-SWAP", "decimals": 5, "close4h": 0.04836, "holding": false}, {"symbol": "ZEC", "domKey": "EXP-ZEC", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ZEC-USDT-SWAP", "decimals": 2, "close4h": 658.07, "holding": false}, {"symbol": "STRK", "domKey": "EXP-STRK", "venue": "OKX_SWAP", "isPrimary": false, "instId": "STRK-USDT-SWAP", "decimals": 5, "close4h": 0.04843, "holding": false}, {"symbol": "AERO", "domKey": "EXP-AERO", "venue": "OKX_SWAP", "isPrimary": false, "instId": "AERO-USDT-SWAP", "decimals": 4, "close4h": 0.3794, "holding": false}, {"symbol": "ZK", "domKey": "EXP-ZK", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ZK-USDT-SWAP", "decimals": 6, "close4h": 0.005785, "holding": false}, {"symbol": "WIF", "domKey": "EXP-WIF", "venue": "OKX_SWAP", "isPrimary": false, "instId": "WIF-USDT-SWAP", "decimals": 4, "close4h": 0.1054, "holding": false}, {"symbol": "ENA", "domKey": "EXP-ENA", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ENA-USDT-SWAP", "decimals": 4, "close4h": 0.11562, "holding": false}, {"symbol": "MUB", "domKey": "BS-MUB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "MUBUSDT", "decimals": 2, "close4h": 767.99, "holding": true, "direction": "LONG", "entryPrice": 770.58, "entryTsMs": 1797940800000, "trailingSl": 738.18, "tp1Price": 800.88, "tp2Price": 831.19, "partialPnlUsd": 0.0, "qty": 0.112888, "riskUsd": 4.28}, {"symbol": "TSLAB", "domKey": "BS-TSLAB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "TSLABUSDT", "decimals": 2, "close4h": 391.97, "holding": true, "direction": "LONG", "entryPrice": 387.71, "entryTsMs": 1797926400000, "trailingSl": 381.25, "tp1Price": 396.45, "tp2Price": 405.18, "partialPnlUsd": 0.0, "qty": 0.549398, "riskUsd": 6.0}, {"symbol": "NVDAB", "domKey": "BS-NVDAB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "NVDABUSDT", "decimals": 2, "close4h": 135.18, "holding": false}, {"symbol": "GOOGLB", "domKey": "BS-GOOGLB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "GOOGLBUSDT", "decimals": 2, "close4h": 289.34, "holding": false}, {"symbol": "AMDB", "domKey": "BS-AMDB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "AMDBUSDT", "decimals": 2, "close4h": 470.98, "holding": false}, {"symbol": "QQQB", "domKey": "BS-QQQB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "QQQBUSDT", "decimals": 2, "close4h": 667.74, "holding": false}, {"symbol": "TSLAB", "domKey": "OPEN-BS-TSLAB", "venue": "BINANCE_SPOT", "isOpenBoard": true, "isPrimary": false, "instId": "TSLABUSDT", "decimals": 2, "close4h": 391.97, "holding": true, "direction": "LONG", "entryPrice": 387.71, "entryTsMs": 1797926400000, "trailingSl": 381.25, "tp1Price": 396.45, "tp2Price": 405.18, "partialPnlUsd": 0.0, "qty": 0.549398, "riskUsd": 6.0}, {"symbol": "MUB", "domKey": "OPEN-BS-MUB", "venue": "BINANCE_SPOT", "isOpenBoard": true, "isPrimary": false, "instId": "MUBUSDT", "decimals": 2, "close4h": 767.99, "holding": true, "direction": "LONG", "entryPrice": 770.58, "entryTsMs": 1797940800000, "trailingSl": 738.18, "tp1Price": 800.88, "tp2Price": 831.19, "partialPnlUsd": 0.0, "qty": 0.112888, "riskUsd": 4.28}, {"symbol": "SOL", "domKey": "OPEN-DP-SOL", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 57.92, "holding": true, "direction": "SHORT", "entryPrice": 60.26, "entryTsMs": 1797681600000, "trailingSl": 58.9, "tp1Price": 0.0, "tp2Price": 55.26, "partialPnlUsd": 2.2, "qty": 0.857926, "riskUsd": 5.86}, {"symbol": "ETH", "domKey": "OPEN-DP-ETH", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1481.87, "holding": true, "direction": "SHORT", "entryPrice": 1480.8, "entryTsMs": 1797854400000, "trailingSl": 1536.04, "tp1Price": 1409.95, "tp2Price": 1345.57, "partialPnlUsd": 0.0, "qty": 0.062957, "riskUsd": 5.86}, {"symbol": "NEAR", "domKey": "OPEN-EXP-NEAR", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "NEAR-USDT-SWAP", "decimals": 3, "close4h": 2.104, "holding": true, "direction": "SHORT", "entryPrice": 2.22, "entryTsMs": 1797854400000, "trailingSl": 2.159, "tp1Price": 0.0, "tp2Price": 1.983, "partialPnlUsd": 2.31, "qty": 18.642079, "riskUsd": 6.22}];
+      const ASSETS = [{"symbol": "GOLD", "domKey": "GOLD", "venue": "OKX_SWAP", "isPrimary": true, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3601.1, "holding": false}, {"symbol": "SOL", "domKey": "SOL", "venue": "OKX_SWAP", "isPrimary": true, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 57.92, "holding": false}, {"symbol": "ETH", "domKey": "ETH", "venue": "OKX_SWAP", "isPrimary": true, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1481.87, "holding": false}, {"symbol": "BTC", "domKey": "BTC", "venue": "OKX_SWAP", "isPrimary": true, "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 45425.7, "holding": false}, {"symbol": "GOLD", "domKey": "SQ-GOLD", "venue": "OKX_SWAP", "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3601.1, "holding": false}, {"symbol": "SOL", "domKey": "SQ-SOL", "venue": "OKX_SWAP", "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 57.92, "holding": false}, {"symbol": "ETH", "domKey": "SQ-ETH", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1481.87, "holding": false}, {"symbol": "DOGE", "domKey": "EXP-DOGE", "venue": "OKX_SWAP", "isPrimary": false, "instId": "DOGE-USDT-SWAP", "decimals": 5, "close4h": 0.04836, "holding": false}, {"symbol": "ZEC", "domKey": "EXP-ZEC", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ZEC-USDT-SWAP", "decimals": 2, "close4h": 658.07, "holding": false}, {"symbol": "NEAR", "domKey": "EXP-NEAR", "venue": "OKX_SWAP", "isPrimary": false, "instId": "NEAR-USDT-SWAP", "decimals": 3, "close4h": 2.104, "holding": false}, {"symbol": "STRK", "domKey": "EXP-STRK", "venue": "OKX_SWAP", "isPrimary": false, "instId": "STRK-USDT-SWAP", "decimals": 5, "close4h": 0.04843, "holding": false}, {"symbol": "AERO", "domKey": "EXP-AERO", "venue": "OKX_SWAP", "isPrimary": false, "instId": "AERO-USDT-SWAP", "decimals": 4, "close4h": 0.3794, "holding": false}, {"symbol": "ZK", "domKey": "EXP-ZK", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ZK-USDT-SWAP", "decimals": 6, "close4h": 0.005785, "holding": false}, {"symbol": "WIF", "domKey": "EXP-WIF", "venue": "OKX_SWAP", "isPrimary": false, "instId": "WIF-USDT-SWAP", "decimals": 4, "close4h": 0.1054, "holding": false}, {"symbol": "ENA", "domKey": "EXP-ENA", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ENA-USDT-SWAP", "decimals": 4, "close4h": 0.11562, "holding": false}, {"symbol": "MUB", "domKey": "BS-MUB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "MUBUSDT", "decimals": 2, "close4h": 767.99, "holding": true, "direction": "LONG", "entryPrice": 770.58, "entryTsMs": 1797940800000, "lastConfirmedTsMs": 1797955200000, "trailingSl": 738.18, "tp1Price": 800.88, "tp2Price": 831.19, "partialPnlUsd": 0.0, "qty": 0.112888, "riskUsd": 4.28}, {"symbol": "TSLAB", "domKey": "BS-TSLAB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "TSLABUSDT", "decimals": 2, "close4h": 391.97, "holding": true, "direction": "LONG", "entryPrice": 387.71, "entryTsMs": 1797926400000, "lastConfirmedTsMs": 1797955200000, "trailingSl": 381.25, "tp1Price": 396.45, "tp2Price": 405.18, "partialPnlUsd": 0.0, "qty": 0.549398, "riskUsd": 6.0}, {"symbol": "NVDAB", "domKey": "BS-NVDAB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "NVDABUSDT", "decimals": 2, "close4h": 135.18, "holding": false}, {"symbol": "GOOGLB", "domKey": "BS-GOOGLB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "GOOGLBUSDT", "decimals": 2, "close4h": 289.34, "holding": false}, {"symbol": "AMDB", "domKey": "BS-AMDB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "AMDBUSDT", "decimals": 2, "close4h": 470.98, "holding": false}, {"symbol": "QQQB", "domKey": "BS-QQQB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "QQQBUSDT", "decimals": 2, "close4h": 667.74, "holding": false}, {"symbol": "TSLAB", "domKey": "OPEN-BS-TSLAB", "slotPfx": "BS", "venue": "BINANCE_SPOT", "isOpenBoard": true, "isPrimary": false, "instId": "TSLABUSDT", "decimals": 2, "close4h": 391.97, "holding": true, "direction": "LONG", "entryPrice": 387.71, "entryTsMs": 1797926400000, "lastConfirmedTsMs": 1797955200000, "trailingSl": 381.25, "tp1Price": 396.45, "tp2Price": 405.18, "partialPnlUsd": 0.0, "qty": 0.549398, "riskUsd": 6.0}, {"symbol": "MUB", "domKey": "OPEN-BS-MUB", "slotPfx": "BS", "venue": "BINANCE_SPOT", "isOpenBoard": true, "isPrimary": false, "instId": "MUBUSDT", "decimals": 2, "close4h": 767.99, "holding": true, "direction": "LONG", "entryPrice": 770.58, "entryTsMs": 1797940800000, "lastConfirmedTsMs": 1797955200000, "trailingSl": 738.18, "tp1Price": 800.88, "tp2Price": 831.19, "partialPnlUsd": 0.0, "qty": 0.112888, "riskUsd": 4.28}, {"symbol": "ETH", "domKey": "OPEN-DP-ETH", "slotPfx": "DP", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1481.87, "holding": true, "direction": "SHORT", "entryPrice": 1480.8, "entryTsMs": 1797854400000, "lastConfirmedTsMs": 1797955200000, "trailingSl": 1536.04, "tp1Price": 1409.95, "tp2Price": 1345.57, "partialPnlUsd": 0.0, "qty": 0.062957, "riskUsd": 5.86}];
       const byInst = {};
       const okxInstIds = [];
       const binanceInstIds = [];
@@ -3738,27 +3741,23 @@
       }
 
       function refreshTotalUpnl(isLive) {
-        const keys = Object.keys(upnlMap);
-        if (keys.length) {
+        const el = document.getElementById('total-live-upnl');
+        if (el) {
+          const keys = Object.keys(upnlMap);
           let sum = 0;
           for (const k of keys) sum += upnlMap[k];
-          const el = document.getElementById('total-live-upnl');
-          if (el) {
-            el.textContent = (sum >= 0 ? '+$' : '-$') + Math.abs(sum).toFixed(2);
-            el.className = 'g-val ' + (sum > 0 ? 'pos' : (sum < 0 ? 'neg' : 'cyan'));
-          }
+          el.textContent = keys.length ? ((sum >= 0 ? '+$' : '-$') + Math.abs(sum).toFixed(2)) : '$0.00';
+          el.className = 'pp-val ' + (keys.length ? (sum > 0 ? 'pos' : (sum < 0 ? 'neg' : 'cyan')) : 'cyan');
           const tag = document.getElementById('total-upnl-tag');
           if (tag && isLive) tag.textContent = '即時';
         }
-        const allKeys = Object.keys(openBoardUpnlMap);
-        if (allKeys.length) {
+        const allEl = document.getElementById('all-pool-live-upnl');
+        if (allEl) {
+          const allKeys = Object.keys(openBoardUpnlMap);
           let allSum = 0;
           for (const ak of allKeys) allSum += openBoardUpnlMap[ak];
-          const allEl = document.getElementById('all-pool-live-upnl');
-          if (allEl) {
-            allEl.textContent = (allSum >= 0 ? '+$' : '-$') + Math.abs(allSum).toFixed(2);
-            allEl.className = allSum > 0 ? 'pos' : (allSum < 0 ? 'neg' : 'cyan');
-          }
+          allEl.textContent = allKeys.length ? ((allSum >= 0 ? '+$' : '-$') + Math.abs(allSum).toFixed(2)) : '$0.00';
+          allEl.className = 'pp-val ' + (allKeys.length ? (allSum > 0 ? 'pos' : (allSum < 0 ? 'neg' : 'cyan')) : 'cyan');
         }
       }
 
@@ -3814,8 +3813,32 @@
 
       const slBreached = {};
 
+      function syncOpenBoardCounts() {
+        const activeRows = document.querySelectorAll('#open-board-active-tbody tr[data-slot]');
+        const breachedRows = document.querySelectorAll('#open-board-breached-tbody tr[data-slot]');
+        const activeCntEl = document.getElementById('open-board-active-count');
+        if (activeCntEl) activeCntEl.textContent = String(activeRows.length);
+        const emptyRow = document.getElementById('open-board-empty-row');
+        if (emptyRow) emptyRow.style.display = activeRows.length === 0 ? '' : 'none';
+        const breachedWrap = document.getElementById('breached-positions-wrap');
+        if (breachedWrap) breachedWrap.style.display = breachedRows.length > 0 ? '' : 'none';
+        const breachedCntEl = document.getElementById('breached-board-count');
+        if (breachedCntEl) breachedCntEl.textContent = String(breachedRows.length);
+
+        const slotCounts = { MAIN: 0, BS: 0, SQ: 0, DP: 0, EXP: 0 };
+        activeRows.forEach(tr => {
+          const sl = tr.getAttribute('data-slot');
+          if (sl && Object.prototype.hasOwnProperty.call(slotCounts, sl)) slotCounts[sl] += 1;
+        });
+        Object.keys(slotCounts).forEach(sl => {
+          const el = document.getElementById('cnt-slot-' + sl);
+          if (el) el.textContent = String(slotCounts[sl]);
+        });
+      }
+
       function markSlBreached(asset, distPct) {
         const key = asset.domKey || asset.symbol;
+        const already = Boolean(slBreached[key]);
         slBreached[key] = true;
         const slDistEl = document.getElementById('live-sl-dist-' + key);
         if (slDistEl) {
@@ -3829,6 +3852,42 @@
         if (badgeEl) {
           badgeEl.textContent = '已觸及止損';
           badgeEl.className = 'badge badge-red';
+        }
+        if (asset.trailingSl > 0 && asset.entryPrice > 0) {
+          const slip = 0.0002;
+          const estExit = asset.direction === 'LONG'
+            ? asset.trailingSl * (1 - slip)
+            : asset.trailingSl * (1 + slip);
+          const estPnl = Number(asset.partialPnlUsd || 0) + (asset.direction === 'LONG'
+            ? (estExit - asset.entryPrice) * asset.qty
+            : (asset.entryPrice - estExit) * asset.qty);
+          const estR = asset.riskUsd > 0 ? (estPnl / asset.riskUsd) : 0;
+          const upnlEl = document.getElementById('live-upnl-' + key);
+          if (upnlEl) {
+            const sign = estPnl >= 0 ? '+$' : '-$';
+            const rSign = estR >= 0 ? '+' : '';
+            upnlEl.innerHTML = sign + Math.abs(estPnl).toFixed(2) + ' <span class="f-sub">(' + rSign + estR.toFixed(2) + 'R)</span>';
+            upnlEl.className = (asset.isOpenBoard ? '' : 'f-big ') + (estPnl >= 0 ? 'pos' : 'neg');
+          }
+          const tagEl = document.getElementById('upnl-tag-' + key);
+          if (tagEl) tagEl.textContent = '預估止損';
+        }
+        if (!already) {
+          if (asset.isPrimary) delete upnlMap[asset.symbol];
+          if (asset.isOpenBoard) delete openBoardUpnlMap[key];
+          if (asset.isPrimary || asset.isOpenBoard) refreshTotalUpnl(true);
+          if (!asset.isOpenBoard) {
+            const cardEl = document.getElementById('card-' + key);
+            if (cardEl) cardEl.classList.add('is-breached');
+          } else {
+            const rowEl = document.getElementById('open-row-' + key);
+            const breachedTbody = document.getElementById('open-board-breached-tbody');
+            if (rowEl && breachedTbody && rowEl.parentNode !== breachedTbody) {
+              rowEl.classList.add('breached-row');
+              breachedTbody.appendChild(rowEl);
+              syncOpenBoardCounts();
+            }
+          }
         }
       }
 
@@ -3862,6 +3921,13 @@
           }
 
           if (asset.holding) {
+            if (slBreached[key]) {
+              const distPctB = asset.trailingSl > 0
+                ? (asset.direction === 'LONG' ? ((px - asset.trailingSl) / px) * 100 : ((asset.trailingSl - px) / px) * 100)
+                : undefined;
+              markSlBreached(asset, distPctB);
+              continue;
+            }
             const baseP = Number(asset.partialPnlUsd || 0);
             const upnl = baseP + (asset.direction === 'LONG'
               ? (px - asset.entryPrice) * asset.qty
@@ -3916,17 +3982,17 @@
         const barCache = {};
         for (const asset of ASSETS) {
           if (!asset.holding || !(asset.trailingSl > 0)) continue;
-          let c = barCache[asset.instId];
-          if (c === undefined) {
-            c = null;
+          let candles = barCache[asset.instId];
+          if (candles === undefined) {
+            candles = [];
             if (asset.venue === 'BINANCE_SPOT') {
               for (const host of BIN_REST_HOSTS) {
                 try {
-                  const res = await fetch(host + '/api/v3/klines?symbol=' + encodeURIComponent(asset.instId) + '&interval=4h&limit=1');
+                  const res = await fetch(host + '/api/v3/klines?symbol=' + encodeURIComponent(asset.instId) + '&interval=4h&limit=4');
                   if (!res.ok) continue;
                   const j = await res.json();
-                  if (Array.isArray(j) && j[0]) {
-                    c = [j[0][0], j[0][1], j[0][2], j[0][3]];
+                  if (Array.isArray(j) && j.length) {
+                    candles = j.map(k => [k[0], k[1], k[2], k[3]]);
                     break;
                   }
                 } catch (_) {}
@@ -3934,25 +4000,31 @@
             } else {
               for (const host of OKX_REST_HOSTS) {
                 try {
-                  const res = await fetch(host + '/api/v5/market/candles?instId=' + encodeURIComponent(asset.instId) + '&bar=4H&limit=1');
+                  const res = await fetch(host + '/api/v5/market/candles?instId=' + encodeURIComponent(asset.instId) + '&bar=4H&limit=4');
                   if (!res.ok) continue;
                   const j = await res.json();
-                  if (j && j.code === '0' && j.data && j.data[0]) {
-                    c = j.data[0];
+                  if (j && j.code === '0' && Array.isArray(j.data) && j.data.length) {
+                    candles = j.data;
                     break;
                   }
                 } catch (_) {}
               }
             }
-            barCache[asset.instId] = c;
+            barCache[asset.instId] = candles;
           }
-          if (c) {
-            const ts = Number(c[0]);
-            const high = Number(c[2]);
-            const low = Number(c[3]);
-            if (ts > (asset.entryTsMs || 0)) {
-              const hit = asset.direction === 'LONG' ? (low <= asset.trailingSl) : (high >= asset.trailingSl);
-              if (hit) markSlBreached(asset);
+          if (candles && candles.length) {
+            const refTs = Math.max(Number(asset.lastConfirmedTsMs || 0), Number(asset.entryTsMs || 0));
+            for (const c of candles) {
+              const ts = Number(c[0]);
+              const high = Number(c[2]);
+              const low = Number(c[3]);
+              if (ts > refTs) {
+                const hit = asset.direction === 'LONG' ? (low <= asset.trailingSl) : (high >= asset.trailingSl);
+                if (hit) {
+                  markSlBreached(asset);
+                  break;
+                }
+              }
             }
           }
         }
