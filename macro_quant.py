@@ -706,6 +706,42 @@ ARENA_PORTFOLIOS: List[Dict[str, Any]] = [
     },
 ]
 
+
+def format_slot_plan_tag(sleeve_tag: str, symbol: str) -> str:
+    """Map a (sleeve_tag, symbol) slot back to its exact Arena plan code badge(s)."""
+    st = (sleeve_tag or "").strip().upper()
+    sym = (symbol or "").strip().upper()
+    if st == "TREND":
+        return "方案A(主帳本)"
+    codes: List[str] = []
+    for pcfg in ARENA_PORTFOLIOS:
+        if (st, sym) in pcfg.get("slots", []):
+            code = str(pcfg.get("code", "")).strip()
+            if code and code not in codes:
+                codes.append(code)
+    if not codes:
+        return f"方案({st or '未知'})"
+    # Compress contiguous alphabetical runs of length >= 3 (e.g. G,H,I,J,K,L,N -> G~L/N)
+    codes.sort()
+    parts: List[str] = []
+    i = 0
+    while i < len(codes):
+        j = i
+        while (
+            j + 1 < len(codes)
+            and len(codes[j]) == 1
+            and len(codes[j + 1]) == 1
+            and ord(codes[j + 1]) == ord(codes[j]) + 1
+        ):
+            j += 1
+        if j - i + 1 >= 3:
+            parts.append(f"{codes[i]}~{codes[j]}")
+        else:
+            parts.extend(codes[i : j + 1])
+        i = j + 1
+    return "方案" + "/".join(parts)
+
+
 # Binance Spot Tokenized US Equities & Index ETF Sleeve (parallel ledger: docs/bstocks_signals.csv)
 # Selected via 2-Year US Equity 4H IS/OOS + 6-Month Live Binance Spot bStocks Cross-Validation (Spot LONG_ONLY, 1.0x cash, 0.10% fee)
 BSTOCKS_ASSETS: List[AssetConfig] = [
@@ -4918,6 +4954,9 @@ def build_discord_embed_payload(
     bstocks_signals: Optional[List[LiveSignal]] = None,
     bs_newly_opened: Optional[List[Dict[str, str]]] = None,
     bs_newly_closed: Optional[List[Dict[str, str]]] = None,
+    deep_pb_signals: Optional[List[LiveSignal]] = None,
+    dp_newly_opened: Optional[List[Dict[str, str]]] = None,
+    dp_newly_closed: Optional[List[Dict[str, str]]] = None,
     vix_snap: Optional[qx.VixSnapshot] = None,
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
@@ -4925,13 +4964,15 @@ def build_discord_embed_payload(
     cross_risk_summary: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Build 100% Traditional Chinese Discord Rich Embed payload across all 4 sleeves
-    (Main Trend, VolSqueeze, Expansion 8-Coin, and Binance Spot US Equities bStocks).
+    Build 100% Traditional Chinese Discord Rich Embed payload across all sleeves
+    (Main Trend, VolSqueeze, Deep Pullback Plan O, Expansion 8-Coin, and Binance Spot US Equities bStocks).
     """
     tw_now = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d %H:%M UTC+8")
     is_manual = (event_name == "workflow_dispatch")
     sq_opened = sq_newly_opened or []
     sq_closed = sq_newly_closed or []
+    dp_opened = dp_newly_opened or []
+    dp_closed = dp_newly_closed or []
     ex_opened = exp_newly_opened or []
     ex_closed = exp_newly_closed or []
     bs_opened = bs_newly_opened or []
@@ -4944,7 +4985,13 @@ def build_discord_embed_payload(
     else:
         color = 0xF59E0B
 
-    any_trade_ev = bool(newly_opened or newly_closed or sq_opened or sq_closed or ex_opened or ex_closed or bs_opened or bs_closed)
+    any_trade_ev = bool(
+        newly_opened or newly_closed
+        or sq_opened or sq_closed
+        or dp_opened or dp_closed
+        or ex_opened or ex_closed
+        or bs_opened or bs_closed
+    )
     if blackout.is_blackout:
         title = "🚨 重磅經濟數據熔斷鎖倉｜華爾街總經 × 幣股金 4H 量化戰報"
     elif any_trade_ev:
@@ -4999,7 +5046,13 @@ def build_discord_embed_payload(
         ev_lines = [
             f"🚨 **數據鎖倉生效中**：{blackout.active_event.display_title}（{blackout.active_event.event_tw_str}，約 {blackout.minutes_to_unlock} 分鐘後解鎖）"
         ]
-        all_sig_groups = list(signals) + list(squeeze_signals or []) + list(expansion_signals or []) + list(bstocks_signals or [])
+        all_sig_groups = (
+            list(signals)
+            + list(squeeze_signals or [])
+            + list(deep_pb_signals or [])
+            + list(expansion_signals or [])
+            + list(bstocks_signals or [])
+        )
         shielded_syms = sorted({
             s_sh.symbol for s_sh in all_sig_groups
             if s_sh.action == "HOLDING" and s_sh.sl_stage == PRE_EVENT_SHIELD_STAGE
@@ -5053,7 +5106,7 @@ def build_discord_embed_payload(
                 )
             gear_note = f"｜{s.active_entry_gear_zh}" if s.active_entry_gear_zh else ""
             sig_lines.append(
-                f"{icon} **{s.symbol} → 新單{dir_zh}**（{qx.strategy_zh_name(s.strategy)}{gear_note}）{conf_line}\n"
+                f"{icon} **[方案A] {s.symbol} → 新單{dir_zh}**（{qx.strategy_zh_name(s.strategy)}{gear_note}）{conf_line}\n"
                 f"  • 進場參考：`${fmt_price(s.entry_price, d)}`｜必掛初始止損：`${fmt_price(s.initial_sl, d)}`{tp_line}\n"
                 f"  • 建議倉位：`{s.position_qty:.4f} {s.symbol}`（名義 `${s.notional_usd:,.1f}`｜`{s.leverage:.2f}倍`｜最大風險 `${s.risk_usd:.2f}`）"
             )
@@ -5073,7 +5126,7 @@ def build_discord_embed_payload(
                 )
             )
             sig_lines.append(
-                f"🔵 **{s.symbol} → 持倉續抱 ({dir_zh})**｜現價 `${fmt_price(s.close_price, d)}`｜進場 `${fmt_price(s.entry_price, d)}`｜動態止損 `${fmt_price(s.trailing_sl, d)}` ({s.sl_stage}){tp_hold_txt}"
+                f"🔵 **[方案A] {s.symbol} → 持倉續抱 ({dir_zh})**｜現價 `${fmt_price(s.close_price, d)}`｜進場 `${fmt_price(s.entry_price, d)}`｜動態止損 `${fmt_price(s.trailing_sl, d)}` ({s.sl_stage}){tp_hold_txt}"
             )
         else:
             rng_suf = f"\n  ↳ {s.range_hint_zh}" if s.range_hint_zh else ""
@@ -5098,11 +5151,12 @@ def build_discord_embed_payload(
         for s in (bstocks_signals or []):
             d = s.price_decimals
             nm_zh = BSTOCKS_META.get(s.symbol, {}).get("name_zh", s.symbol)
+            bs_plan_tag = format_slot_plan_tag("BSTOCKS", s.symbol)
             if s.action == "LONG":
                 c_tag = f"｜信心 `{s.confidence_score}分({s.confidence_grade}級)`" if s.confidence_score is not None else ""
                 tp_bs = f"｜動態TP1(-{s.tp1_pct}%) `${fmt_price(s.tp1_price, d)}`" if s.tp1_price is not None else ""
                 bs_lines.append(
-                    f"🟢 **{s.symbol} ({nm_zh}) → 現貨買入做多**{c_tag}｜進場 `${fmt_price(s.entry_price, d)}`｜止損 `${fmt_price(s.initial_sl, d)}`{tp_bs}｜數量 `{s.position_qty:.4f}`"
+                    f"🟢 **[{bs_plan_tag}] {s.symbol} ({nm_zh}) → 現貨買入做多**{c_tag}｜進場 `${fmt_price(s.entry_price, d)}`｜止損 `${fmt_price(s.initial_sl, d)}`{tp_bs}｜數量 `{s.position_qty:.4f}`"
                 )
             elif s.action == "HOLDING":
                 tp_bs_h = (
@@ -5110,37 +5164,56 @@ def build_discord_embed_payload(
                     if s.tp1_hit else (f"｜動態TP1 `${fmt_price(s.tp1_price, d)}`" if s.tp1_price is not None else "")
                 )
                 bs_lines.append(
-                    f"🔵 **{s.symbol} ({nm_zh}) → 現貨持倉續抱**｜進場 `${fmt_price(s.entry_price, d)}`｜動態止損 `${fmt_price(s.trailing_sl, d)}` ({s.sl_stage}){tp_bs_h}"
+                    f"🔵 **[{bs_plan_tag}] {s.symbol} ({nm_zh}) → 現貨持倉續抱**｜進場 `${fmt_price(s.entry_price, d)}`｜動態止損 `${fmt_price(s.trailing_sl, d)}` ({s.sl_stage}){tp_bs_h}"
                 )
         for c_row in bs_closed:
+            bs_c_tag = format_slot_plan_tag("BSTOCKS", c_row["symbol"])
             bs_lines.append(
-                f"🧾 美股現貨結算：`{c_row['symbol']}` 賣出 `${c_row['exit_price']}` → **`${float(c_row['realized_pnl_usd']):+.2f}`** (`{c_row['realized_r']}R`)"
+                f"🧾 美股現貨結算 [{bs_c_tag}]：`{c_row['symbol']}` 賣出 `${c_row['exit_price']}` → **`${float(c_row['realized_pnl_usd']):+.2f}`** (`{c_row['realized_r']}R`)"
             )
         if not bs_lines:
             bs_lines = [f"⚪ 目前 6 檔幣安美股現貨（輝達/美光/特斯拉/Google/AMD/QQQ）皆空手抱 USDT 觀望（總經：{reg_zh}）"]
         fields.append({"name": "🇺🇸 幣安美股現貨池 (bStocks｜純現貨 1x 不爆倉)", "value": "\n".join(bs_lines)[:1020], "inline": False})
 
-    # Combine Squeeze + Expansion active signals & settlements cleanly
+    # Combine Squeeze + Deep Pullback (Plan O) + Expansion active signals & settlements cleanly
     arena_alert_lines = []
-    for grp_tag, sig_grp in (("蓄力組", squeeze_signals or []), ("擴充組", expansion_signals or [])):
+    for grp_tag, slv_tag, sig_grp in (
+        ("蓄力組", "SQUEEZE", squeeze_signals or []),
+        ("深度回踩", "DEEP_PB", deep_pb_signals or []),
+        ("擴充組", "EXPANSION", expansion_signals or []),
+    ):
         entries_g = [s for s in sig_grp if s.action in ("LONG", "SHORT")]
         entries_g.sort(key=lambda x: (x.confidence_score or 0, x.hist_oos_pf or 0.0), reverse=True)
         for s in entries_g:
             d = s.price_decimals
             icon = "🟢" if s.action == "LONG" else "🔴"
             d_zh = "做多" if s.action == "LONG" else "做空"
+            p_tag = format_slot_plan_tag(slv_tag, s.symbol)
             tp_ar = f"｜動態TP1(-{s.tp1_pct}%) `${fmt_price(s.tp1_price, d)}`" if s.tp1_price is not None else ""
             arena_alert_lines.append(
-                f"{icon} **[{grp_tag}] {s.symbol} → 新單{d_zh}**｜信心 **`{s.confidence_score}分({s.confidence_grade}級)`**｜進場 `${fmt_price(s.entry_price, d)}`｜止損 `${fmt_price(s.initial_sl, d)}`{tp_ar}"
+                f"{icon} **[{grp_tag}·{p_tag}] {s.symbol} → 新單{d_zh}**｜信心 **`{s.confidence_score}分({s.confidence_grade}級)`**｜進場 `${fmt_price(s.entry_price, d)}`｜止損 `${fmt_price(s.initial_sl, d)}`{tp_ar}"
             )
-    for grp_tag, cl_list in (("蓄力組", sq_closed), ("擴充組", ex_closed)):
+    for s_dp in (deep_pb_signals or []):
+        if s_dp.action == "HOLDING":
+            d_dp = s_dp.price_decimals
+            dir_dp = "做多" if (s_dp.open_position_info or {}).get("direction") == "LONG" else "做空"
+            p_tag_dp = format_slot_plan_tag("DEEP_PB", s_dp.symbol)
+            arena_alert_lines.append(
+                f"🔵 **[深度回踩·{p_tag_dp}] {s_dp.symbol} → 持倉續抱 ({dir_dp})**｜進場 `${fmt_price(s_dp.entry_price, d_dp)}`｜動態止損 `${fmt_price(s_dp.trailing_sl, d_dp)}`"
+            )
+    for grp_tag, slv_tag, cl_list in (
+        ("蓄力組", "SQUEEZE", sq_closed),
+        ("深度回踩", "DEEP_PB", dp_closed),
+        ("擴充組", "EXPANSION", ex_closed),
+    ):
         for c_row in cl_list:
             d_zh = "做多" if c_row.get("direction") == "LONG" else "做空"
+            p_tag = format_slot_plan_tag(slv_tag, c_row["symbol"])
             arena_alert_lines.append(
-                f"🧾 **[{grp_tag}結算]** `{c_row['symbol']} {d_zh}` 出場 `${c_row['exit_price']}` → **`${float(c_row['realized_pnl_usd']):+.2f}`** (`{c_row['realized_r']}R`)"
+                f"🧾 **[{grp_tag}·{p_tag}結算]** `{c_row['symbol']} {d_zh}` 出場 `${c_row['exit_price']}` → **`${float(c_row['realized_pnl_usd']):+.2f}`** (`{c_row['realized_r']}R`)"
             )
     if arena_alert_lines:
-        fields.append({"name": "⚡ 多策略賽場（低波蓄力組 & 擴充 8 幣組）最新異動", "value": "\n".join(arena_alert_lines)[:1020], "inline": False})
+        fields.append({"name": "⚡ 多策略賽場（低波蓄力／深度回踩方案O／擴充 8 幣）最新異動", "value": "\n".join(arena_alert_lines)[:1020], "inline": False})
 
     open_cnt = sum(1 for r in ledger_rows if r.get("status") == "OPEN")
     closed_rows = [r for r in ledger_rows if r.get("status") == "CLOSED"]
@@ -5274,6 +5347,9 @@ def send_notifications(
     bstocks_signals: Optional[List[LiveSignal]] = None,
     bs_newly_opened: Optional[List[Dict[str, str]]] = None,
     bs_newly_closed: Optional[List[Dict[str, str]]] = None,
+    deep_pb_signals: Optional[List[LiveSignal]] = None,
+    dp_newly_opened: Optional[List[Dict[str, str]]] = None,
+    dp_newly_closed: Optional[List[Dict[str, str]]] = None,
     vix_snap: Optional[qx.VixSnapshot] = None,
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
@@ -5281,8 +5357,8 @@ def send_notifications(
     cross_risk_summary: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """
-    Send Discord Rich Embed & optional Telegram alerts across ALL 4 sleeves (Main, Squeeze, Expansion, Binance bStocks).
-    Fixes P0 bug where Expansion / bStocks entries or intraday SL settlements failed to trigger push notifications.
+    Send Discord Rich Embed & optional Telegram alerts across ALL sleeves (Main, Squeeze, Deep Pullback Plan O, Expansion, Binance bStocks).
+    Fixes P0 bug where Expansion / bStocks / Plan O entries or intraday SL settlements failed to trigger push notifications.
     """
     discord_webhook = os.getenv("DISCORD_WEBHOOK", "").strip()
     tg_token = os.getenv("TG_BOT_TOKEN", "").strip()
@@ -5298,6 +5374,7 @@ def send_notifications(
     has_trade_event = bool(
         newly_opened or newly_closed
         or sq_newly_opened or sq_newly_closed
+        or dp_newly_opened or dp_newly_closed
         or exp_newly_opened or exp_newly_closed
         or bs_newly_opened or bs_newly_closed
     )
@@ -5337,6 +5414,9 @@ def send_notifications(
             bstocks_signals=bstocks_signals,
             bs_newly_opened=bs_newly_opened,
             bs_newly_closed=bs_newly_closed,
+            deep_pb_signals=deep_pb_signals,
+            dp_newly_opened=dp_newly_opened,
+            dp_newly_closed=dp_newly_closed,
             vix_snap=vix_snap,
             radar_snap=radar_snap,
             gold_radar_snap=gold_radar_snap,
@@ -5374,22 +5454,30 @@ def send_notifications(
             fs_s = f"Fed語氣 {radar_snap.fed_speak.stance_label_zh}" if radar_snap.fed_speak else ""
             if fw_s or fs_s:
                 tg_lines.append(" ｜ ".join([x for x in (fw_s, fs_s) if x]))
-        for grp_lbl, s_list in (
-            ("主力", signals),
-            ("美股現貨", bstocks_signals or []),
-            ("蓄力", squeeze_signals or []),
-            ("擴充", expansion_signals or []),
+        for grp_lbl, slv_tag, s_list in (
+            ("主力", "TREND", signals),
+            ("美股現貨", "BSTOCKS", bstocks_signals or []),
+            ("蓄力", "SQUEEZE", squeeze_signals or []),
+            ("深度回踩", "DEEP_PB", deep_pb_signals or []),
+            ("擴充", "EXPANSION", expansion_signals or []),
         ):
             for s in s_list:
                 d = s.price_decimals
                 if s.action in ("LONG", "SHORT"):
                     d_zh = "做多" if s.action == "LONG" else "做空"
+                    p_tag_tg = format_slot_plan_tag(slv_tag, s.symbol)
                     tg_lines.append(
-                        f"🎯 [{grp_lbl}] {s.symbol} 新單{d_zh} @ ${fmt_price(s.entry_price, d)} | 止損 ${fmt_price(s.initial_sl, d)} | 信心 {s.confidence_score or 0}分"
+                        f"🎯 [{grp_lbl}·{p_tag_tg}] {s.symbol} 新單{d_zh} @ ${fmt_price(s.entry_price, d)} | 止損 ${fmt_price(s.initial_sl, d)} | 信心 {s.confidence_score or 0}分"
                     )
                 elif grp_lbl == "主力" and not s.watch_only:
-                    tg_lines.append(f"• {s.symbol}: {qx.action_zh_label(s.action, s.raw_tech_signal)} (${fmt_price(s.close_price, d)})")
-        for c_row in (newly_closed + (sq_newly_closed or []) + (exp_newly_closed or []) + (bs_newly_closed or [])):
+                    tg_lines.append(f"• [方案A] {s.symbol}: {qx.action_zh_label(s.action, s.raw_tech_signal)} (${fmt_price(s.close_price, d)})")
+        for c_row in (
+            newly_closed
+            + (sq_newly_closed or [])
+            + (dp_newly_closed or [])
+            + (exp_newly_closed or [])
+            + (bs_newly_closed or [])
+        ):
             d_zh = "做多" if c_row.get("direction") == "LONG" else "做空"
             tg_lines.append(
                 f"🧾 結算：{c_row['symbol']} {d_zh} 出場 ${c_row['exit_price']} -> ${float(c_row['realized_pnl_usd']):+.2f} ({c_row['realized_r']}R)"
@@ -5506,6 +5594,8 @@ def generate_html_report(
     bstocks_ledger_rows: Optional[List[Dict[str, str]]] = None,
     bstocks_state_map: Optional[Dict[str, Dict[str, Any]]] = None,
     bstocks_backtests: Optional[Dict[str, AssetBacktestPair]] = None,
+    deep_pb_signals: Optional[List[LiveSignal]] = None,
+    deep_pb_ledger_rows: Optional[List[Dict[str, str]]] = None,
     vix_snap: Optional[qx.VixSnapshot] = None,
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     gold_radar_snap: Optional[qx.GoldMacroRadarSnapshot] = None,
@@ -5528,7 +5618,7 @@ def generate_html_report(
     score_pct = max(0.0, min(100.0, (macro_snap.lag1_score + 8.0) / 16.0 * 100.0))
 
     active_dir_map: Dict[str, str] = {}
-    for s_dm in list(signals) + list(expansion_signals or []) + list(squeeze_signals or []):
+    for s_dm in list(signals) + list(expansion_signals or []) + list(squeeze_signals or []) + list(deep_pb_signals or []):
         if s_dm.watch_only:
             continue
         if s_dm.action in ("LONG", "SHORT"):
@@ -6063,6 +6153,10 @@ def generate_html_report(
     sq_cum_pnl = sum(float(r["realized_pnl_usd"]) for r in sq_closed_rows if r.get("realized_pnl_usd"))
     sq_wins = sum(1 for r in sq_closed_rows if r.get("realized_pnl_usd") and float(r["realized_pnl_usd"]) > 0)
     sq_wr = (sq_wins / len(sq_closed_rows) * 100.0) if sq_closed_rows else 0.0
+
+    dp_signals_list = deep_pb_signals or []
+    dp_rows_all = deep_pb_ledger_rows or []
+    dp_open_rows = [r for r in dp_rows_all if r.get("status") == "OPEN"]
 
     arena_table_rows: List[str] = []
     for item in (arena_results or []):
@@ -6827,11 +6921,19 @@ def generate_html_report(
         "幣安美股現貨池（輝達 NVDAB / 美光 MUB / 特斯拉 TSLAB / Google GOOGLB / 超微 AMDB / 那指 QQQB）已上線自動巡檢；當總經轉暖且出現平日放量突破／回踩確認訊號時將自動錄入並追蹤移動止損。</td></tr>"
     )
 
-    # Priority Signal Ranking Board + Always-Visible All-Strategy Open Positions Overview (Main 3 + bStocks 6 + Squeeze 3 + Expansion 8)
+    # Priority Signal Ranking Board + Always-Visible All-Strategy Open Positions Overview (Main 3 + bStocks 6 + Squeeze 3 + DeepPB 3 + Expansion 8)
+    grp_to_sleeve_tag: Dict[str, str] = {
+        "主趨勢": "TREND",
+        "美股現貨": "BSTOCKS",
+        "低波蓄力": "SQUEEZE",
+        "深度回踩": "DEEP_PB",
+        "擴充池": "EXPANSION",
+    }
     all_pool_slots: List[Tuple[str, LiveSignal]] = (
         [("主趨勢", s) for s in signals if not s.watch_only]
         + [("美股現貨", s) for s in bs_signals_list]
         + [("低波蓄力", s) for s in sq_signals_list]
+        + [("深度回踩", s) for s in dp_signals_list]
         + [("擴充池", s) for s in exp_signals_list]
     )
     new_pool_entries = [(grp, s) for grp, s in all_pool_slots if s.action in ("LONG", "SHORT")]
@@ -6839,12 +6941,13 @@ def generate_html_report(
     new_pool_entries.sort(key=lambda x: (x[1].confidence_score or 0, x[1].hist_oos_pf or 0.0), reverse=True)
     hold_pool_entries.sort(key=lambda x: (x[1].confidence_score or 0, x[1].hist_oos_pf or 0.0), reverse=True)
 
-    # Refresh top callout banner across ALL 14 strategy slots so multi-strategy entries/holdings are never omitted
+    # Refresh top callout banner across ALL strategy slots so multi-strategy entries/holdings are never omitted
     all_new_banner_items: List[str] = []
     all_hold_banner_items: List[str] = []
     for grp_b, s_b in all_pool_slots:
         d_b = s_b.price_decimals
-        prefix_b = "" if grp_b == "主趨勢" else f"[{grp_b}] "
+        plan_tag_b = format_slot_plan_tag(grp_to_sleeve_tag[grp_b], s_b.symbol)
+        prefix_b = f"[{plan_tag_b}] " if grp_b == "主趨勢" else f"[{grp_b}·{plan_tag_b}] "
         if s_b.action in ("LONG", "SHORT"):
             dir_zh_b = "做多" if s_b.action == "LONG" else "做空"
             all_new_banner_items.append(
@@ -6883,11 +6986,12 @@ def generate_html_report(
         action_banner_cls = "callout-idle"
         action_banner_html = "⏸️ <strong>目前全策略池無持倉、無新進場訊號：</strong>空手觀望，等待下一根 4H 收盤確認。"
 
-    # Build dedicated First-Screen All-Strategy Open Positions Overview across Main + bStocks + Squeeze + Expansion
+    # Build dedicated First-Screen All-Strategy Open Positions Overview across Main + bStocks + Squeeze + DeepPB + Expansion
     sleeve_open_specs = [
         ("主趨勢", "MAIN", open_rows, {s.symbol: s for s in signals if not s.watch_only}, "ledger", ""),
         ("美股現貨", "BS", bs_open_rows, {s.symbol: s for s in bs_signals_list}, "bstocks", "BS-"),
         ("低波蓄力", "SQ", sq_open_rows, {s.symbol: s for s in sq_signals_list}, "arena", "SQ-"),
+        ("深度回踩", "DP", dp_open_rows, {s.symbol: s for s in dp_signals_list}, "arena", "DP-"),
         ("擴充池", "EXP", exp_open_rows, {s.symbol: s for s in exp_signals_list}, "arena", "EXP-"),
     ]
     open_board_rows: List[str] = []
@@ -7005,6 +7109,11 @@ def generate_html_report(
             })
 
             grp_tag_cls = "tag-macro" if grp_lbl in ("主趨勢", "美股現貨") else "tag-tech"
+            plan_tag_op = format_slot_plan_tag(grp_to_sleeve_tag[grp_lbl], sym_op)
+            plan_badge_op = (
+                f' <span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 5px;">'
+                f'{html.escape(plan_tag_op)}</span>'
+            )
             tier_extra = ""
             if grp_lbl == "擴充池" and sym_op in EXPANSION_COIN_META:
                 cm_op = EXPANSION_COIN_META[sym_op]
@@ -7038,9 +7147,12 @@ def generate_html_report(
                 )
 
             target_card_id = f"card-{card_pfx}{sym_op}" if card_pfx else f"card-{sym_op}"
-            jump_lbl = "看主帳本 ›" if grp_lbl == "主趨勢" else ("看美股現貨 ›" if grp_lbl == "美股現貨" else "看賽場卡片 ›")
+            jump_lbl = (
+                "看主帳本 ›" if grp_lbl == "主趨勢"
+                else ("看美股現貨 ›" if grp_lbl == "美股現貨" else ("看賽場方案O ›" if grp_lbl == "深度回踩" else "看賽場卡片 ›"))
+            )
             jump_tab = target_tab
-            jump_target = "panel-ledger" if grp_lbl == "主趨勢" else target_card_id
+            jump_target = "panel-ledger" if grp_lbl == "主趨勢" else ("panel-arena" if grp_lbl == "深度回踩" else target_card_id)
 
             isl_op = float(
                 (r_op.get("initial_sl") if (r_op and r_op.get("initial_sl")) else None)
@@ -7090,7 +7202,7 @@ def generate_html_report(
 
             open_board_rows.append(f"""
             <tr class="{'macro-row' if is_new_op else ''}">
-              <td><strong>{html.escape(sym_op)}</strong> <span class="mode-tag {grp_tag_cls}">{grp_lbl}</span>{tier_extra}<br><span class="muted">{html.escape(qx.strategy_zh_name(strat_op))}</span></td>
+              <td><strong>{html.escape(sym_op)}</strong> <span class="mode-tag {grp_tag_cls}">{grp_lbl}</span>{plan_badge_op}{tier_extra}<br><span class="muted">{html.escape(qx.strategy_zh_name(strat_op))}</span></td>
               <td>{dir_badge_op}<br><div style="margin-top:4px;">{state_badge_op}</div></td>
               <td><strong>${fmt_price(ep_op, d_op)}</strong><br><span class="muted">{html.escape(entry_tw_op)}</span></td>
               <td><strong id="live-px-{open_dom_key}">${fmt_price(close_op, d_op)}</strong><br><span class="live-chg muted" id="live-chg-{open_dom_key}">4H 收盤</span></td>
@@ -7123,7 +7235,7 @@ def generate_html_report(
       </div>
       <div class="pp-item">
         <span class="pp-lbl">各池持倉數</span>
-        <span class="pp-sub">主趨勢 <b>{len(open_rows)}</b> · 美股 <b>{len(bs_open_rows)}</b> · 蓄力 <b>{len(sq_open_rows)}</b> · 擴充 <b>{len(exp_open_rows)}</b></span>
+        <span class="pp-sub">主趨勢 <b>{len(open_rows)}</b> · 美股 <b>{len(bs_open_rows)}</b> · 蓄力 <b>{len(sq_open_rows)}</b> · 深回踩 <b>{len(dp_open_rows)}</b> · 擴充 <b>{len(exp_open_rows)}</b></span>
       </div>
     </div>
     """
@@ -7136,6 +7248,7 @@ def generate_html_report(
             <div class="filter-btns">
               <button class="btn" onclick="switchTab('bstocks', true)">🇺🇸 幣安美股現貨 ({len(bs_open_rows)})</button>
               <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 蓄力組 ({len(sq_open_rows)})</button>
+              <button class="btn" onclick="jumpToPosition('arena', 'panel-arena')">🎯 深度回踩 ({len(dp_open_rows)})</button>
               <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 ({len(exp_open_rows)})</button>
             </div>
           </div>
@@ -7152,7 +7265,7 @@ def generate_html_report(
         open_positions_board_html = f"""
         <div class="card" id="open-positions-board" style="margin-bottom:14px;padding:12px 14px;">
           <div class="sec-head" style="margin-bottom:8px;">
-            <span style="font-size:0.9rem;">📌 <strong>全策略池實盤開倉總覽：</strong>目前主趨勢 (0) · 幣安美股現貨 (0) · 低波蓄力組 (0) · 擴充 8 幣組 (0) 皆空手待命</span>
+            <span style="font-size:0.9rem;">📌 <strong>全策略池實盤開倉總覽：</strong>目前主趨勢 (0) · 幣安美股現貨 (0) · 低波蓄力組 (0) · 深度回踩 (0) · 擴充 8 幣組 (0) 皆空手待命</span>
             <div class="filter-btns">
               <button class="btn" onclick="switchTab('bstocks', true)">看幣安美股現貨 ›</button>
               <button class="btn" onclick="switchTab('arena', true)">看多策略賽場 ›</button>
@@ -7163,13 +7276,18 @@ def generate_html_report(
         """
 
     scoring_legend = (
-        "無洩漏雙軌計分模型（盲測 OOS S級 PF 4.25 → A級 1.61 → B級 1.35 → C級 0.96）：突破組看放量起爆+防追高(70)｜回踩組看溫和縮量+順EMA100並防爆量洗盤(70) ＋ 總經/8H等效費率順風(30)"
+        "IS校準雙軌計分模型（N=1,887 樣本內校準，等級門檻 S≥82 / A≥70 / B≥58 / C<58）：突破組看溫和放量(1.15~1.75x)+懲罰爆量高潮陷阱(70)｜回踩組看放量承接(1.75~2.50x)+較深回撤與順EMA100(70) ＋ 總經/8H等效費率順風(30)"
     )
     if new_pool_entries:
         p_rows = []
         for idx_p, (grp, s) in enumerate(new_pool_entries, 1):
             d = s.price_decimals
             g_cls, g_lbl = _grade_style(s.confidence_grade or "C")
+            plan_tag_p = format_slot_plan_tag(grp_to_sleeve_tag[grp], s.symbol)
+            plan_badge_p = (
+                f' <span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 5px;">'
+                f'{html.escape(plan_tag_p)}</span>'
+            )
             dir_b = '<span class="badge badge-green">做多</span>' if s.action == "LONG" else '<span class="badge badge-red">做空</span>'
             wr_s = f"{s.hist_oos_wr_pct:.1f}%" if s.hist_oos_wr_pct is not None else "—"
             pf_s = fmt_pf(s.hist_oos_pf) if s.hist_oos_pf is not None else "—"
@@ -7177,7 +7295,13 @@ def generate_html_report(
             p_tab = "" if grp == "主趨勢" else ("bstocks" if grp == "美股現貨" else "arena")
             p_card = (
                 f"card-{s.symbol}" if grp == "主趨勢"
-                else (f"card-BS-{s.symbol}" if grp == "美股現貨" else (f"card-SQ-{s.symbol}" if grp == "低波蓄力" else f"card-EXP-{s.symbol}"))
+                else (
+                    f"card-BS-{s.symbol}" if grp == "美股現貨"
+                    else (
+                        f"card-SQ-{s.symbol}" if grp == "低波蓄力"
+                        else ("panel-arena" if grp == "深度回踩" else f"card-EXP-{s.symbol}")
+                    )
+                )
             )
             if s.exit_gear_mode == "CHOP_HARVEST" and s.chop_fast_tp_price is not None and s.tp1_price is not None:
                 p_tp_html = (
@@ -7191,7 +7315,7 @@ def generate_html_report(
             p_rows.append(f"""
             <tr class="{'macro-row' if idx_p <= 2 else ''}">
               <td><strong>#{idx_p}</strong></td>
-              <td><strong>{html.escape(s.symbol)}</strong> <span class="mode-tag tag-tech">{grp}</span><br><span class="muted">{html.escape(qx.strategy_zh_name(s.strategy))}</span></td>
+              <td><strong>{html.escape(s.symbol)}</strong> <span class="mode-tag tag-tech">{grp}</span>{plan_badge_p}<br><span class="muted">{html.escape(qx.strategy_zh_name(s.strategy))}</span></td>
               <td>{dir_b}</td>
               <td><strong class="cyan">{s.confidence_score or 0} 分</strong> <span class="badge {g_cls}">{g_lbl}</span><br><span class="muted">{html.escape(s.confidence_summary)}</span></td>
               <td>勝率 <strong>{wr_s}</strong><br><span class="muted">獲利因子 {pf_s} · 盈虧比 {pay_s}</span></td>
@@ -7219,7 +7343,7 @@ def generate_html_report(
         # Standby quality radar: collapsed single-line drawer so it doesn't clutter the homepage
         standby_candidates = [
             (grp, s) for grp, s in all_pool_slots
-            if grp != "低波蓄力" and s.hist_oos_pf is not None
+            if grp not in ("低波蓄力", "深度回踩") and s.hist_oos_pf is not None
         ]
         standby_candidates.sort(key=lambda x: (x[1].hist_oos_pf or 0.0, x[1].hist_oos_wr_pct or 0.0), reverse=True)
         top_pills = []
@@ -9294,7 +9418,7 @@ def main() -> int:
             oos_metrics=dp_oos_m,
         )
 
-    dp_ledger_rows, _ = reconcile_open_positions(
+    dp_ledger_rows, dp_newly_closed = reconcile_open_positions(
         dp_ledger_rows, asset_frames, asset_decimals, now_utc,
         active_bars=active_bars, funding_histories=main_funding_hist, asset_fees=main_fees,
         blackout=blackout,
@@ -9335,7 +9459,7 @@ def main() -> int:
     apply_live_portfolio_risk_guards(
         dp_live_signals, dp_ledger_rows, dp_live_equity, max_same_dir=3, max_leverage=MAX_LEVERAGE
     )
-    dp_ledger_rows, _ = append_new_ledger_signals(
+    dp_ledger_rows, dp_newly_opened = append_new_ledger_signals(
         dp_ledger_rows, dp_live_signals, now_utc, DEEP_PB_CSV_PATH, id_prefix="DP"
     )
 
@@ -9757,6 +9881,8 @@ def main() -> int:
         bstocks_ledger_rows=bs_ledger_rows,
         bstocks_state_map=bs_state_map,
         bstocks_backtests=bs_backtests,
+        deep_pb_signals=dp_live_signals,
+        deep_pb_ledger_rows=dp_ledger_rows,
         vix_snap=vix_snap,
         radar_snap=radar_snap,
         gold_radar_snap=gold_radar_snap,
@@ -9785,6 +9911,9 @@ def main() -> int:
         bstocks_signals=bstocks_live_signals,
         bs_newly_opened=bs_newly_opened,
         bs_newly_closed=bs_newly_closed,
+        deep_pb_signals=dp_live_signals,
+        dp_newly_opened=dp_newly_opened,
+        dp_newly_closed=dp_newly_closed,
         vix_snap=vix_snap,
         radar_snap=radar_snap,
         gold_radar_snap=gold_radar_snap,
