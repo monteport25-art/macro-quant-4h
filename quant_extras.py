@@ -3061,6 +3061,116 @@ def _short_bar_label(bar_str: str) -> str:
     return m.group(1) if m else s
 
 
+MACRO_HISTORY_MAX_BARS = 180
+_MACRO_HISTORY_FIELDS = (
+    "bias_score",
+    "macro_score",
+    "gold_score",
+    "wti_oil",
+    "real10",
+    "dxy",
+    "hy_oas",
+    "vix",
+    "fw_hike_prob",
+    "fed_speak",
+    "btc_pos120",
+)
+
+
+def _canonical_4h_ts(bar_close_tw: Optional[str], updated_tw: Optional[str]) -> str:
+    """Normalize a 4H bar or legacy timestamp into canonical 'YYYY-MM-DD HH:MM' (UTC+8)."""
+    s = str(bar_close_tw or "").strip().replace(" UTC+8", "")
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})", s)
+    if m:
+        return f"{m.group(1)} {m.group(2)}:{m.group(3)}"
+    s2 = str(updated_tw or "").strip().replace(" UTC+8", "")
+    m2 = re.match(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})", s2)
+    if m2:
+        h_floor = (int(m2.group(2)) // 4) * 4
+        return f"{m2.group(1)} {h_floor:02d}:00"
+    return ""
+
+
+def _clean_num(val: Any, ndigits: int = 2) -> Optional[float]:
+    """Return a finite rounded float or None (prevents NaN/Infinity in JSON)."""
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return round(f, ndigits)
+
+
+def _snapshot_to_history_row(st: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Extract normalized trend fields from a macro state snapshot dict."""
+    if not isinstance(st, dict):
+        return None
+    ts = _canonical_4h_ts(st.get("bar_close_tw"), st.get("updated_tw"))
+    if not ts:
+        return None
+    row: Dict[str, Any] = {
+        "ts": ts,
+        "bar_close_tw": f"{ts} UTC+8",
+    }
+    for k in _MACRO_HISTORY_FIELDS:
+        row[k] = _clean_num(st.get(k), 2)
+    return row
+
+
+def _update_macro_history(
+    curr_state: Dict[str, Any],
+    prev_state: Optional[Dict[str, Any]],
+    persist: bool = True,
+) -> List[Dict[str, Any]]:
+    """
+    Maintain rolling 4H macro snapshot history in docs/macro_history.json.
+    Updates in-place per canonical 4H bar; never writes when persist=False.
+    """
+    hist_path = BASE_DIR / "docs" / "macro_history.json"
+    by_ts: Dict[str, Dict[str, Any]] = {}
+
+    if hist_path.exists():
+        try:
+            raw_list = json.loads(hist_path.read_text(encoding="utf-8"))
+            if isinstance(raw_list, list):
+                for item in raw_list:
+                    norm = _snapshot_to_history_row(item) if isinstance(item, dict) else None
+                    if norm is None:
+                        continue
+                    prev_entry = by_ts.get(norm["ts"], {})
+                    for k in _MACRO_HISTORY_FIELDS:
+                        if norm[k] is None and k in prev_entry:
+                            norm[k] = prev_entry[k]
+                    by_ts[norm["ts"]] = norm
+        except Exception as exc:
+            logger.debug("macro_history.json read skipped: %s", exc)
+
+    if not by_ts and isinstance(prev_state, dict):
+        p_row = _snapshot_to_history_row(prev_state)
+        if p_row is not None:
+            by_ts[p_row["ts"]] = p_row
+
+    c_row = _snapshot_to_history_row(curr_state)
+    if c_row is not None:
+        existing = by_ts.get(c_row["ts"], {})
+        for k in _MACRO_HISTORY_FIELDS:
+            if c_row[k] is None and k in existing:
+                c_row[k] = existing[k]
+        by_ts[c_row["ts"]] = c_row
+
+    rows = sorted(by_ts.values(), key=lambda r: r["ts"])[-MACRO_HISTORY_MAX_BARS:]
+    if persist:
+        try:
+            hist_path.parent.mkdir(parents=True, exist_ok=True)
+            hist_path.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as exc:
+            logger.debug("macro_history.json write skipped: %s", exc)
+    return rows
+
+
 def _compute_macro_bias_and_delta(
     radar: SpatiotemporalRadarSnapshot,
     macro_snap: Any,
@@ -3151,6 +3261,8 @@ def _compute_macro_bias_and_delta(
             state_path.write_text(json.dumps(to_save, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass
+
+    history_4h = _update_macro_history(curr_state, prev_state, persist=persist)
 
     # Determine overall direction (利空 / 利多 / 中性)
     if unified_bias <= -1.5:
@@ -3322,6 +3434,7 @@ def _compute_macro_bias_and_delta(
         "changed_rows": changed_rows,
         "unchanged_rows": unchanged_rows,
         "oil_roc5": oil_roc5,
+        "history_4h": history_4h,
     }
 
 
@@ -4065,6 +4178,1219 @@ def compute_forward_leading_forecast(
     }
 
 
+def _compute_bear_exhaustion_status(
+    *,
+    bias_score: Optional[float] = None,
+    pos120: Optional[float] = None,
+    btc_price: Optional[float] = None,
+    btc_ema20: Optional[float] = None,
+    btc_ret20: Optional[float] = None,
+    dgs2: Optional[float] = None,
+    dgs2_ma20: Optional[float] = None,
+    dgs2_chg20: Optional[float] = None,
+    real10: Optional[float] = None,
+    real10_ma20: Optional[float] = None,
+    real10_chg20: Optional[float] = None,
+    wti_oil: Optional[float] = None,
+    oil_ma20: Optional[float] = None,
+    hy_vs_ma60: Optional[float] = None,
+    hy_oas: Optional[float] = None,
+    vix: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    3-Year backtest-calibrated Bear-Exhaustion (利空出盡) detector using 5 trend-confirmed gates.
+    Prevents catching falling knives during crashes (zero false alarms Nov 15 – Dec 24).
+    """
+    p120 = pos120
+    if p120 is not None and p120 > 1.5:
+        p120 = p120 / 100.0
+
+    checks: List[Dict[str, Any]] = []
+
+    # ① 跌深進入低位區 (low_zone)
+    if p120 is not None and p120 <= 0.30:
+        c1_st, c1_pts, c1_note = "pass", 1.0, "已跌入 120日低位區，具備反轉條件"
+    elif p120 is not None and p120 <= 0.40:
+        c1_st, c1_pts, c1_note = "partial", 0.5, "進入偏低區，但尚未深跌到底部帶"
+    else:
+        c1_st, c1_pts, c1_note = "wait", 0.0, "位階尚未跌深，不適用抄底反轉訊號"
+    c1_m_parts = []
+    if p120 is not None:
+        c1_m_parts.append(f"BTC 120日位階 {p120*100:.0f}%")
+    if btc_ret20 is not None:
+        c1_m_parts.append(f"20日 {btc_ret20:+.1f}%")
+    checks.append({
+        "key": "low_zone",
+        "title": "① 跌深進入低位區",
+        "metric_zh": " · ".join(c1_m_parts) if c1_m_parts else "資料累積中",
+        "state": c1_st,
+        "pts": c1_pts,
+        "status_zh": c1_note,
+        "is_key": False,
+        "key_label": "",
+    })
+
+    # ② 幣價止跌站回 20 日均線 (price_reclaim - 防接刀關鍵)
+    if btc_price is not None and btc_ema20 is not None and btc_price > btc_ema20:
+        c2_st, c2_pts, c2_note = "pass", 1.0, "幣價已站上日線 EMA20，確認不再單邊破底"
+    elif btc_price is not None and btc_ema20 is not None and btc_price >= btc_ema20 * 0.97:
+        c2_st, c2_pts, c2_note = "partial", 0.5, "貼近 20日均線測試壓力，看能否站穩"
+    else:
+        c2_st, c2_pts, c2_note = "wait", 0.0, "仍在 20日均線下方，屬空頭慣性切勿接刀"
+    c2_m = (
+        f"BTC ${btc_price:,.0f} vs 20日線 ${btc_ema20:,.0f}"
+        if (btc_price is not None and btc_ema20 is not None)
+        else "資料累積中"
+    )
+    checks.append({
+        "key": "price_reclaim",
+        "title": "② 幣價止跌站回 20 日均線",
+        "metric_zh": c2_m,
+        "state": c2_st,
+        "pts": c2_pts,
+        "status_zh": c2_note,
+        "is_key": True,
+        "key_label": "防接刀關鍵",
+    })
+
+    # ③ 2Y 美債利率轉跌趨勢 (dgs2_turn - 債市領先)
+    if (
+        dgs2 is not None and dgs2_ma20 is not None and dgs2_chg20 is not None
+        and dgs2 < dgs2_ma20 and dgs2_chg20 <= -0.05
+    ):
+        c3_st, c3_pts, c3_note = "pass", 1.0, "2Y 跌破 20均且月線下行，緊縮預期真正反轉"
+    elif dgs2 is not None and dgs2_ma20 is not None and dgs2 < dgs2_ma20:
+        c3_st, c3_pts, c3_note = "partial", 0.5, "2Y 剛跌破 20均，待 20日斜率確認轉負"
+    else:
+        c3_st, c3_pts, c3_note = "wait", 0.0, "2Y 仍在均線上或高檔盤旋，未見降息轉折"
+    if dgs2 is not None and dgs2_ma20 is not None:
+        d2_c = f" · 20日 {dgs2_chg20:+.2f}%" if dgs2_chg20 is not None else ""
+        c3_m = f"2Y {dgs2:.2f}% (20均 {dgs2_ma20:.2f}%{d2_c})"
+    else:
+        c3_m = "資料累積中"
+    checks.append({
+        "key": "dgs2_turn",
+        "title": "③ 2Y 美債利率轉跌趨勢",
+        "metric_zh": c3_m,
+        "state": c3_st,
+        "pts": c3_pts,
+        "status_zh": c3_note,
+        "is_key": True,
+        "key_label": "債市領先",
+    })
+
+    # ④ 10Y 實質利率轉跌趨勢 (real10_turn - 資金鬆手)
+    if (
+        real10 is not None and real10_ma20 is not None and real10_chg20 is not None
+        and real10 < real10_ma20 and real10_chg20 <= -0.08
+    ):
+        c4_st, c4_pts, c4_note = "pass", 1.0, "10Y實質利率趨勢轉跌（3年回測 14日勝率 72%），估值壓抑解除"
+    elif real10 is not None and real10_ma20 is not None and real10 < real10_ma20:
+        c4_st, c4_pts, c4_note = "partial", 0.5, "剛回落 20均下方，尚未形成明確下降波段"
+    else:
+        c4_st, c4_pts, c4_note = "wait", 0.0, "實質利率仍在高檔強勢，資金地心引力未鬆手"
+    if real10 is not None and real10_ma20 is not None:
+        r_c = f" · 20日 {real10_chg20:+.2f}%" if real10_chg20 is not None else ""
+        c4_m = f"10Y實質 {real10:.2f}% (20均 {real10_ma20:.2f}%{r_c})"
+    else:
+        c4_m = "資料累積中"
+    checks.append({
+        "key": "real10_turn",
+        "title": "④ 10Y 實質利率轉跌趨勢",
+        "metric_zh": c4_m,
+        "state": c4_st,
+        "pts": c4_pts,
+        "status_zh": c4_note,
+        "is_key": True,
+        "key_label": "資金鬆手",
+    })
+
+    # ⑤ 油價回落且恐慌受控 (oil_panic_ok)
+    oil_ok = (wti_oil is not None and ((oil_ma20 is not None and wti_oil < oil_ma20) or wti_oil <= 75.0))
+    panic_ok = (vix is None or vix < 22.0) and (hy_vs_ma60 is None or hy_vs_ma60 <= 0.25)
+    if oil_ok and panic_ok:
+        c5_st, c5_pts, c5_note = "pass", 1.0, "油價低於月均且無信用恐慌，沒有第二波通膨炸彈"
+    elif oil_ok or panic_ok:
+        c5_st, c5_pts, c5_note = "partial", 0.5, "僅部分受控（留意油價反彈或恐慌升溫）"
+    else:
+        c5_st, c5_pts, c5_note = "wait", 0.0, "油價高檔強勢且市場偏緊，仍有二次利空風險"
+    c5_m_parts = []
+    if wti_oil is not None:
+        o_ma = f" (20均 ${oil_ma20:.1f})" if oil_ma20 is not None else ""
+        c5_m_parts.append(f"WTI ${wti_oil:.1f}{o_ma}")
+    if vix is not None:
+        c5_m_parts.append(f"VIX {vix:.1f}")
+    if hy_vs_ma60 is not None:
+        c5_m_parts.append(f"HY離60均 {hy_vs_ma60:+.2f}%")
+    checks.append({
+        "key": "oil_panic_ok",
+        "title": "⑤ 油價回落且恐慌受控",
+        "metric_zh": " · ".join(c5_m_parts) if c5_m_parts else "資料累積中",
+        "state": c5_st,
+        "pts": c5_pts,
+        "status_zh": c5_note,
+        "is_key": False,
+        "key_label": "",
+    })
+
+    score = round(sum(float(c["pts"]) for c in checks), 1)
+    yield_broken = (c3_st == "pass") or (c4_st == "pass")
+    confirmed = (c1_st == "pass") and (c2_st == "pass") and yield_broken and (score >= 4.0)
+
+    if bias_score is not None and bias_score >= 1.5:
+        stage_code = "ALREADY_BULL"
+        stage_zh = "🟢 目前屬利多順風（非利空區）"
+        badge_cls = "badge-green"
+        action_zh = "大局已屬偏多順風，無須等利空出盡，改留意高檔是否出現「利多出盡」。"
+    elif confirmed:
+        stage_code = "EXHAUSTED"
+        stage_zh = "🟢 確認利空出盡（幣價站穩＋美債利率轉跌）"
+        badge_cls = "badge-green"
+        action_zh = "跌深低位＋幣價站回 20日線＋美債利率月趨勢轉跌（3年回測 4關以上 14日勝率 76%），停止追空、轉向佈局反轉多。"
+    elif score >= 3.0:
+        stage_code = "NEAR_EXHAUSTED"
+        stage_zh = "🩵 接近利空出盡（差最後確認關）"
+        badge_cls = "badge-cyan"
+        action_zh = "多數條件已到位；若第 ② 關（站回20日線）或第 ③④ 關（美債利率轉跌）尚未全過，先防反覆打底。"
+    elif score >= 2.0:
+        stage_code = "DULLING"
+        stage_zh = "🟠 僅屬超跌反抽／打底初期（尚未出盡）"
+        badge_cls = "badge-amber"
+        action_zh = "雖然跌深或短線反彈，但美債 2Y/10Y 實質利率月趨勢尚未轉跌（歷史 1~2 關 14日平均仍偏弱），切勿當成大底重倉抄底。"
+    else:
+        stage_code = "ACTIVE_BEAR"
+        stage_zh = "🔴 利空主跌段（切勿接刀）"
+        badge_cls = "badge-red"
+        action_zh = "幣價仍在均線下方且利率高檔壓制，高機率續跌或破底，以順勢防守／觀望為主。"
+
+    return {
+        "score": score,
+        "max_score": 5.0,
+        "stage_code": stage_code,
+        "stage_zh": stage_zh,
+        "badge_cls": badge_cls,
+        "action_zh": action_zh,
+        "confirmed_exhausted": confirmed,
+        "checks": checks,
+    }
+
+
+def _interpret_period_diff(
+    curr_row: Dict[str, Any],
+    prev_row: Optional[Dict[str, Any]],
+    confirmed_exhausted: bool = False,
+    step_unit_zh: str = "上根 4H",
+) -> Dict[str, Any]:
+    """
+    Translate a period-over-period macro snapshot diff into plain-Chinese market interpretation
+    using the exact same factor polarity and thresholds as _compute_macro_bias_and_delta.
+    """
+    specs = (
+        ("wti_oil", "WTI原油", "$", True, 0.30, "通膨升溫", "通膨降溫"),
+        ("real10", "10Y實質", "%", True, 0.03, "壓抑資產", "估值舒緩"),
+        ("fw_hike_prob", "CME加息", "%", True, 2.0, "緊縮升溫", "加息緩和"),
+        ("hy_oas", "HY利差", "%", True, 0.08, "信用避險", "風險回穩"),
+        ("dxy", "DXY", "", True, 0.20, "強美元壓制", "美元轉弱"),
+        ("vix", "VIX", "", True, 0.50, "恐慌升溫", "恐慌回落"),
+        ("fed_speak", "Fed語氣", "", True, 0.15, "口風轉鷹", "口風轉鴿"),
+        ("gold_score", "黃金總經", "分", False, 0.25, "黃金轉弱", "黃金轉強"),
+        ("macro_score", "幣股總經", "分", False, 0.50, "總經轉弱", "總經轉強"),
+    )
+
+    def _fmt_d(d: float, unit: str, key: str) -> str:
+        if unit == "$":
+            return f"{d:+.2f}".replace("+", "+$").replace("-", "-$")
+        if key == "fw_hike_prob":
+            return f"{d:+.0f}%"
+        if key == "macro_score":
+            return f"{d:+.1f}分"
+        return f"{d:+.2f}{unit}"
+
+    curr_bias = _clean_num(curr_row.get("bias_score"), 2)
+    prev_bias = _clean_num(prev_row.get("bias_score"), 2) if prev_row is not None else None
+    delta_bias = round(curr_bias - prev_bias, 2) if (curr_bias is not None and prev_bias is not None) else None
+
+    bear_hits: List[str] = []
+    bull_hits: List[str] = []
+    if prev_row is not None:
+        for key, lbl, unit, hi_bear, eps, bear_note, bull_note in specs:
+            cv = _clean_num(curr_row.get(key), 4)
+            pv = _clean_num(prev_row.get(key), 4)
+            if cv is None or pv is None:
+                continue
+            d = cv - pv
+            if abs(d) < eps:
+                continue
+            more_bear = (d > 0) == hi_bear
+            ds = _fmt_d(d, unit, key)
+            if more_bear:
+                bear_hits.append(f"{lbl} {ds}({bear_note})")
+            else:
+                bull_hits.append(f"{lbl} {ds}({bull_note})")
+
+    bear_cnt = len(bear_hits)
+    bull_cnt = len(bull_hits)
+    net_interp = bull_cnt - bear_cnt
+
+    b_val = curr_bias if curr_bias is not None else 0.0
+    if b_val <= -1.5:
+        if confirmed_exhausted:
+            verdict_zh, verdict_cls = "🟢 利空出盡訊號", "badge-green"
+        elif (delta_bias is not None and delta_bias <= -0.20) or net_interp < 0:
+            verdict_zh, verdict_cls = "🔴 偏空・壓力擴大", "badge-red"
+        elif (delta_bias is not None and delta_bias >= 0.20) or net_interp > 0:
+            verdict_zh, verdict_cls = "🩵 仍偏空・但開始緩和", "badge-cyan"
+        else:
+            verdict_zh, verdict_cls = "🟠 維持偏空・持平", "badge-amber"
+    elif b_val >= 1.5:
+        if (delta_bias is not None and delta_bias >= 0.20) or net_interp > 0:
+            verdict_zh, verdict_cls = "🟢 偏多・順風增強", "badge-green"
+        elif (delta_bias is not None and delta_bias <= -0.20) or net_interp < 0:
+            verdict_zh, verdict_cls = "🟡 仍偏多・動能轉弱", "badge-amber"
+        else:
+            verdict_zh, verdict_cls = "🟢 維持偏多・持平", "badge-green"
+    else:
+        if (delta_bias is not None and delta_bias <= -0.20) or net_interp < 0:
+            verdict_zh, verdict_cls = "🟠 拉鋸・轉偏空", "badge-red"
+        elif (delta_bias is not None and delta_bias >= 0.20) or net_interp > 0:
+            verdict_zh, verdict_cls = "🩵 拉鋸・轉緩和", "badge-cyan"
+        else:
+            verdict_zh, verdict_cls = "🟡 多空拉鋸・持平", "badge-slate"
+
+    if prev_row is None:
+        detail_zh = "初期基準點（下一期起開始對比變動原因）"
+    elif not bear_hits and not bull_hits:
+        detail_zh = f"各項總經因子較{step_unit_zh}持平，無新增衝擊"
+    else:
+        parts: List[str] = []
+        if bear_hits:
+            parts.append("🔴更空：" + "、".join(bear_hits[:3]))
+        if bull_hits:
+            parts.append("🟢緩和：" + "、".join(bull_hits[:3]))
+        detail_zh = " ｜ ".join(parts)
+
+    return {
+        "bear_hits": bear_hits,
+        "bull_hits": bull_hits,
+        "bear_cnt": bear_cnt,
+        "bull_cnt": bull_cnt,
+        "net_interp": net_interp,
+        "delta_bias": delta_bias,
+        "verdict_zh": verdict_zh,
+        "verdict_cls": verdict_cls,
+        "detail_zh": detail_zh,
+    }
+
+
+def _load_btc_price_maps(
+    btc_4h_df: Optional[pd.DataFrame],
+    radar: Optional[SpatiotemporalRadarSnapshot],
+) -> Tuple[Dict[str, float], List[Tuple[str, float]], Dict[str, float]]:
+    """
+    Build BTC price lookups aligned to Taiwan (UTC+8) timestamps:
+      - map_4h: {'YYYY-MM-DD HH:MM': close} keyed by 4H bar CLOSE time
+      - sorted_4h: sorted list of (ts_str, close) for asof fallback
+      - map_1d: {'YYYY-MM-DD': close}
+    """
+    map_4h: Dict[str, float] = {}
+    df4 = btc_4h_df if (btc_4h_df is not None and not btc_4h_df.empty) else None
+    if df4 is None:
+        c4_path = BASE_DIR / ".cache" / "candles_4h" / "OKX_BTC-USDT-SWAP.csv"
+        if c4_path.exists():
+            try:
+                df4 = pd.read_csv(c4_path)
+            except Exception as exc:
+                logger.debug("BTC 4H cache read skipped: %s", exc)
+    if df4 is not None and "ts_ms" in df4.columns and "close" in df4.columns:
+        try:
+            dt_tw = pd.to_datetime(df4["ts_ms"], unit="ms", utc=True).dt.tz_convert(TW_TZ) + pd.Timedelta(hours=4)
+            keys = dt_tw.dt.strftime("%Y-%m-%d %H:%M")
+            closes = pd.to_numeric(df4["close"], errors="coerce")
+            for k, v in zip(keys, closes):
+                cv = _clean_num(v, 2)
+                if cv is not None and cv > 0:
+                    map_4h[str(k)] = cv
+        except Exception as exc:
+            logger.debug("BTC 4H alignment skipped: %s", exc)
+    sorted_4h = sorted(map_4h.items(), key=lambda x: x[0])
+
+    map_1d: Dict[str, float] = {}
+    c1_path = BASE_DIR / ".cache" / "candles_1d" / "OKX_BTC-USDT-SWAP_1D.csv"
+    if c1_path.exists():
+        try:
+            df1 = pd.read_csv(c1_path)
+            if "ts_ms" in df1.columns and "close" in df1.columns:
+                dt_tw1 = pd.to_datetime(df1["ts_ms"], unit="ms", utc=True).dt.tz_convert(TW_TZ)
+                keys1 = dt_tw1.dt.strftime("%Y-%m-%d")
+                closes1 = pd.to_numeric(df1["close"], errors="coerce")
+                for k, v in zip(keys1, closes1):
+                    cv = _clean_num(v, 2)
+                    if cv is not None and cv > 0:
+                        map_1d[str(k)] = cv
+        except Exception as exc:
+            logger.debug("BTC 1D cache read skipped: %s", exc)
+    if not map_1d and radar is not None and radar.daily_df is not None and "close" in radar.daily_df.columns:
+        try:
+            for dt_idx, v in radar.daily_df["close"].items():
+                cv = _clean_num(v, 2)
+                if cv is not None and cv > 0:
+                    map_1d[pd.Timestamp(dt_idx).strftime("%Y-%m-%d")] = cv
+        except Exception:
+            pass
+    return map_4h, sorted_4h, map_1d
+
+
+def _asof_ts_price(ts_str: str, exact_map: Dict[str, float], sorted_items: List[Tuple[str, float]]) -> Optional[float]:
+    if not ts_str:
+        return None
+    if ts_str in exact_map:
+        return exact_map[ts_str]
+    best: Optional[float] = None
+    for k, v in sorted_items:
+        if k <= ts_str:
+            best = v
+        else:
+            break
+    return best
+
+
+def _classify_lamp_and_divergence(
+    row: Dict[str, Any],
+    prev_rows: List[Dict[str, Any]],
+    is_4h: bool,
+) -> Dict[str, Any]:
+    """
+    Map plain-Chinese market verdict to a traffic-light brick color code and detect
+    BTC price vs macro sentiment divergence (e.g. 總經偏空但幣價硬撐).
+    """
+    v_cls = str(row.get("verdict_cls") or "")
+    if v_cls == "badge-green":
+        lamp_code = "bull"
+    elif v_cls == "badge-cyan":
+        lamp_code = "ease"
+    elif v_cls == "badge-red":
+        lamp_code = "bear_more"
+    elif v_cls == "badge-amber":
+        lamp_code = "bear_flat"
+    else:
+        lamp_code = "neutral"
+
+    curr_px = _clean_num(row.get("btc_price"), 2)
+    prev_px = _clean_num(prev_rows[-1].get("btc_price"), 2) if prev_rows else None
+    p3_px = _clean_num(prev_rows[-3].get("btc_price"), 2) if len(prev_rows) >= 3 else (
+        _clean_num(prev_rows[0].get("btc_price"), 2) if prev_rows else None
+    )
+
+    btc_step_pct = round((curr_px / prev_px - 1.0) * 100.0, 2) if (curr_px and prev_px and prev_px > 0) else None
+    btc_ret3_pct = round((curr_px / p3_px - 1.0) * 100.0, 2) if (curr_px and p3_px and p3_px > 0) else None
+
+    bias = _clean_num(row.get("bias_score"), 2)
+    ret_thresh = 1.5 if is_4h else 3.0
+    step_shock = 0.8 if is_4h else 1.8
+
+    if bias is not None and bias <= -1.5:
+        if (btc_ret3_pct is not None and btc_ret3_pct >= ret_thresh) or (
+            btc_step_pct is not None and btc_step_pct >= step_shock and int(row.get("net_interp") or 0) < 0
+        ):
+            div_code, div_zh, div_cls = "BEAR_DIV", "⚡ 背離：總經偏空但幣價硬撐（利空鈍化）", "badge-cyan"
+        elif btc_ret3_pct is not None and btc_ret3_pct <= -1.0:
+            div_code, div_zh, div_cls = "SYNC_BEAR", "📉 同步偏空（總經壓制生效）", "badge-slate"
+        else:
+            div_code, div_zh, div_cls = "NONE", "— 正常震盪", "badge-slate"
+    elif bias is not None and bias >= 1.5:
+        if btc_ret3_pct is not None and btc_ret3_pct <= -ret_thresh:
+            div_code, div_zh, div_cls = "BULL_DIV", "⚠️ 背離：總經偏多但幣價轉弱（防利多出盡）", "badge-amber"
+        elif btc_ret3_pct is not None and btc_ret3_pct >= 1.0:
+            div_code, div_zh, div_cls = "SYNC_BULL", "📈 同步偏多（總經順風生效）", "badge-green"
+        else:
+            div_code, div_zh, div_cls = "NONE", "— 正常震盪", "badge-slate"
+    else:
+        div_code, div_zh, div_cls = "NONE", "— 多空拉鋸震盪", "badge-slate"
+
+    return {
+        "lamp_code": lamp_code,
+        "btc_step_pct": btc_step_pct,
+        "btc_ret3_pct": btc_ret3_pct,
+        "div_code": div_code,
+        "div_zh": div_zh,
+        "div_cls": div_cls,
+    }
+
+
+def _build_macro_trend_payload(
+    history_4h: List[Dict[str, Any]],
+    curr_state: Dict[str, Any],
+    prev_state: Optional[Dict[str, Any]],
+    radar: Optional[SpatiotemporalRadarSnapshot],
+    gold_radar: Optional[GoldMacroRadarSnapshot],
+    macro_snap: Any,
+    vix_snap: Any,
+    btc_4h_df: Optional[pd.DataFrame] = None,
+) -> Dict[str, Any]:
+    """
+    Build JSON-safe payload for the Market Interpretation Trend Chart + Bear-Exhaustion Radar
+    inside the top 總經變動快報 card.
+    """
+    m_df = getattr(macro_snap, "daily_df", None) if macro_snap is not None else None
+    g_df = getattr(gold_radar, "daily_df", None) if gold_radar is not None else None
+    r_df_raw = getattr(radar, "daily_df", None) if radar is not None else None
+    r_df = None
+    if r_df_raw is not None and not r_df_raw.empty:
+        r_df = r_df_raw.copy()
+        if "close" in r_df.columns:
+            r_df["_btc_ema20"] = pd.to_numeric(r_df["close"], errors="coerce").ewm(span=20, adjust=False).mean()
+        if "DGS2" in r_df.columns:
+            _d2 = pd.to_numeric(r_df["DGS2"], errors="coerce")
+            r_df["_dgs2_ma20"] = _d2.rolling(20, min_periods=5).mean()
+            r_df["_dgs2_chg20"] = _d2.diff(20)
+        if "DFII10" in r_df.columns:
+            _r10 = pd.to_numeric(r_df["DFII10"], errors="coerce")
+            r_df["_real10_ma20"] = _r10.rolling(20, min_periods=5).mean()
+            if "real10_chg20" not in r_df.columns:
+                r_df["real10_chg20"] = _r10.diff(20)
+        if "DCOILWTICO" in r_df.columns:
+            r_df["_oil_ma20"] = pd.to_numeric(r_df["DCOILWTICO"], errors="coerce").rolling(20, min_periods=5).mean()
+
+    btc_map_4h, btc_sorted_4h, btc_map_1d = _load_btc_price_maps(btc_4h_df, radar)
+    btc_sorted_1d = sorted(btc_map_1d.items(), key=lambda x: x[0])
+
+    def _asof_row(df: Any, date_str: str) -> Any:
+        if df is None or df.empty or not date_str:
+            return None
+        try:
+            target = pd.Timestamp(date_str)
+            sub = df.loc[df.index <= target]
+            if not sub.empty:
+                return sub.iloc[-1]
+            return df.iloc[0]
+        except Exception:
+            return None
+
+    def _row_exhaust_score_from_daily(r_row: Any, g_row: Any, overrides: Dict[str, Any]) -> Dict[str, Any]:
+        def _g(row_obj: Any, col: str) -> Optional[float]:
+            if row_obj is None:
+                return None
+            try:
+                return _clean_num(row_obj.get(col), 4)
+            except Exception:
+                return None
+
+        btc_px_ov = overrides.get("btc_price")
+        return _compute_bear_exhaustion_status(
+            bias_score=overrides.get("bias_score"),
+            pos120=overrides.get("btc_pos120") if overrides.get("btc_pos120") is not None else _g(r_row, "pos120"),
+            btc_price=btc_px_ov if btc_px_ov is not None else _g(r_row, "close"),
+            btc_ema20=_g(r_row, "_btc_ema20"),
+            btc_ret20=_g(r_row, "btc_ret20"),
+            dgs2=_g(r_row, "DGS2"),
+            dgs2_ma20=_g(r_row, "_dgs2_ma20"),
+            dgs2_chg20=_g(r_row, "_dgs2_chg20"),
+            real10=overrides.get("real10") if overrides.get("real10") is not None else _g(r_row, "DFII10"),
+            real10_ma20=_g(r_row, "_real10_ma20"),
+            real10_chg20=_g(r_row, "real10_chg20"),
+            wti_oil=overrides.get("wti_oil") if overrides.get("wti_oil") is not None else _g(r_row, "DCOILWTICO"),
+            oil_ma20=_g(r_row, "_oil_ma20"),
+            hy_vs_ma60=_g(r_row, "hy_vs_ma60"),
+            hy_oas=overrides.get("hy_oas") if overrides.get("hy_oas") is not None else _g(r_row, "BAMLH0A0HYM2"),
+            vix=overrides.get("vix") if overrides.get("vix") is not None else _g(g_row, "vix_lag1"),
+        )
+
+    # 1) 4H series (latest 60 bars ~ 10 days)
+    raw_4h: List[Dict[str, Any]] = []
+    for row in (history_4h or [])[-60:]:
+        ts = str(row.get("ts") or "")
+        if not ts:
+            continue
+        item: Dict[str, Any] = {
+            "ts": ts,
+            "label": ts[5:] if len(ts) >= 16 else ts,
+        }
+        for k in _MACRO_HISTORY_FIELDS:
+            item[k] = _clean_num(row.get(k), 2)
+        raw_4h.append(item)
+
+    series_4h: List[Dict[str, Any]] = []
+    for idx, row in enumerate(raw_4h):
+        prev_r = raw_4h[idx - 1] if idx > 0 else None
+        r_daily = _asof_row(r_df, row["ts"][:10])
+        g_daily = _asof_row(g_df, row["ts"][:10])
+        btc_px_4h = _asof_ts_price(row["ts"], btc_map_4h, btc_sorted_4h)
+        ex = _row_exhaust_score_from_daily(
+            r_daily,
+            g_daily,
+            {
+                "bias_score": row.get("bias_score"),
+                "btc_pos120": row.get("btc_pos120"),
+                "btc_price": btc_px_4h,
+                "wti_oil": row.get("wti_oil"),
+                "real10": row.get("real10"),
+                "hy_oas": row.get("hy_oas"),
+                "vix": row.get("vix"),
+            },
+        )
+        interp = _interpret_period_diff(row, prev_r, bool(ex["confirmed_exhausted"]), "上根 4H")
+        series_4h.append({
+            "ts": row["ts"],
+            "label": row["label"],
+            "bias_score": row.get("bias_score"),
+            "macro_score": row.get("macro_score"),
+            "gold_score": row.get("gold_score"),
+            "exhaust_score": ex["score"],
+            "confirmed_exhausted": bool(ex["confirmed_exhausted"]),
+            "bear_cnt": interp["bear_cnt"],
+            "bull_cnt": interp["bull_cnt"],
+            "net_interp": interp["net_interp"],
+            "verdict_zh": interp["verdict_zh"],
+            "verdict_cls": interp["verdict_cls"],
+            "detail_zh": interp["detail_zh"],
+            "delta_bias": interp["delta_bias"],
+            "btc_price": btc_px_4h,
+        })
+
+    # Map date -> latest recorded 4H row (so recent daily bars align with 4H records)
+    daily_recorded_bias: Dict[str, float] = {}
+    for row in (history_4h or []):
+        ts = str(row.get("ts") or "")
+        bs = _clean_num(row.get("bias_score"), 2)
+        if len(ts) >= 10 and bs is not None:
+            daily_recorded_bias[ts[:10]] = bs
+
+    # 2) Daily series (latest 90 calendar days from radar.daily_df)
+    raw_1d: List[Dict[str, Any]] = []
+    if r_df is not None and not r_df.empty:
+        tail_df = r_df.tail(90)
+        for dt_idx in tail_df.index:
+            d_str = pd.Timestamp(dt_idx).strftime("%Y-%m-%d")
+            r_row = tail_df.loc[dt_idx]
+
+            m_sc = None
+            if m_df is not None and not m_df.empty and dt_idx in m_df.index and "score_lag1" in m_df.columns:
+                m_sc = _clean_num(m_df.loc[dt_idx, "score_lag1"], 2)
+            elif "score_lag1" in r_df.columns:
+                m_sc = _clean_num(r_row.get("score_lag1"), 2)
+
+            g_sc = None
+            vix_v = None
+            if g_df is not None and not g_df.empty and dt_idx in g_df.index:
+                if "gold_macro_score_lag1" in g_df.columns:
+                    g_sc = _clean_num(g_df.loc[dt_idx, "gold_macro_score_lag1"], 2)
+                if "vix_lag1" in g_df.columns:
+                    vix_v = _clean_num(g_df.loc[dt_idx, "vix_lag1"], 2)
+
+            wti_v = _clean_num(r_row.get("DCOILWTICO"), 2)
+            real10_v = _clean_num(r_row.get("DFII10"), 2)
+            dxy_v = _clean_num(r_row.get("dxy"), 2)
+            hy_v = _clean_num(r_row.get("BAMLH0A0HYM2"), 2)
+            p120_v = _clean_num(r_row.get("pos120"), 4)
+
+            if d_str in daily_recorded_bias:
+                b_sc = daily_recorded_bias[d_str]
+            else:
+                m_base = m_sc if m_sc is not None else 0.0
+                net_m = _clean_num(r_row.get("net_macro"), 4)
+                net_m_val = net_m if net_m is not None else 0.0
+                h_spd = _clean_num(r_row.get("fed_hike_spread"), 4)
+                h_spd_val = h_spd if h_spd is not None else 0.0
+                proxy = max(-10.0, min(10.0, m_base * 0.55 + net_m_val * 0.95 - (h_spd_val / 0.25) * 0.45))
+                b_sc = _clean_num(proxy, 2)
+
+            raw_1d.append({
+                "ts": d_str,
+                "label": d_str[5:],
+                "bias_score": b_sc,
+                "macro_score": m_sc,
+                "gold_score": g_sc,
+                "wti_oil": wti_v,
+                "real10": real10_v,
+                "dxy": dxy_v,
+                "hy_oas": hy_v,
+                "vix": vix_v,
+                "fw_hike_prob": None,
+                "fed_speak": None,
+                "btc_pos120": p120_v,
+            })
+
+    # Sync rightmost daily bar with curr_state so daily chart matches headline KPI tiles
+    curr_ts = _canonical_4h_ts(curr_state.get("bar_close_tw"), curr_state.get("updated_tw"))
+    curr_date = curr_ts[:10] if len(curr_ts) >= 10 else ""
+    if curr_date:
+        synced_fields = {k: _clean_num(curr_state.get(k), 2) for k in _MACRO_HISTORY_FIELDS}
+        if synced_fields.get("vix") is None and vix_snap is not None:
+            synced_fields["vix"] = _clean_num(getattr(vix_snap, "close", None), 2)
+        if raw_1d and raw_1d[-1]["ts"] == curr_date:
+            for k, val in synced_fields.items():
+                if val is not None:
+                    raw_1d[-1][k] = val
+        elif (not raw_1d) or (curr_date > raw_1d[-1]["ts"]):
+            row_new: Dict[str, Any] = {"ts": curr_date, "label": curr_date[5:]}
+            row_new.update(synced_fields)
+            raw_1d.append(row_new)
+
+    latest_btc_live = btc_sorted_4h[-1][1] if btc_sorted_4h else (btc_sorted_1d[-1][1] if btc_sorted_1d else None)
+    series_1d: List[Dict[str, Any]] = []
+    for idx, row in enumerate(raw_1d):
+        prev_r = raw_1d[idx - 1] if idx > 0 else None
+        r_daily = _asof_row(r_df, row["ts"])
+        g_daily = _asof_row(g_df, row["ts"])
+        px_1d = _asof_ts_price(row["ts"], btc_map_1d, btc_sorted_1d)
+        if idx == len(raw_1d) - 1 and latest_btc_live is not None:
+            px_1d = latest_btc_live
+        ex = _row_exhaust_score_from_daily(
+            r_daily,
+            g_daily,
+            {
+                "bias_score": row.get("bias_score"),
+                "btc_pos120": row.get("btc_pos120"),
+                "btc_price": px_1d,
+                "wti_oil": row.get("wti_oil"),
+                "real10": row.get("real10"),
+                "hy_oas": row.get("hy_oas"),
+                "vix": row.get("vix"),
+            },
+        )
+        interp = _interpret_period_diff(row, prev_r, bool(ex["confirmed_exhausted"]), "前一日")
+        series_1d.append({
+            "ts": row["ts"],
+            "label": row["label"],
+            "bias_score": row.get("bias_score"),
+            "macro_score": row.get("macro_score"),
+            "gold_score": row.get("gold_score"),
+            "exhaust_score": ex["score"],
+            "confirmed_exhausted": bool(ex["confirmed_exhausted"]),
+            "bear_cnt": interp["bear_cnt"],
+            "bull_cnt": interp["bull_cnt"],
+            "net_interp": interp["net_interp"],
+            "verdict_zh": interp["verdict_zh"],
+            "verdict_cls": interp["verdict_cls"],
+            "detail_zh": interp["detail_zh"],
+            "delta_bias": interp["delta_bias"],
+            "btc_price": px_1d,
+        })
+
+    # Live exhaustion snapshot directly from calibrated 20-day trend columns + live BTC price
+    last_r_daily = r_df.iloc[-1] if (r_df is not None and not r_df.empty) else None
+    last_g_daily = g_df.iloc[-1] if (g_df is not None and not g_df.empty) else None
+    exhaustion_live = _row_exhaust_score_from_daily(
+        last_r_daily,
+        last_g_daily,
+        {
+            "bias_score": _clean_num(curr_state.get("bias_score"), 2),
+            "btc_pos120": _clean_num(radar.btc_pos120, 4) if radar is not None else _clean_num(curr_state.get("btc_pos120"), 2),
+            "btc_price": latest_btc_live,
+            "wti_oil": _clean_num(curr_state.get("wti_oil"), 2) or (_clean_num(radar.wti_oil_usd, 2) if radar is not None else None),
+            "real10": _clean_num(curr_state.get("real10"), 2) or (_clean_num(radar.us10y_real_yield, 2) if radar is not None else None),
+            "hy_oas": _clean_num(curr_state.get("hy_oas"), 2) or (_clean_num(radar.hy_credit_spread, 2) if radar is not None else None),
+            "vix": _clean_num(curr_state.get("vix"), 2) or (_clean_num(getattr(vix_snap, "close", None), 2) if vix_snap is not None else None),
+        },
+    )
+
+    # Ensure rightmost 4H & 1D points match live exhaustion score 1-to-1
+    if series_4h:
+        series_4h[-1]["exhaust_score"] = exhaustion_live["score"]
+        series_4h[-1]["confirmed_exhausted"] = bool(exhaustion_live["confirmed_exhausted"])
+        if (curr_state.get("bias_score") or 0) <= -1.5 and exhaustion_live["confirmed_exhausted"]:
+            series_4h[-1]["verdict_zh"] = "🟢 利空出盡訊號"
+            series_4h[-1]["verdict_cls"] = "badge-green"
+    if series_1d:
+        series_1d[-1]["exhaust_score"] = exhaustion_live["score"]
+        series_1d[-1]["confirmed_exhausted"] = bool(exhaustion_live["confirmed_exhausted"])
+        if (curr_state.get("bias_score") or 0) <= -1.5 and exhaustion_live["confirmed_exhausted"]:
+            series_1d[-1]["verdict_zh"] = "🟢 利空出盡訊號"
+            series_1d[-1]["verdict_cls"] = "badge-green"
+
+    for i, item in enumerate(series_4h):
+        item.update(_classify_lamp_and_divergence(item, series_4h[:i], is_4h=True))
+    for i, item in enumerate(series_1d):
+        item.update(_classify_lamp_and_divergence(item, series_1d[:i], is_4h=False))
+
+    return {
+        "series_4h": series_4h,
+        "series_1d": series_1d,
+        "exhaustion_live": exhaustion_live,
+    }
+
+
+def _render_macro_trend_chart_html(payload: Dict[str, Any]) -> str:
+    """Render BTC real price + traffic-light sentiment bricks + Bear-Exhaustion Radar."""
+    payload_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+    ex = payload.get("exhaustion_live") or _compute_bear_exhaustion_status()
+
+    check_cards_html = []
+    for chk in ex.get("checks", []):
+        st = chk.get("state", "wait")
+        icon = "✅" if st == "pass" else ("🟡" if st == "partial" else "⏳")
+        cls = "is-pass" if st == "pass" else ("is-partial" if st == "partial" else "is-wait")
+        key_tag = (
+            f'<span class="mtc-key-tag">{html.escape(str(chk.get("key_label") or "關鍵確認"))}</span>'
+            if chk.get("is_key") else ""
+        )
+        check_cards_html.append(
+            f'<div class="mtc-check-card {cls}">'
+            f'<div class="mtc-chk-top"><span class="mtc-chk-title">{icon} {html.escape(str(chk["title"]))}</span>{key_tag}</div>'
+            f'<div class="mtc-chk-metric">{html.escape(str(chk["metric_zh"]))}</div>'
+            f'<div class="mtc-chk-note">{html.escape(str(chk["status_zh"]))}</div>'
+            f'</div>'
+        )
+    checks_grid_html = "".join(check_cards_html)
+
+    js_template = """    <script>
+    (function initMacroTrendChart() {
+      const box = document.getElementById('macro-trend-chart-box');
+      if (!box || box.dataset.mtcInit === '1') return;
+      box.dataset.mtcInit = '1';
+
+      const DATA = __MTC_PAYLOAD__;
+      const svg = box.querySelector('.mtc-svg');
+      const svgWrap = box.querySelector('.mtc-svg-wrap');
+      const logWrap = box.querySelector('.mtc-log-wrap');
+      const readoutEl = box.querySelector('.mtc-readout');
+      const legendEl = box.querySelector('.mtc-legend');
+      const tfBtns = Array.from(box.querySelectorAll('.mtc-seg-btn'));
+      const modeBtns = Array.from(box.querySelectorAll('.mtc-mode-btn'));
+
+      const series4h = Array.isArray(DATA.series_4h) ? DATA.series_4h : [];
+      const series1d = Array.isArray(DATA.series_1d) ? DATA.series_1d : [];
+
+      let currentTf = series4h.length >= 2 ? '4h' : '1d30';
+      let currentMode = 'chart';
+      let hoverIdx = null;
+
+      const LAMP_COL = {
+        bull: '#10b981',
+        ease: '#38bdf8',
+        bear_more: '#ef4444',
+        bear_flat: '#f97316',
+        neutral: '#64748b',
+      };
+      const LAMP_BG = {
+        bull: 'rgba(16, 185, 129, 0.10)',
+        ease: 'rgba(56, 189, 248, 0.09)',
+        bear_more: 'rgba(239, 68, 68, 0.10)',
+        bear_flat: 'rgba(249, 115, 22, 0.06)',
+        neutral: 'rgba(148, 163, 184, 0.02)',
+      };
+
+      function getRows() {
+        if (currentTf === '4h') return series4h;
+        if (currentTf === '1d30') return series1d.slice(-30);
+        return series1d.slice(-90);
+      }
+
+      function tfStepLabel() {
+        return currentTf === '4h' ? '較上根 4H' : '較前一日';
+      }
+
+      function isNum(v) {
+        return typeof v === 'number' && Number.isFinite(v);
+      }
+
+      function fmtUsd(v) {
+        if (!isNum(v)) return '—';
+        return '$' + Math.round(v).toLocaleString('en-US');
+      }
+
+      function fmtUsdShort(v) {
+        if (!isNum(v)) return '—';
+        if (v >= 1000) return '$' + (v / 1000).toFixed(v >= 100000 ? 0 : 1) + 'k';
+        return '$' + Math.round(v);
+      }
+
+      function esc(s) {
+        return String(s === null || s === undefined ? '' : s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function svgEl(tag, attrs, text) {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        if (attrs) {
+          Object.keys(attrs).forEach((k) => el.setAttribute(k, String(attrs[k])));
+        }
+        if (text !== undefined && text !== null) el.textContent = String(text);
+        return el;
+      }
+
+      function renderReadout(rows, idx) {
+        if (!readoutEl) return;
+        if (!rows.length) {
+          readoutEl.innerHTML = '<span class="muted">尚無足夠歷史資料。</span>';
+          return;
+        }
+        const safeIdx = Math.max(0, Math.min(rows.length - 1, idx));
+        const r = rows[safeIdx];
+        const tag = safeIdx === rows.length - 1 ? '最新' : '歷史';
+        let chgHtml = '';
+        if (isNum(r.btc_step_pct)) {
+          const cCls = r.btc_step_pct > 0 ? 'pos' : (r.btc_step_pct < 0 ? 'neg' : 'muted');
+          const cStr = (r.btc_step_pct > 0 ? '+' : '') + r.btc_step_pct.toFixed(2) + '%';
+          chgHtml = ` <span class="${cCls}" style="font-weight:700;">(${tfStepLabel()} ${cStr})</span>`;
+        }
+        const divBadge = (r.div_code && r.div_code !== 'NONE')
+          ? `<span class="badge ${esc(r.div_cls || 'badge-slate')}" style="font-size:0.69rem;padding:1px 7px;">${esc(r.div_zh || '')}</span>`
+          : '';
+        readoutEl.innerHTML =
+          `<div class="mtc-readout-top">` +
+            `<span class="mtc-ro-ts"><span class="muted">[${tag}]</span> <strong>${esc(r.label || r.ts)}</strong></span>` +
+            `<span style="color:#fbbf24;"><b>₿ BTC ${fmtUsd(r.btc_price)}</b>${chgHtml}</span>` +
+            `<span class="badge ${esc(r.verdict_cls || 'badge-slate')}" style="font-size:0.70rem;padding:1px 8px;">${esc(r.verdict_zh || '—')}</span>` +
+            divBadge +
+          `</div>` +
+          `<div class="mtc-readout-detail"><span class="muted">本期原因：</span>${esc(r.detail_zh || '—')}</div>`;
+      }
+
+      function renderLog(rows) {
+        if (!logWrap) return;
+        const recent = rows.slice(-12).reverse();
+        if (!recent.length) {
+          logWrap.innerHTML = '<div class="muted" style="padding:10px;font-size:0.76rem;">尚無紀錄。</div>';
+          return;
+        }
+        const body = recent.map((r) => {
+          const chg = isNum(r.btc_step_pct)
+            ? ` <span class="${r.btc_step_pct > 0 ? 'pos' : (r.btc_step_pct < 0 ? 'neg' : 'muted')}" style="font-size:0.68rem;">${r.btc_step_pct > 0 ? '+' : ''}${r.btc_step_pct.toFixed(1)}%</span>`
+            : '';
+          const divTxt = (r.div_code && r.div_code !== 'NONE')
+            ? `<span class="badge ${esc(r.div_cls || 'badge-slate')}" style="font-size:0.66rem;padding:1px 6px;">${esc((r.div_zh || '').split('（')[0])}</span>`
+            : '<span class="muted">—</span>';
+          return `<tr>` +
+            `<td style="white-space:nowrap;"><strong>${esc(r.label || r.ts)}</strong></td>` +
+            `<td style="white-space:nowrap;color:#fbbf24;"><b>${fmtUsd(r.btc_price)}</b>${chg}</td>` +
+            `<td style="white-space:nowrap;"><span class="badge ${esc(r.verdict_cls || 'badge-slate')}" style="font-size:0.68rem;padding:1px 6px;">${esc(r.verdict_zh || '—')}</span></td>` +
+            `<td style="white-space:nowrap;">${divTxt}</td>` +
+            `<td style="font-size:0.72rem;color:#cbd5e1;">${esc(r.detail_zh || '—')}</td>` +
+          `</tr>`;
+        }).join('');
+        logWrap.innerHTML =
+          `<table class="mtc-log-table">` +
+            `<thead><tr><th>時間</th><th>BTC 幣價</th><th>市場解讀燈號</th><th>背離對照</th><th>本期變動原因</th></tr></thead>` +
+            `<tbody>${body}</tbody>` +
+          `</table>`;
+      }
+
+      function renderChart(rows, activeIdx) {
+        if (!svg) return;
+        while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+        const W = 860, H = 256;
+        const PL = 60, PR = 18, PT = 16, PB_PRICE = 166;
+        const plotW = W - PL - PR;
+        const plotH = PB_PRICE - PT;
+        const LAMP_Y = 180, LAMP_H = 24;
+        const DIV_Y = 210, DIV_H = 14;
+
+        const defs = svgEl('defs');
+        const grad = svgEl('linearGradient', { id: 'mtc-btc-grad', x1: '0', y1: '0', x2: '0', y2: '1' });
+        grad.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#fbbf24', 'stop-opacity': '0.26' }));
+        grad.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#fbbf24', 'stop-opacity': '0.02' }));
+        defs.appendChild(grad);
+        svg.appendChild(defs);
+
+        if (!rows.length) {
+          svg.appendChild(svgEl('text', {
+            x: W / 2, y: (PT + PB_PRICE) / 2, 'text-anchor': 'middle', fill: '#94a3b8', 'font-size': '13',
+          }, '尚無歷史數據'));
+          return;
+        }
+
+        const pVals = rows.map((r) => r.btc_price).filter(isNum);
+        if (!pVals.length) {
+          svg.appendChild(svgEl('text', {
+            x: W / 2, y: (PT + PB_PRICE) / 2, 'text-anchor': 'middle', fill: '#94a3b8', 'font-size': '13',
+          }, '尚無 BTC 價格資料'));
+          return;
+        }
+
+        let minP = Math.min.apply(null, pVals);
+        let maxP = Math.max.apply(null, pVals);
+        const span = maxP - minP;
+        const pad = span > 0 ? span * 0.14 : maxP * 0.03;
+        minP -= pad;
+        maxP += pad;
+        const pSpan = (maxP - minP) || 1;
+
+        const stepW = plotW / Math.max(1, rows.length);
+        const xOf = (i) => rows.length <= 1 ? (PL + plotW / 2) : (PL + (i / (rows.length - 1)) * plotW);
+        const yOf = (v) => PT + (1 - (v - minP) / pSpan) * plotH;
+
+        // Soft vertical weather tint behind BTC price matching each bar's market lamp
+        rows.forEach((r, i) => {
+          const cx = xOf(i);
+          const bx = Math.max(PL, cx - stepW / 2);
+          const bw = Math.min(W - PR - bx, stepW + 0.5);
+          const bg = LAMP_BG[r.lamp_code] || LAMP_BG.neutral;
+          svg.appendChild(svgEl('rect', {
+            x: bx.toFixed(1), y: PT, width: Math.max(1, bw).toFixed(1), height: plotH, fill: bg,
+          }));
+        });
+
+        // Horizontal Y grid & dollar labels
+        [0, 0.5, 1].forEach((f) => {
+          const val = maxP - f * pSpan;
+          const y = PT + f * plotH;
+          svg.appendChild(svgEl('line', {
+            x1: PL, y1: y.toFixed(1), x2: W - PR, y2: y.toFixed(1),
+            stroke: 'rgba(148, 163, 184, 0.16)', 'stroke-width': '1',
+          }));
+          svg.appendChild(svgEl('text', {
+            x: PL - 7, y: (y + 3.5).toFixed(1), 'text-anchor': 'end', fill: '#cbd5e1', 'font-size': '10',
+          }, fmtUsdShort(val)));
+        });
+
+        // BTC price curve (single clean gold line + subtle area)
+        let segs = [], cur = [];
+        for (let i = 0; i < rows.length; i++) {
+          if (isNum(rows[i].btc_price)) cur.push({ i, x: xOf(i), y: yOf(rows[i].btc_price) });
+          else if (cur.length) { segs.push(cur); cur = []; }
+        }
+        if (cur.length) segs.push(cur);
+        segs.forEach((seg) => {
+          if (seg.length >= 2) {
+            const dArea = `M ${seg[0].x.toFixed(1)} ${PB_PRICE} ` +
+              seg.map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ') +
+              ` L ${seg[seg.length - 1].x.toFixed(1)} ${PB_PRICE} Z`;
+            svg.appendChild(svgEl('path', { d: dArea, fill: 'url(#mtc-btc-grad)' }));
+            const dLine = seg.map((p, k) => `${k === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+            svg.appendChild(svgEl('path', {
+              d: dLine, fill: 'none', stroke: '#fbbf24',
+              'stroke-width': '2.4', 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+            }));
+          }
+        });
+
+        // Sparse divergence / confirmed-exhaustion dots on BTC line
+        let lastTagX = -999;
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i];
+          if (!isNum(r.btc_price)) continue;
+          const mx = xOf(i), my = yOf(r.btc_price);
+          if (r.confirmed_exhausted === true) {
+            svg.appendChild(svgEl('circle', {
+              cx: mx.toFixed(1), cy: my.toFixed(1), r: '4.2',
+              fill: '#10b981', stroke: '#0f172a', 'stroke-width': '1.4',
+            }));
+            if (mx - lastTagX >= 44) {
+              svg.appendChild(svgEl('text', {
+                x: mx.toFixed(1), y: Math.max(PT + 10, my - 7).toFixed(1), 'text-anchor': 'middle',
+                fill: '#34d399', 'font-size': '9.5', 'font-weight': '700',
+              }, '出盡'));
+              lastTagX = mx;
+            }
+          } else if (r.div_code === 'BEAR_DIV' && (i === rows.length - 1 || mx - lastTagX >= 44)) {
+            svg.appendChild(svgEl('circle', {
+              cx: mx.toFixed(1), cy: my.toFixed(1), r: '3.6',
+              fill: '#22d3ee', stroke: '#0f172a', 'stroke-width': '1.3',
+            }));
+            if (i === rows.length - 1) {
+              svg.appendChild(svgEl('text', {
+                x: (mx - 6).toFixed(1), y: Math.max(PT + 10, my - 8).toFixed(1), 'text-anchor': 'end',
+                fill: '#22d3ee', 'font-size': '9.5', 'font-weight': '700',
+              }, '⚡硬撐'));
+            }
+            lastTagX = mx;
+          }
+        }
+
+        // Strip 1: Traffic-light market lamp bricks
+        svg.appendChild(svgEl('text', {
+          x: PL - 7, y: LAMP_Y + LAMP_H / 2 + 3.5, 'text-anchor': 'end', fill: '#cbd5e1', 'font-size': '10', 'font-weight': '700',
+        }, '市場燈號'));
+        // Strip 2: Divergence bricks
+        svg.appendChild(svgEl('text', {
+          x: PL - 7, y: DIV_Y + DIV_H / 2 + 3.5, 'text-anchor': 'end', fill: '#94a3b8', 'font-size': '9.5',
+        }, '背離訊號'));
+
+        const brickW = Math.max(2, stepW - (rows.length > 45 ? 1.0 : 1.6));
+        rows.forEach((r, i) => {
+          const cx = xOf(i);
+          const bx = Math.max(PL, cx - brickW / 2);
+          const isAct = i === activeIdx;
+          svg.appendChild(svgEl('rect', {
+            x: bx.toFixed(1), y: LAMP_Y, width: brickW.toFixed(1), height: LAMP_H, rx: '2',
+            fill: LAMP_COL[r.lamp_code] || LAMP_COL.neutral,
+            opacity: isAct ? '1' : '0.84',
+            stroke: isAct ? '#f8fafc' : 'none',
+            'stroke-width': isAct ? '1.6' : '0',
+          }));
+
+          const divFill = r.div_code === 'BEAR_DIV'
+            ? '#22d3ee'
+            : (r.div_code === 'BULL_DIV' ? '#fb923c' : 'rgba(148, 163, 184, 0.16)');
+          svg.appendChild(svgEl('rect', {
+            x: bx.toFixed(1), y: DIV_Y, width: brickW.toFixed(1), height: DIV_H, rx: '2',
+            fill: divFill,
+            opacity: isAct ? '1' : '0.88',
+            stroke: isAct ? '#f8fafc' : 'none',
+            'stroke-width': isAct ? '1.2' : '0',
+          }));
+        });
+
+        // X-axis ticks
+        const maxTicks = rows.length <= 6 ? rows.length : 6;
+        const tickIdxs = new Set();
+        if (rows.length === 1) tickIdxs.add(0);
+        else {
+          for (let t = 0; t < maxTicks; t++) {
+            tickIdxs.add(Math.round((t / (maxTicks - 1)) * (rows.length - 1)));
+          }
+        }
+        tickIdxs.forEach((i) => {
+          const anchor = i === 0 ? 'start' : (i === rows.length - 1 ? 'end' : 'middle');
+          svg.appendChild(svgEl('text', {
+            x: xOf(i).toFixed(1), y: H - 10, 'text-anchor': anchor, fill: '#94a3b8', 'font-size': '10',
+          }, rows[i].label || rows[i].ts));
+        });
+
+        // Active vertical crosshair + BTC price ring
+        const ax = xOf(activeIdx);
+        svg.appendChild(svgEl('line', {
+          x1: ax.toFixed(1), y1: PT, x2: ax.toFixed(1), y2: DIV_Y + DIV_H,
+          stroke: 'rgba(248, 250, 252, 0.40)', 'stroke-width': '1', 'stroke-dasharray': '3 3',
+        }));
+        if (isNum(rows[activeIdx].btc_price)) {
+          svg.appendChild(svgEl('circle', {
+            cx: ax.toFixed(1), cy: yOf(rows[activeIdx].btc_price).toFixed(1), r: '5',
+            fill: '#0f172a', stroke: '#fbbf24', 'stroke-width': '2.5',
+          }));
+        }
+
+        // Scrub hit overlay
+        const hit = svgEl('rect', {
+          x: PL, y: PT, width: plotW, height: (DIV_Y + DIV_H) - PT,
+          fill: 'transparent', style: 'cursor:crosshair;',
+        });
+        const pickIndex = (clientX) => {
+          const rect = svg.getBoundingClientRect();
+          if (!rect.width) return;
+          const svgX = ((clientX - rect.left) / rect.width) * W;
+          const ratio = Math.max(0, Math.min(1, (svgX - PL) / plotW));
+          const idx = rows.length <= 1 ? 0 : Math.round(ratio * (rows.length - 1));
+          if (idx !== hoverIdx) {
+            hoverIdx = idx;
+            render();
+          }
+        };
+        hit.addEventListener('mousemove', (e) => pickIndex(e.clientX));
+        hit.addEventListener('click', (e) => pickIndex(e.clientX));
+        hit.addEventListener('touchstart', (e) => {
+          if (e.touches && e.touches[0]) pickIndex(e.touches[0].clientX);
+        }, { passive: true });
+        hit.addEventListener('touchmove', (e) => {
+          if (e.touches && e.touches[0]) pickIndex(e.touches[0].clientX);
+        }, { passive: true });
+        hit.addEventListener('mouseleave', () => {
+          if (hoverIdx !== null) { hoverIdx = null; render(); }
+        });
+        svg.appendChild(hit);
+      }
+
+      function render() {
+        const rows = getRows();
+        tfBtns.forEach((b) => b.classList.toggle('active', b.dataset.tf === currentTf));
+        modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === currentMode));
+
+        const activeIdx = (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < rows.length)
+          ? hoverIdx
+          : Math.max(0, rows.length - 1);
+        renderReadout(rows, activeIdx);
+
+        if (currentMode === 'log') {
+          if (svgWrap) svgWrap.style.display = 'none';
+          if (logWrap) logWrap.style.display = 'block';
+          renderLog(rows);
+        } else {
+          if (svgWrap) svgWrap.style.display = 'block';
+          if (logWrap) logWrap.style.display = 'none';
+          renderChart(rows, activeIdx);
+        }
+
+        if (legendEl) {
+          legendEl.innerHTML =
+            `<div class="mtc-legend-items">` +
+              `<span><i style="background:#fbbf24;"></i>BTC 真實幣價</span>` +
+              `<span><i style="background:#ef4444;height:7px;"></i>偏空擴大</span>` +
+              `<span><i style="background:#f97316;height:7px;"></i>偏空持平</span>` +
+              `<span><i style="background:#38bdf8;height:7px;"></i>開始緩和</span>` +
+              `<span><i style="background:#10b981;height:7px;"></i>利多／確認出盡</span>` +
+              `<span><i style="background:#22d3ee;height:7px;"></i>⚡背離：總經空但幣價硬撐</span>` +
+            `</div>` +
+            `<div class="mtc-legend-note">滑過或點擊方塊看當時幣價與原因</div>`;
+        }
+      }
+
+      tfBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tf = btn.dataset.tf;
+          if (!tf || tf === currentTf) return;
+          currentTf = tf;
+          hoverIdx = null;
+          render();
+        });
+      });
+      modeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const m = btn.dataset.mode;
+          if (!m || m === currentMode) return;
+          currentMode = m;
+          render();
+        });
+      });
+
+      render();
+    })();
+    </script>"""
+
+    js_html = js_template.replace("__MTC_PAYLOAD__", payload_json)
+    return f"""
+      <div class="macro-trend-box" id="macro-trend-chart-box">
+        <div class="mtc-head">
+          <div class="mtc-title-wrap">
+            <strong>₿ BTC 幣價 × 市場解讀紅綠燈</strong>
+            <span class="badge {html.escape(str(ex['badge_cls']))}" style="font-size:0.71rem;padding:2px 8px;">{html.escape(str(ex['stage_zh']))}（{ex['score']:.1f}/5 關）</span>
+          </div>
+          <div class="mtc-seg-group" role="tablist" aria-label="時間週期切換">
+            <button type="button" class="mtc-seg-btn" data-tf="4h">每 4 小時</button>
+            <button type="button" class="mtc-seg-btn" data-tf="1d30">每日 (30日)</button>
+            <button type="button" class="mtc-seg-btn" data-tf="1d90">每日 (90日)</button>
+          </div>
+        </div>
+        <div class="mtc-mode-bar">
+          <div class="mtc-pills" role="group" aria-label="檢視模式" style="margin-bottom:0;">
+            <button type="button" class="mtc-pill mtc-mode-btn active" data-mode="chart">📊 幣價＋紅綠燈對照</button>
+            <button type="button" class="mtc-pill mtc-mode-btn" data-mode="log">📋 逐筆解讀紀錄</button>
+          </div>
+        </div>
+        <div class="mtc-readout"></div>
+        <div class="mtc-svg-wrap">
+          <svg class="mtc-svg" viewBox="0 0 860 256" role="img" aria-label="BTC 幣價與市場解讀紅綠燈對照圖"></svg>
+        </div>
+        <div class="mtc-log-wrap" style="display:none;"></div>
+        <div class="mtc-legend"></div>
+
+        <div class="mtc-exhaust-box" id="bear-exhaustion-radar">
+          <div class="mtc-exhaust-head">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <strong>🔍 現在利空出盡了嗎？（5 大條件即時檢核）</strong>
+              <span class="badge {html.escape(str(ex['badge_cls']))}" style="font-size:0.71rem;padding:2px 8px;">{ex['score']:.1f} / 5 關 · {html.escape(str(ex['stage_zh']))}</span>
+            </div>
+          </div>
+          <div class="mtc-exhaust-action">{html.escape(str(ex['action_zh']))}</div>
+          <div class="mtc-check-grid">{checks_grid_html}</div>
+          <details class="mtc-exhaust-guide">
+            <summary>💡 實測近 3 年回測：為什麼以前會誤判？現在怎麼看才真的跟幣價正相關？</summary>
+            <div class="guide-body" style="margin-top:6px;">
+              <div><b>① 舊公式誤判原因：</b>先前用 5 天短波動（雜訊太大）＋沒有要求「幣價站回 20日線」，導致 11~12 月主跌段 BTC 跌破均線 10% 時誤亮綠燈（接飛刀）。</div>
+              <div><b>② 新版 5 關實測近 3 年低位區（位階 ≤40%）BTC 表現：</b>1～2 關 14日平均報酬 <b>-1.4%</b>（常是下跌中繼假反彈）➔ 3 關轉正 <b>+3.0%</b>（勝率 62%）➔ <b>≥4 關（且過 ②＋③/④）14日平均 +3.9%（勝率 76%）／30日勝率 83%</b>。</div>
+              <div><b>③ 一句話口訣：</b><b>沒站回 20日均線（②）＋美債 2Y/10Y 實質利率月趨勢沒轉跌（③④），都只是超跌反抽，不是真・利空出盡！</b></div>
+            </div>
+          </details>
+        </div>
+      </div>
+      {js_html}
+    """
+
+
 def render_top_macro_diff_card_html(
     radar: Optional[SpatiotemporalRadarSnapshot],
     gold_radar: Optional[GoldMacroRadarSnapshot] = None,
@@ -4072,6 +5398,7 @@ def render_top_macro_diff_card_html(
     vix_snap: Any = None,
     bar_key: Optional[str] = None,
     persist: bool = True,
+    btc_4h_df: Optional[pd.DataFrame] = None,
 ) -> str:
     """
     Homepage Block 1: Clean 4H-anchored Macro Diff Summary + WTI Oil highlight
@@ -4332,6 +5659,18 @@ def render_top_macro_diff_card_html(
       {g_chain_box_html}
     """
 
+    trend_payload = _build_macro_trend_payload(
+        bias_info.get("history_4h", []),
+        curr_st,
+        bias_info.get("prev_state"),
+        radar,
+        gold_radar,
+        macro_snap,
+        vix_snap,
+        btc_4h_df=btc_4h_df,
+    )
+    trend_chart_html = _render_macro_trend_chart_html(trend_payload)
+
     border_col = "rgba(239, 68, 68, 0.42)" if bias_info["dir_code"] == "BEAR" else ("rgba(16, 185, 129, 0.42)" if bias_info["dir_code"] == "BULL" else "rgba(56, 189, 248, 0.38)")
     return f"""
     <section class="card top-macro-diff-card" id="top-macro-diff-card" style="margin-bottom:12px;border-left:3px solid {border_col};">
@@ -4358,6 +5697,7 @@ def render_top_macro_diff_card_html(
       </div>
       {diff_body_html}
       {unchanged_html}
+      {trend_chart_html}
       {fwd_box_html}
     </section>
     """

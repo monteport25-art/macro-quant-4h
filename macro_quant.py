@@ -7539,6 +7539,7 @@ def generate_html_report(
         vix_snap=vix_snap,
         bar_key=latest_bar_tw,
         persist=True,
+        btc_4h_df=(asset_frames.get("BTC") if asset_frames else None),
     )
     next_event_forecast_html = qx.render_next_event_forecast_card_html(
         blackout=blackout,
@@ -7991,6 +7992,131 @@ def generate_html_report(
       margin-top: 8px; font-size: 0.78rem; color: #dbeafe; line-height: 1.5;
       padding: 7px 10px; border-radius: 8px; background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.22);
     }}
+    .macro-trend-box {{
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(8, 12, 20, 0.68); border: 1px solid rgba(56, 189, 248, 0.26);
+    }}
+    .mtc-head {{
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      margin-bottom: 8px;
+    }}
+    .mtc-title-wrap {{
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      font-size: 0.84rem; color: #f8fafc;
+    }}
+    .mtc-summary-pill {{
+      font-size: 0.72rem; color: #cbd5e1; background: var(--panel-2);
+      border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px;
+    }}
+    .mtc-seg-group {{
+      display: inline-flex; background: var(--panel-2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 2px; gap: 2px;
+    }}
+    .mtc-seg-btn {{
+      appearance: none; border: none; background: transparent; color: var(--muted);
+      font-size: 0.73rem; font-weight: 600; padding: 4px 9px; border-radius: 6px;
+      cursor: pointer; transition: background 0.15s ease, color 0.15s ease;
+    }}
+    .mtc-seg-btn:hover {{ color: #f8fafc; }}
+    .mtc-seg-btn.active {{ background: rgba(56, 189, 248, 0.22); color: #38bdf8; }}
+    .mtc-pills {{
+      display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px;
+    }}
+    .mtc-pill {{
+      appearance: none; border: 1px solid var(--border); background: rgba(15, 23, 42, 0.75);
+      color: #cbd5e1; font-size: 0.71rem; font-weight: 600; padding: 3px 9px;
+      border-radius: 999px; cursor: pointer; transition: all 0.15s ease;
+    }}
+    .mtc-pill:hover {{ border-color: rgba(56, 189, 248, 0.55); color: #f8fafc; }}
+    .mtc-pill.active {{
+      background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.72); color: #38bdf8;
+    }}
+    .mtc-readout {{
+      display: flex; flex-direction: column; gap: 4px;
+      padding: 7px 10px; margin-bottom: 6px; border-radius: 8px;
+      background: var(--panel-2); border: 1px solid var(--border);
+      font-size: 0.75rem; color: #e2e8f0;
+    }}
+    .mtc-readout-top {{
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    }}
+    .mtc-readout-detail {{
+      font-size: 0.73rem; color: #cbd5e1; line-height: 1.45;
+    }}
+    .mtc-mode-bar {{
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 6px 10px; margin-bottom: 7px;
+    }}
+    .mtc-overlay-toggle {{
+      display: inline-flex; align-items: center; gap: 5px; font-size: 0.72rem; color: #fcd34d;
+      cursor: pointer; user-select: none; padding: 2px 8px; border-radius: 999px;
+      background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.30);
+    }}
+    .mtc-overlay-toggle input {{ accent-color: #f59e0b; margin: 0; cursor: pointer; }}
+    .mtc-log-wrap {{
+      width: 100%; overflow-x: auto; max-height: 290px; overflow-y: auto;
+      border: 1px solid var(--border); border-radius: 8px; background: rgba(15, 23, 42, 0.72);
+    }}
+    .mtc-log-table {{ width: 100%; border-collapse: collapse; font-size: 0.74rem; min-width: 520px; }}
+    .mtc-log-table th {{
+      position: sticky; top: 0; background: #0f172a; color: var(--muted); font-weight: 700;
+      text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border);
+    }}
+    .mtc-log-table td {{ padding: 6px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.12); vertical-align: middle; }}
+    .mtc-exhaust-box {{
+      margin-top: 10px; padding: 9px 11px; border-radius: 9px;
+      background: rgba(15, 23, 42, 0.80); border: 1px solid rgba(245, 158, 11, 0.28);
+    }}
+    .mtc-exhaust-head {{
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      font-size: 0.80rem; color: #f8fafc; margin-bottom: 4px;
+    }}
+    .mtc-exhaust-action {{
+      font-size: 0.75rem; color: #e2e8f0; line-height: 1.45; margin-bottom: 8px;
+    }}
+    .mtc-check-grid {{
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px;
+    }}
+    @media (max-width: 980px) {{
+      .mtc-check-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+      .mtc-check-card:last-child:nth-child(odd) {{ grid-column: 1 / -1; }}
+    }}
+    @media (max-width: 560px) {{ .mtc-check-grid {{ grid-template-columns: 1fr; }} }}
+    .mtc-check-card {{
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 8px; display: flex; flex-direction: column; gap: 3px;
+    }}
+    .mtc-check-card.is-pass {{ border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.06); }}
+    .mtc-check-card.is-partial {{ border-color: rgba(245, 158, 11, 0.40); background: rgba(245, 158, 11, 0.05); }}
+    .mtc-check-card.is-wait {{ border-color: rgba(148, 163, 184, 0.24); }}
+    .mtc-chk-top {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; flex-wrap: wrap; }}
+    .mtc-chk-title {{ font-size: 0.71rem; font-weight: 800; color: #f8fafc; }}
+    .mtc-key-tag {{
+      font-size: 0.60rem; font-weight: 700; color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 4px; padding: 0 4px; white-space: nowrap;
+    }}
+    .mtc-chk-metric {{ font-size: 0.70rem; font-weight: 700; color: #cbd5e1; }}
+    .mtc-chk-note {{ font-size: 0.68rem; color: var(--muted); line-height: 1.35; margin-top: auto; }}
+    .mtc-exhaust-guide {{
+      margin-top: 8px; font-size: 0.73rem; color: #fcd34d;
+      background: rgba(245, 158, 11, 0.05); border: 1px solid rgba(245, 158, 11, 0.22);
+      border-radius: 7px; padding: 6px 9px;
+    }}
+    .mtc-exhaust-guide summary {{ cursor: pointer; font-weight: 700; user-select: none; }}
+    .mtc-ro-ts strong {{ color: #f8fafc; }}
+    .mtc-ro-vals {{ display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }}
+    .mtc-ro-deltas {{ margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }}
+    .mtc-svg-wrap {{ width: 100%; overflow: hidden; }}
+    .mtc-svg {{ width: 100%; height: auto; display: block; touch-action: pan-y; user-select: none; }}
+    .mtc-legend {{
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 6px 12px; margin-top: 6px; padding-top: 6px;
+      border-top: 1px dashed rgba(148, 163, 184, 0.18);
+      font-size: 0.70rem; color: var(--muted);
+    }}
+    .mtc-legend-items {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }}
+    .mtc-legend-items span {{ display: inline-flex; align-items: center; gap: 4px; color: #cbd5e1; }}
+    .mtc-legend-items i {{ display: inline-block; width: 10px; height: 3px; border-radius: 2px; }}
     .ne-event-bar {{
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
       background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
@@ -8166,6 +8292,17 @@ def generate_html_report(
 
       .compact-diff-table {{ min-width: 0; width: 100%; font-size: 0.72rem; }}
       .compact-diff-table th, .compact-diff-table td {{ white-space: normal; word-break: break-word; padding: 5px 6px; }}
+      .macro-trend-box {{ padding: 8px 9px; }}
+      .mtc-seg-group {{ width: 100%; display: flex; }}
+      .mtc-seg-btn {{ flex: 1; text-align: center; padding: 5px 4px; font-size: 0.70rem; }}
+      .mtc-pill {{ font-size: 0.68rem; padding: 3px 8px; }}
+      .mtc-readout {{ font-size: 0.71rem; gap: 4px; padding: 6px 8px; }}
+      .mtc-readout-detail {{ font-size: 0.69rem; }}
+      .mtc-overlay-toggle {{ font-size: 0.68rem; }}
+      .mtc-exhaust-box {{ padding: 8px 9px; }}
+      .mtc-exhaust-action {{ font-size: 0.71rem; }}
+      .mtc-ro-deltas {{ margin-left: 0; width: 100%; }}
+      .mtc-legend {{ font-size: 0.66rem; }}
       .ne-event-title-wrap {{ min-width: 0; }}
       .ne-preest-range {{ white-space: normal; }}
       .ne-nums {{ width: 100%; justify-content: space-between; gap: 8px; }}
