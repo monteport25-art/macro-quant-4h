@@ -1424,9 +1424,9 @@ def translate_reason_zh(reason: str) -> str:
     elif "C_VolSqueeze_SHORT" in reason:
         base = "布林通道極度壓縮蓄力後向下跌破下軌（起爆做空）"
     elif "D_BB_TrendPB_LONG" in reason:
-        base = "順大勢(EMA50>EMA100)深回踩布林下軌收陽確認（震盪高勝率低接做多）"
+        base = "順大勢(EMA50>EMA100)深回踩布林下軌並站回 EMA50 確認收陽（震盪高勝率低接做多）"
     elif "D_BB_TrendPB_SHORT" in reason:
-        base = "順大勢(EMA50<EMA100)反彈觸布林上軌收陰確認（震盪高空不追跌）"
+        base = "順大勢(EMA50<EMA100)反彈觸布林上軌並收於 EMA50 下方確認收陰（震盪高空不追跌）"
     elif "D_EMA50_DeepPB_LONG" in reason:
         base = "順大勢(EMA50>EMA100)深回踩 EMA50 強收陽確認（震盪低接做多）"
     elif "D_EMA50_DeepPB_SHORT" in reason:

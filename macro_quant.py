@@ -308,13 +308,12 @@ SQUEEZE_ASSETS: List[AssetConfig] = [
         requested_inst_id="SOL-USDT-SWAP",
         candidate_inst_ids=("SOL-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="雙檔開倉｜大魚：低波布林蓄力(60Q25) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
+        strategy_label="純粹低波布林蓄力(60Q25)｜震盪期空手防重疊｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
-        chop_strategy="D_BB_TrendPB",
         use_macro_chain_unlock=True,
     ),
     AssetConfig(
@@ -323,13 +322,12 @@ SQUEEZE_ASSETS: List[AssetConfig] = [
         requested_inst_id="ETH-USDT-SWAP",
         candidate_inst_ids=("ETH-USDT-SWAP",),
         strategy="C_VolSqueeze",
-        strategy_label="雙檔開倉｜大魚：低波布林蓄力(60Q25) · 震盪：布林外軌深回踩高空低接｜大局因果前瞻解鎖+費率濾網",
+        strategy_label="純粹低波布林蓄力(60Q25)｜震盪期空手防重疊｜大局因果前瞻解鎖+費率濾網",
         use_macro_filter=True,
         use_funding_filter=True,
         is_gold=False,
         watch_only=False,
         price_decimals=2,
-        chop_strategy="D_BB_TrendPB",
         use_macro_chain_unlock=True,
     ),
 ]
@@ -759,7 +757,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="NVDABUSDT",
         candidate_inst_ids=("NVDABUSDT",),
         strategy="A_Donchian",
-        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
+        strategy_label="唐奇安突破(20)｜震盪期空手不接刀｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -770,7 +768,6 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="NVDA",
-        chop_strategy="D_BB_TrendPB",
         use_macro_chain_unlock=True,
     ),
     AssetConfig(
@@ -779,7 +776,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="MUBUSDT",
         candidate_inst_ids=("MUBUSDT",),
         strategy="C_VolSqueeze",
-        strategy_label="雙檔開倉｜大魚：平日低波布林蓄力 · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
+        strategy_label="平日低波布林蓄力｜震盪期空手不接刀｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -790,7 +787,6 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="MU",
-        chop_strategy="D_BB_TrendPB",
         use_macro_chain_unlock=True,
     ),
     AssetConfig(
@@ -799,7 +795,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="TSLABUSDT",
         candidate_inst_ids=("TSLABUSDT",),
         strategy="B_RightPullback",
-        strategy_label="雙檔開倉｜大魚：右側 EMA21 回踩 · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
+        strategy_label="右側 EMA21 回踩｜震盪期空手不接刀｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -810,7 +806,6 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="TSLA",
-        chop_strategy="D_BB_TrendPB",
         use_macro_chain_unlock=True,
     ),
     AssetConfig(
@@ -819,7 +814,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="GOOGLBUSDT",
         candidate_inst_ids=("GOOGLBUSDT",),
         strategy="A_Donchian",
-        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
+        strategy_label="唐奇安突破(20)｜震盪期空手不接刀｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -830,7 +825,6 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="GOOGL",
-        chop_strategy="D_BB_TrendPB",
         use_macro_chain_unlock=True,
     ),
     AssetConfig(
@@ -839,7 +833,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="AMDBUSDT",
         candidate_inst_ids=("AMDBUSDT",),
         strategy="A_Donchian",
-        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
+        strategy_label="唐奇安突破(20)｜震盪期空手不接刀｜現貨僅做多 1x｜大局因果解鎖+財報防跳空",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -850,7 +844,6 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="AMD",
-        chop_strategy="D_BB_TrendPB",
         use_macro_chain_unlock=True,
     ),
     AssetConfig(
@@ -859,7 +852,7 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         requested_inst_id="QQQBUSDT",
         candidate_inst_ids=("QQQBUSDT",),
         strategy="A_Donchian",
-        strategy_label="雙檔開倉｜大魚：唐奇安突破(20) · 震盪：布林外軌深回踩低接｜現貨僅做多 1x｜大局因果解鎖",
+        strategy_label="唐奇安突破(20)｜震盪期空手不接刀｜現貨僅做多 1x｜大局因果解鎖",
         use_macro_filter=True,
         use_funding_filter=False,
         is_gold=False,
@@ -870,7 +863,6 @@ BSTOCKS_ASSETS: List[AssetConfig] = [
         fee_rate=qx.SPOT_FEE,
         asset_max_leverage=qx.SPOT_MAX_LEVERAGE,
         underlying_ticker="",
-        chop_strategy="D_BB_TrendPB",
         use_macro_chain_unlock=True,
     ),
 ]
@@ -2114,8 +2106,8 @@ def compute_strategy_signals(
 
     elif strategy == "D_BB_TrendPB":
         # Trend-aligned deep pullback to outer Bollinger Band (buy dip / sell rally, never chase breakouts)
-        # Removes overly tight EMA100 +-1.5% cap so violent bear bounces / bull washouts into outer BB are captured,
-        # guarded by reversal-bar close quality >= 0.45.
+        # Guarded by trend-intact close vs EMA50 (close > ema50 / close < ema50) + reversal-bar close quality >= 0.45.
+        # IS-selected (10-coin pure D_BB_TrendPB): IS PF 1.21 -> 1.54 (WR 42.5% -> 46.9%), OOS PF 1.73 -> 2.57 (WR 52.3% -> 56.8%).
         high = df["high"].to_numpy()
         low = df["low"].to_numpy()
         p_low = df["prev_low"].to_numpy()
@@ -2127,8 +2119,8 @@ def compute_strategy_signals(
         rng = np.maximum(high - low, 1e-9)
         cloc_l = (close - low) / rng
         cloc_s = (high - close) / rng
-        long_cond = (ema50 > ema100) & ((low <= bl) | (p_low <= pbl)) & (close > open_) & (cloc_l >= 0.45)
-        short_cond = (ema50 < ema100) & ((high >= bu) | (p_high >= pbu)) & (close < open_) & (cloc_s >= 0.45)
+        long_cond = (ema50 > ema100) & ((low <= bl) | (p_low <= pbl)) & (close > ema50) & (close > open_) & (cloc_l >= 0.45)
+        short_cond = (ema50 < ema100) & ((high >= bu) | (p_high >= pbu)) & (close < ema50) & (close < open_) & (cloc_s >= 0.45)
         sig[long_cond] = 1
         sig[short_cond] = -1
 
@@ -6770,6 +6762,7 @@ def generate_html_report(
     bs_wr = (bs_wins / len(bs_closed_rows) * 100.0) if bs_closed_rows else 0.0
 
     bs_cards_html: List[str] = []
+    bs_ticker_by_sym = {a.symbol: a.underlying_ticker for a in BSTOCKS_ASSETS}
     bs_signals_sorted = sorted(
         bs_signals_list,
         key=lambda x: 0 if x.action == "LONG" else (1 if x.action == "HOLDING" else 2),
@@ -6784,7 +6777,12 @@ def generate_html_report(
         strat_zh = qx.strategy_zh_name(s.strategy)
         vol24_txt = f"24H成交 {fmt_oi_usd(s.oi_usd)}"
         sp_txt = f"點差 {s.spread_bps:.1f}bp" if s.spread_bps is not None else "點差極薄"
-        earn_txt = f"下次財報 {s.next_earnings_str}" if s.next_earnings_str else "ETF 無單一個股財報雷"
+        is_etf_bs = not bool(bs_ticker_by_sym.get(s.symbol, ""))
+        earn_txt = (
+            f"下次財報 {s.next_earnings_str}"
+            if s.next_earnings_str
+            else ("ETF 無單一個股財報雷" if is_etf_bs else "下次財報日待公布")
+        )
 
         if s.strategy == "C_VolSqueeze":
             bb_w = bs_st.get("bb_width_pct")
