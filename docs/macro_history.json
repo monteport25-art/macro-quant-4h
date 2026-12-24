@@ -917,7 +917,7 @@
   {
     "ts": "2026-12-25 04:00",
     "bar_close_tw": "2026-12-25 04:00 UTC+8",
-    "bias_score": -2.92,
+    "bias_score": -2.86,
     "macro_score": 2.0,
     "gold_score": -2.0,
     "wti_oil": 81.29,
@@ -926,7 +926,7 @@
     "hy_oas": 3.25,
     "vix": 15.68,
     "fw_hike_prob": 100.0,
-    "fed_speak": 1.83,
+    "fed_speak": 1.71,
     "btc_pos120": 12.6
   }
 ]
