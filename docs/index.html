@@ -585,7 +585,7 @@
       </div>
     </header>
 
-    <div class="callout callout-hold">📌 <strong>目前無新進場訊號，全池維持持倉：</strong>[方案A(主帳本)] GOLD 做空（追蹤止損 $3,658.13） ｜ [低波蓄力·方案B] SOL 做多（追蹤止損 $59.82） ｜ [低波蓄力·方案B/F] ETH 做多（追蹤止損 $1,546.49） ｜ [深度回踩·方案O] GOLD 做空（追蹤止損 $3,658.13） — 交易所止損單對齊青色追蹤價即可。</div>
+    <div class="callout callout-hold">📌 <strong>目前無新進場訊號，全池維持持倉：</strong>[方案A(主帳本)] GOLD 做空（追蹤止損 $3,658.13） ｜ [低波蓄力·方案B/F] ETH 做多（追蹤止損 $1,546.49） ｜ [深度回踩·方案O] GOLD 做空（追蹤止損 $3,658.13） — 交易所止損單對齊青色追蹤價即可。</div>
 
     
 
@@ -594,10 +594,10 @@
     
         <div class="card priority-board" id="open-positions-board" style="margin-bottom:14px;">
           <div class="sec-head" style="margin-bottom:8px;">
-            <h2>📌 全策略池實盤開倉總覽（共 <span id="open-board-active-count">4</span> 筆活躍持倉）</h2>
+            <h2>📌 全策略池實盤開倉總覽（共 <span id="open-board-active-count">3</span> 筆活躍持倉）</h2>
             <div class="filter-btns">
               <button class="btn" onclick="switchTab('bstocks', true)">🇺🇸 幣安美股現貨 (0)</button>
-              <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 蓄力組 (2)</button>
+              <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 蓄力組 (1)</button>
               <button class="btn" onclick="jumpToPosition('arena', 'panel-arena')">🎯 深度回踩 (1)</button>
               <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 (0)</button>
             </div>
@@ -610,7 +610,7 @@
       </div>
       <div class="pp-item">
         <span class="pp-lbl">全策略池即時浮盈虧</span>
-        <strong class="neg pp-val" id="all-pool-live-upnl">$-0.90</strong>
+        <strong class="pos pp-val" id="all-pool-live-upnl">$+0.03</strong>
       </div>
       <div class="pp-item">
         <span class="pp-lbl">主帳本已結算累計</span>
@@ -618,7 +618,7 @@
       </div>
       <div class="pp-item">
         <span class="pp-lbl">各池持倉數</span>
-        <span class="pp-sub">主趨勢 <b id="cnt-slot-MAIN">1</b> · 美股 <b id="cnt-slot-BS">0</b> · 蓄力 <b id="cnt-slot-SQ">2</b> · 深回踩 <b id="cnt-slot-DP">1</b> · 擴充 <b id="cnt-slot-EXP">0</b></span>
+        <span class="pp-sub">主趨勢 <b id="cnt-slot-MAIN">1</b> · 美股 <b id="cnt-slot-BS">0</b> · 蓄力 <b id="cnt-slot-SQ">1</b> · 深回踩 <b id="cnt-slot-DP">1</b> · 擴充 <b id="cnt-slot-EXP">0</b></span>
       </div>
     </div>
     
@@ -635,17 +635,6 @@
               <td class="cell-sl" data-label="動態止損 / 動態止盈"><strong class="cyan">$3,658.13</strong> <span class="muted" style="font-size:0.72rem;">(🐟黃金戰術收割檔)</span><br><span class="sl-pill neu" id="live-sl-dist-OPEN-MAIN-GOLD">緩衝 +0.31%</span><div style="margin-top:4px;font-size:0.74rem;">🐟 ⚡0.35R快收 <b class="cyan">$3,626.30</b> ｜ 🎯0.48R減50% <b class="pos">$3,618.75</b> · 1.45R全平 <b>$3,563.42</b></div></td>
               <td class="cell-conf" data-label="信心與盲測體質"><strong class="cyan">73 分</strong> <span class="badge badge-blue" style="font-size:0.66rem;padding:1px 6px;">✅ A 級優質</span><br><span class="muted">盲測 63.3% · 獲利因子 1.33</span></td>
               <td class="cell-act"><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('ledger', 'panel-ledger')">看主帳本 ›</button></td>
-            </tr>
-            
-            <tr id="open-row-OPEN-SQ-SOL" data-slot="SQ" data-dom-key="OPEN-SQ-SOL" class="">
-              <td class="cell-sym"><strong>SOL</strong> <span class="mode-tag tag-tech">低波蓄力</span> <span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 5px;">方案B</span><br><span class="muted">低波布林壓縮起爆</span></td>
-              <td class="cell-dir"><span class="badge badge-green">做多</span><br><div style="margin-top:4px;"><span class="badge badge-slate" id="live-badge-OPEN-SQ-SOL">持倉追蹤中</span></div></td>
-              <td class="cell-entry" data-label="進場價 / 時間"><strong>$61.36</strong><br><span class="muted">2026-12-25 00:00 UTC+8</span></td>
-              <td class="cell-px" data-label="交易所即時價"><strong id="live-px-OPEN-SQ-SOL">$60.27</strong><br><span class="live-chg muted" id="live-chg-OPEN-SQ-SOL">4H 收盤</span></td>
-              <td class="cell-upnl" data-label="即時浮動盈虧"><strong class="neg" style="font-size:0.96rem;" id="live-upnl-OPEN-SQ-SOL">$-0.93 <span class="f-sub">(-0.32R)</span></strong> <span class="live-mini-tag" id="upnl-tag-OPEN-SQ-SOL">4H</span><br><span class="muted">現存 0.8550 SOL</span></td>
-              <td class="cell-sl" data-label="動態止損 / 動態止盈"><strong class="cyan">$59.82</strong> <span class="muted" style="font-size:0.72rem;">(🐟震盪檔 2.5x ATR)</span><br><span class="sl-pill neu" id="live-sl-dist-OPEN-SQ-SOL">緩衝 +0.75%</span><div style="margin-top:4px;font-size:0.74rem;">🐟 ⚡0.65R快收 <b class="cyan">$63.55</b> ｜ 🎯0.80R減50% <b class="pos">$64.06</b> · 1.60R全平 <b>$66.75</b></div></td>
-              <td class="cell-conf" data-label="信心與盲測體質"><strong class="cyan">57 分</strong> <span class="badge badge-red" style="font-size:0.66rem;padding:1px 6px;">⚠️ C 級謹慎</span><br><span class="muted">盲測 52.2% · 獲利因子 1.85</span></td>
-              <td class="cell-act"><button class="btn" style="padding:4px 9px;font-size:0.73rem;" onclick="jumpToPosition('arena', 'card-SQ-SOL')">看賽場卡片 ›</button></td>
             </tr>
             
             <tr id="open-row-OPEN-SQ-ETH" data-slot="SQ" data-dom-key="OPEN-SQ-ETH" class="">
@@ -1348,7 +1337,7 @@
       <div class="ne-event-bar">
         <div class="ne-event-title-wrap">
           <div class="ne-title">美國經濟指標：ISM Manufacturing Employment</div>
-          <div class="ne-time">週二 2027-01-05 23:00 UTC+8 ｜ 倒數 <strong id="next-event-countdown" class="amber-txt" data-target-ms="1799161200000">9天 18小時 46分</strong></div>
+          <div class="ne-time">週二 2027-01-05 23:00 UTC+8 ｜ 倒數 <strong id="next-event-countdown" class="amber-txt" data-target-ms="1799161200000">9天 15小時 57分</strong></div>
           <div class="muted" style="font-size:0.75rem;margin-top:4px;">📌 美國官方或權威機構定期發布之宏觀經濟統計數據。</div>
         </div>
         <div class="ne-nums">
@@ -1423,7 +1412,7 @@
               <span>中期均線 EMA50 <b>$3,647.62</b></span>
               <span>多空生命線 EMA100 <b>$3,666.44</b></span>
               <span>8H 等效資金費率 <b>+0.0000%</b></span>
-              <span>市場未平倉量 <b>$109.73M</b></span>
+              <span>市場未平倉量 <b>$109.65M</b></span>
               <span>交易標的代號 <b>XAU-USDT-SWAP</b></span>
             </div>
           </details>
@@ -1464,8 +1453,8 @@
               <span>短期均線 EMA21 <b>$60.18</b></span>
               <span>中期均線 EMA50 <b>$59.46</b></span>
               <span>多空生命線 EMA100 <b>$59.82</b></span>
-              <span>8H 等效資金費率 <b>-0.0071%</b></span>
-              <span>市場未平倉量 <b>$172.01M</b></span>
+              <span>8H 等效資金費率 <b>-0.0063%</b></span>
+              <span>市場未平倉量 <b>$171.82M</b></span>
               <span>交易標的代號 <b>SOL-USDT-SWAP</b></span>
             </div>
           </details>
@@ -1496,7 +1485,7 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>54.2%</b> · 盈虧比 <b>2.47</b> · 獲利因子 <b>2.73</b></div>
             </div>
             
-          <div class="cat-inline"><div class="cat-warn">⚠️ <b>反向催化警示</b>：目前偏<b>做多</b>訊號，但近期偵測到「<b>📉 ETF資金流出</b>」（12-26 17:06），請留意逆勢軋空／拋壓！</div><div class="cat-news-row"><span class="badge badge-red" style="font-size:0.63rem;padding:1px 5px;">📉 ETF資金流出</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMimwJBVV95cUxQZTB5NkZNMU1jSWdWT203S3F3TEJGZFNqbXpwdEc2YW93MUJiS2llM2dRaUZHUzhIRG9lM2psekV1S19lVzdBY1RUMVFmTzFzbm1SUnlkRXE1Z1RVWG5hMHN1ZjRlZTZkNDRsNy1VZUotaVB6dGRZblFicWFydlVCUTdoWHJMcnN3cWVINHFwQVM5cXYtdEhQeEJBRWFzejd6UENEcEhCTWNfWUltUGVWSzYtNmQ3cW1CN2F0UFdIdlVXT003bGdiaXpFZGNrUkRzeVg0MVpzNWRzbkUtcnJnRjRzZWdtbW5ZRWkzenh3WmpTY2pSQzhlVm4wc25CMGs1Z284bkxVRnliWS1KczY5ZUxTbXFES1JSNFpj0gGgAkFVX3lxTE1hS3BRSFJVd3pfa2tSWklPWHlKQ1ZfemtaNmE0Y001Yloxak1wTjlUcHlaQmxHdGdudGJ1UG05TDFQTkFaSmJMeW5salFjMmRYbnhOUnhsRDNlQXJKMmpkUUxsVUE1ZmxwNHhyU05uaWRDZmdFM3hXTm5TSkt0QTk0WmU0X0E5QzRYeVBVOUlQZFhxR2IxN0Y3NTdMME9xRlE4bzEtTEplZWUxVGZocDBGTEQtZFJpLTFPQU5HN2VtZDlSYmtlVlFtZjMzZGxOR1J0RnNMYzRIZU54WjRnOWNVdWNQLVF2Rjl4X3V0NTdjTnZiQkE1RnQzd3RqbVV2M3pObXpKUGFLM3ZCTlltNHFXclBlWkdJVzNNZG1BNko3WQ?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Bitcoin, Ethereum recover from early-week selloff but struggle to break resistance d…</a><span class="muted" style="font-size:0.68rem;"> · 12-26 17:06</span></div><div class="cat-memo muted">📌 EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div></div>
+          <div class="cat-inline"><div class="cat-warn">⚠️ <b>反向催化警示</b>：目前偏<b>做多</b>訊號，但近期偵測到「<b>📉 ETF資金流出</b>」（12-26 17:06），請留意逆勢軋空／拋壓！</div><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMirgFBVV95cUxQSmVSMDI0SXE2ZW42UzI3eHI4eExFMnJIYk5SdHpQUFpuTUtYMDM4ZEh1OHVwS2FMSHowbHdrR0VFdUdSRnNueV9EelpiR3phWUVvaDVNRk5RU2c0OWxzUm0zUHNVNEN3anE5SU14SzI5aHJZQjFka1pmc3hRaHhaRjJpZmQwS0RwVm5DWWtCUXpsaTVSVFEySDBjXzMwcUl1alRJVTVlOWJmblVGN0E?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum Price Prediction as Exchange Balances Fall Ahead of January 26 Upgrade</a><span class="muted" style="font-size:0.68rem;"> · 12-26 18:00</span></div><div class="cat-memo muted">📌 EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div></div>
           <details class="tech-details">
             <summary>📊 點擊展開技術指標與白話數據解讀</summary>
             <div class="ind-strip">
@@ -1506,8 +1495,8 @@
               <span>短期均線 EMA21 <b>$1,559.16</b></span>
               <span>中期均線 EMA50 <b>$1,531.35</b></span>
               <span>多空生命線 EMA100 <b>$1,520.40</b></span>
-              <span>8H 等效資金費率 <b>+0.0012%</b></span>
-              <span>市場未平倉量 <b>$1.08B</b></span>
+              <span>8H 等效資金費率 <b>+0.0002%</b></span>
+              <span>市場未平倉量 <b>$1.07B</b></span>
               <span>交易標的代號 <b>ETH-USDT-SWAP</b></span>
             </div>
           </details>
@@ -1524,8 +1513,8 @@
               </div>
               <div class="btc-right">
                 <span>趨勢：<strong class="pos">偏多（站上 EMA100）</strong></span>
-                <span>費率 <b>+0.0005%</b></span>
-                <span>OI <b>$1.72B</b></span>
+                <span>費率 <b>+0.0006%</b></span>
+                <span>OI <b>$1.69B</b></span>
                 <span class="muted">（僅觀察不開單）</span>
               </div>
               <div style="width:100%;margin-top:4px;"><div class="cat-inline"><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMidkFVX3lxTE1KRFdCR1JGek5BVFZ3a3oxTFBOa0JNd1NndV93Q2xyOVlZTzd0LVluNlNyUzZubWZROWwwamRSTmN0NEtRNHRBdmhkdnRKemVLcmZ0ZUdmazFkUm5qWmtGZHlUUDJsV2tYZ1hKRjc4UzZzUmxjTVE?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">BlackRock&#x27;s IBIT Takes 87.8% of Overnight Volume as Bitcoin ETF Liquidity Concentrat…</a><span class="muted" style="font-size:0.68rem;"> · 12-27 00:35</span></div><div class="cat-memo muted">📌 總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置</div></div></div>
@@ -1871,7 +1860,7 @@
             </div>
             
           
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">2年美股盲測 PF 3.89 · 點差 0.9bp · BTC相關 0.34 ｜ 24H成交 $179.0K · 點差 0.1bp ｜ 下次財報日待公布</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">2年美股盲測 PF 3.89 · 點差 0.9bp · BTC相關 0.34 ｜ 24H成交 $168.8K · 點差 0.1bp ｜ 下次財報日待公布</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-06-11（1189 根 4H）｜盲測期報酬 <span class="pos"><b>+1.0%</b></span> · 最大回撤 -0.7%</div>
         </div>
         
@@ -1898,7 +1887,7 @@
             </div>
             
           
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">美股2年+幣安實盤雙盲測皆勝 · 高彈性趨勢 ｜ 24H成交 $217.6K · 點差 0.8bp ｜ 下次財報 2027-01-28</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">美股2年+幣安實盤雙盲測皆勝 · 高彈性趨勢 ｜ 24H成交 $205.5K · 點差 0.3bp ｜ 下次財報 2027-01-28</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-06-11（1189 根 4H）｜盲測期報酬 <span class="pos"><b>+0.0%</b></span> · 最大回撤 0.0%</div>
         </div>
         
@@ -1925,7 +1914,7 @@
             </div>
             
           
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">點差僅 0.3bp · BTC相關性僅 0.29 極佳分散 ｜ 24H成交 $235.0K · 點差 0.3bp ｜ 下次財報 2027-02-04</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">點差僅 0.3bp · BTC相關性僅 0.29 極佳分散 ｜ 24H成交 $241.5K · 點差 0.3bp ｜ 下次財報 2027-02-04</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-07-07（1034 根 4H）｜盲測期報酬 <span class="pos"><b>+1.3%</b></span> · 最大回撤 -0.7%</div>
         </div>
         
@@ -1952,7 +1941,7 @@
             </div>
             
           
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">美股2年+幣安實盤雙盲測皆正報酬 · 點差 0.7bp ｜ 24H成交 $24.2K · 點差 1.5bp ｜ 下次財報 2027-02-03</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">美股2年+幣安實盤雙盲測皆正報酬 · 點差 0.7bp ｜ 24H成交 $12.8K · 點差 4.2bp ｜ 下次財報 2027-02-03</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-06-23（1118 根 4H）｜盲測期報酬 <span class="pos"><b>+2.3%</b></span> · 最大回撤 -0.3%</div>
         </div>
         
@@ -1979,7 +1968,7 @@
             </div>
             
           
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">一籃子百大科技股無個股暴雷風險 · 點差 0.6bp ｜ 24H成交 $672.9K · 點差 0.1bp ｜ ETF 無單一個股財報雷</div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">一籃子百大科技股無個股暴雷風險 · 點差 0.6bp ｜ 24H成交 $208.2K · 點差 0.1bp ｜ ETF 無單一個股財報雷</div>
           <div class="muted" style="font-size:0.73rem;margin-top:5px;">幣安上架起始 2026-06-30（1076 根 4H）｜盲測期報酬 <span class="neg"><b>-1.0%</b></span> · 最大回撤 -2.0%</div>
         </div>
         </div>
@@ -2060,7 +2049,7 @@
         <h2>🏆 多策略跨市場實盤平行賽場（A ~ P 共 14 套方案：含領先拐點前瞻戰隊與幣股金全天候組合）</h2>
         <div class="filter-btns">
           <button class="btn" onclick="switchTab('bstocks')">🇺🇸 幣安美股現貨 (持倉 0)</button>
-          <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 低波蓄力組 (持倉 2)</button>
+          <button class="btn" onclick="jumpToPosition('arena', 'sec-squeeze')">⚡ 低波蓄力組 (持倉 1)</button>
           <button class="btn" onclick="jumpToPosition('arena', 'sec-expansion')">🚀 擴充 8 幣組 (持倉 0)</button>
         </div>
       </div>
@@ -2093,8 +2082,8 @@
           <td><strong>2.0%</strong></td>
           <td>獲利因子 <strong>1.07</strong><br><span class="pos">+6.4%</span> <span class="muted">/ 回撤 -21.9%</span></td>
           <td>獲利因子 <strong class="cyan">2.37</strong> <span class="muted">(60%勝)</span><br><span class="pos"><strong>+40.4%</strong></span> <span class="muted">/ 回撤 -9.2%</span></td>
-          <td>已結算 <strong>6</strong> 筆 <span class="muted">(33%勝)</span><br><span class="neg"><strong>$-11.73</strong> (-1.99R)</span><br><span class="neg" style="font-size:0.74rem;">持倉浮盈虧 $-0.85</span></td>
-          <td><span class="badge badge-blue">持倉 2 筆</span><br><span class="muted">SOL(蓄力·做多)、ETH(蓄力·做多)</span></td>
+          <td>已結算 <strong>7</strong> 筆 <span class="muted">(29%勝)</span><br><span class="neg"><strong>$-13.11</strong> (-2.47R)</span><br><span class="pos" style="font-size:0.74rem;">持倉浮盈虧 $+0.08</span></td>
+          <td><span class="badge badge-blue">持倉 1 筆</span><br><span class="muted">ETH(蓄力·做多)</span></td>
         </tr>
         
 
@@ -2225,44 +2214,6 @@
         <span class="muted">只在 60 根最低 25% 低波動盤整起爆時出手，絕不追高</span>
       </div>
       <div class="sig-grid" style="margin-bottom:14px;">
-        <div class="sig-card tone-hold-long" id="card-SQ-SOL">
-          <div class="sig-head">
-            <div>
-              <span class="sym-title">SOL</span>
-              <span class="sym-sub">低波布林蓄力 · SOL-USDT-SWAP</span>
-            </div>
-            <span class="badge badge-green" id="live-badge-SQ-SOL">蓄力持倉 · 做多</span>
-          </div>
-          <div class="price-row">
-            <div class="price-main">
-              <span class="live-price" id="live-px-SQ-SOL">$60.27</span>
-              <span class="live-chg muted" id="live-chg-SQ-SOL">4H 收盤</span>
-            </div>
-          </div>
-          
-            <div class="focus-panel focus-hold">
-              <div class="conf-strip">  <div class="conf-top">    <span>信心指數 <strong class="cyan">57 分</strong> <span class="badge badge-red" style="font-size:0.68rem;padding:1px 6px;">⚠️ C 級謹慎</span></span>    <span class="muted" style="font-size:0.73rem;">盲測勝率 <b>52.2%</b> · 盈虧比 <b>1.85</b> · 獲利因子 <b>1.85</b></span>  </div>  <div class="muted" style="font-size:0.72rem;margin-top:4px;">量能確認 1.8x · 收盤合格 · 順總經 · 費率順風 · IS樣本偏弱(PF&lt;1)</div></div>
-              <div class="focus-main-row">
-                <div>
-                  <span class="f-lbl">未實現＋已減倉盈虧 <span class="live-mini-tag" id="upnl-tag-SQ-SOL">4H</span></span>
-                  <div class="f-big neg" id="live-upnl-SQ-SOL">$-0.93 <span class="f-sub">(-0.32R)</span></div>
-                </div>
-                <div class="right-align">
-                  <span class="f-lbl">動態止損 (🐟震盪檔 2.5x ATR)</span>
-                  <div class="f-big cyan">$59.82</div>
-                </div>
-              </div>
-              <div class="sl-bar-row">
-                <span class="muted">進場 $61.36 ｜ 現存 0.8550 SOL</span>
-                <span class="sl-pill neu" id="live-sl-dist-SQ-SOL">緩衝 +0.75%</span>
-              </div>
-              <div class="milestone-line">🐟 震盪收割檔：⚡ 0.65R 快收參考 <b class="cyan">$63.55</b> ｜ 🎯 0.80R 減 50% <b class="pos">$64.06</b>（帳本結算＋鎖必賺）｜ 尾倉 1.60R 全平 <b>$66.75</b></div>
-            </div>
-            
-          
-          <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxNb3AxcWZrcEhvNjVFblg3a3VaSkFmTEM3NVMtemhKMWJsblJDeXlXOXZFTUp1aWczU2ZUdUZSMnVBUjVWbVpzeGlURExIaXUzcXlkZm1ZXzRjby1vbDhTbkxqUzV0QXFHcXBCNjc0QVZSeHlZVkY4SWpxcm5RWTk2YzV3MDJUTS1fT2hGenl3Q3pMbUtaR2s4X1RR?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP or Solana: Which Has Benefited More From ETF Demand Since Launch?</a><span class="muted" style="font-size:0.68rem;"> · 12-27 00:53</span></div><div class="cat-memo muted">📌 高吞吐銷毀部分手續費 + 動態通膨遞減｜核心催化：SIMD 通膨減量投票、Firedancer 升級、ETF 審查</div></div>
-        </div>
-        
         <div class="sig-card tone-hold-long" id="card-SQ-ETH">
           <div class="sig-head">
             <div>
@@ -2298,7 +2249,7 @@
             </div>
             
           
-          <div class="cat-inline"><div class="cat-warn">⚠️ <b>反向催化警示</b>：目前偏<b>做多</b>訊號，但近期偵測到「<b>📉 ETF資金流出</b>」（12-26 17:06），請留意逆勢軋空／拋壓！</div><div class="cat-news-row"><span class="badge badge-red" style="font-size:0.63rem;padding:1px 5px;">📉 ETF資金流出</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMimwJBVV95cUxQZTB5NkZNMU1jSWdWT203S3F3TEJGZFNqbXpwdEc2YW93MUJiS2llM2dRaUZHUzhIRG9lM2psekV1S19lVzdBY1RUMVFmTzFzbm1SUnlkRXE1Z1RVWG5hMHN1ZjRlZTZkNDRsNy1VZUotaVB6dGRZblFicWFydlVCUTdoWHJMcnN3cWVINHFwQVM5cXYtdEhQeEJBRWFzejd6UENEcEhCTWNfWUltUGVWSzYtNmQ3cW1CN2F0UFdIdlVXT003bGdiaXpFZGNrUkRzeVg0MVpzNWRzbkUtcnJnRjRzZWdtbW5ZRWkzenh3WmpTY2pSQzhlVm4wc25CMGs1Z284bkxVRnliWS1KczY5ZUxTbXFES1JSNFpj0gGgAkFVX3lxTE1hS3BRSFJVd3pfa2tSWklPWHlKQ1ZfemtaNmE0Y001Yloxak1wTjlUcHlaQmxHdGdudGJ1UG05TDFQTkFaSmJMeW5salFjMmRYbnhOUnhsRDNlQXJKMmpkUUxsVUE1ZmxwNHhyU05uaWRDZmdFM3hXTm5TSkt0QTk0WmU0X0E5QzRYeVBVOUlQZFhxR2IxN0Y3NTdMME9xRlE4bzEtTEplZWUxVGZocDBGTEQtZFJpLTFPQU5HN2VtZDlSYmtlVlFtZjMzZGxOR1J0RnNMYzRIZU54WjRnOWNVdWNQLVF2Rjl4X3V0NTdjTnZiQkE1RnQzd3RqbVV2M3pObXpKUGFLM3ZCTlltNHFXclBlWkdJVzNNZG1BNko3WQ?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Bitcoin, Ethereum recover from early-week selloff but struggle to break resistance d…</a><span class="muted" style="font-size:0.68rem;"> · 12-26 17:06</span></div><div class="cat-memo muted">📌 EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div></div>
+          <div class="cat-inline"><div class="cat-warn">⚠️ <b>反向催化警示</b>：目前偏<b>做多</b>訊號，但近期偵測到「<b>📉 ETF資金流出</b>」（12-26 17:06），請留意逆勢軋空／拋壓！</div><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMirgFBVV95cUxQSmVSMDI0SXE2ZW42UzI3eHI4eExFMnJIYk5SdHpQUFpuTUtYMDM4ZEh1OHVwS2FMSHowbHdrR0VFdUdSRnNueV9EelpiR3phWUVvaDVNRk5RU2c0OWxzUm0zUHNVNEN3anE5SU14SzI5aHJZQjFka1pmc3hRaHhaRjJpZmQwS0RwVm5DWWtCUXpsaTVSVFEySDBjXzMwcUl1alRJVTVlOWJmblVGN0E?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum Price Prediction as Exchange Balances Fall Ahead of January 26 Upgrade</a><span class="muted" style="font-size:0.68rem;"> · 12-26 18:00</span></div><div class="cat-memo muted">📌 EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div></div>
         </div>
         
         <div class="sig-card tone-wait" id="card-SQ-GOLD">
@@ -2325,6 +2276,31 @@
           <div style="margin-top:5px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 黃金震盪區間檔｜開倉：底部超賣快多／反彈EMA50高空｜止盈：0.48R減半·1.45R全平·4根停滯收割</span></div>
           
         </div>
+        
+        <div class="sig-card tone-wait" id="card-SQ-SOL">
+          <div class="sig-head">
+            <div>
+              <span class="sym-title">SOL</span>
+              <span class="sym-sub">低波布林蓄力 · SOL-USDT-SWAP</span>
+            </div>
+            <span class="badge badge-slate" id="live-badge-SQ-SOL">空手觀望</span>
+          </div>
+          <div class="price-row">
+            <div class="price-main">
+              <span class="live-price" id="live-px-SQ-SOL">$60.27</span>
+              <span class="live-chg muted" id="live-chg-SQ-SOL">4H 收盤</span>
+            </div>
+          </div>
+          
+            <div class="focus-panel focus-wait">
+              <div class="wait-main">🛡️ 盤中已觸發移動止損自動結算，等待下一根 4H 收盤重新評估</div>
+              <div class="wait-sub" style="margin-top:6px;"><span class="sl-pill pos">低波蓄力中（帶寬 6.56% ≤ 門檻 7.20%）</span></div>
+              <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>52.2%</b> · 盈虧比 <b>1.85</b> · 獲利因子 <b>1.85</b></div>
+            </div>
+            
+          
+          <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxNb3AxcWZrcEhvNjVFblg3a3VaSkFmTEM3NVMtemhKMWJsblJDeXlXOXZFTUp1aWczU2ZUdUZSMnVBUjVWbVpzeGlURExIaXUzcXlkZm1ZXzRjby1vbDhTbkxqUzV0QXFHcXBCNjc0QVZSeHlZVkY4SWpxcm5RWTk2YzV3MDJUTS1fT2hGenl3Q3pMbUtaR2s4X1RR?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP or Solana: Which Has Benefited More From ETF Demand Since Launch?</a><span class="muted" style="font-size:0.68rem;"> · 12-27 00:53</span></div><div class="cat-memo muted">📌 高吞吐銷毀部分手續費 + 動態通膨遞減｜核心催化：SIMD 通膨減量投票、Firedancer 升級、ETF 審查</div></div>
+        </div>
         </div>
 
       <div class="sec-head">
@@ -2334,10 +2310,10 @@
         </div>
       </div>
       <div class="kpi-row">
-        <div class="kpi"><div class="k-lbl">蓄力組持倉 (OPEN)</div><div class="k-val cyan">2</div></div>
-        <div class="kpi"><div class="k-lbl">蓄力組已結算 (CLOSED)</div><div class="k-val">6</div></div>
-        <div class="kpi"><div class="k-lbl">蓄力組實盤勝率</div><div class="k-val">33.3%</div></div>
-        <div class="kpi"><div class="k-lbl">蓄力組累計淨損益</div><div class="k-val neg">$-11.73</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組持倉 (OPEN)</div><div class="k-val cyan">1</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組已結算 (CLOSED)</div><div class="k-val">7</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組實盤勝率</div><div class="k-val">28.6%</div></div>
+        <div class="kpi"><div class="k-lbl">蓄力組累計淨損益</div><div class="k-val neg">$-13.11</div></div>
       </div>
       <div class="table-wrap">
         <table>
@@ -2371,16 +2347,16 @@
         
 
         <tr>
-          <td><span class="badge badge-blue">持倉中</span></td>
+          <td><span class="badge badge-slate">已結算</span></td>
           <td><strong>SOL</strong> <span class="badge badge-green">做多</span></td>
           <td>2026-12-25 00:00 UTC+8</td>
           <td>$61.36</td>
           <td class="cyan">$59.82</td>
-          <td>—</td>
-          <td>—</td>
-          <td>—</td>
-          <td><span class="muted">持倉追蹤中</span></td>
-          <td>—</td>
+          <td>2026-12-27 07:02:25 UTC+8</td>
+          <td>$59.81</td>
+          <td>$0.05</td>
+          <td><span class="neg"><strong>$-1.38</strong> (-0.48R)</span></td>
+          <td><span class="neg"><strong>$-13.11</strong></span></td>
         </tr>
         
 
@@ -2496,7 +2472,7 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>45.5%</b> · 盈虧比 <b>1.60</b> · 獲利因子 <b>1.32</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">迷因藍籌 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0072%</strong></span> · OI $46.63M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">迷因藍籌 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0026%</strong></span> · OI $45.92M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMidkFVX3lxTE5GMldKRmVWak9KcmxUX0R3VEstM0JIUi1mQlhadDFsMmZkd2MyM2s1WEtsTW55cVBjamhZVUZLNEJzN2lXdGFkSjdpTlpMTmhwQzNFckczX3Uwa0RJXzFDbVFCbDBhdjM0WFl3ZC1HN3E1LVdLSHc?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">21Shares to Liquidate 2x Dogecoin ETF TXXD After Assets Shrink to $1.37 Million</a><span class="muted" style="font-size:0.68rem;"> · 12-26 07:55</span></div><div class="cat-memo muted">📌 每年固定增發約 50 億枚（隨總量稀釋通膨率緩降）｜核心催化：ETF 審查進度、支付整合話題、資金費率擁擠度</div></div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.32</strong> · <span class="pos">+5.1%</span> · MDD -8.0%</div>
         </div>
@@ -2522,7 +2498,7 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>58.3%</b> · 盈虧比 <b>1.77</b> · 獲利因子 <b>2.42</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.46 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $150.34M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">相關性 0.46 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $150.33M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-green" style="font-size:0.63rem;padding:1px 5px;">⚡ 升級/ETF/合作</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMiigFBVV95cUxNZVNEVGp1QVdDWFVzZlJjaDJ1ek8xZ0FGQU5JZjFPbFRYVkY5M2lRZV8tWW1MbnpTdGZmV21uZVZ5a3Q4X2NpRllHVkw2R3ktUno5ZmNCSElQOXRfYmdwZndlMFNfVEU3N0I3R2dLN2UzNDd6S0lLdVJWbDJXSTdCZmN6enl2V1RIaWc?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Crypto: Zcash Crushes XRP and Solana in ETF Inflows</a><span class="muted" style="font-size:0.68rem;"> · 12-26 18:34</span></div><div class="cat-memo muted">📌 總量 2,100 萬枚・減半週期與 BTC 同步｜核心催化：隱私合規與監管/下架風險、開發基金治理升級</div></div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.42</strong> · <span class="pos">+7.5%</span> · MDD -6.0% ｜ OKX 起始 2025-11-06</div>
         </div>
@@ -2548,7 +2524,7 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>47.6%</b> · 盈虧比 <b>1.83</b> · 獲利因子 <b>1.64</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">全視窗全勝 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0186%</strong></span> · OI $28.70M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">全視窗全勝 · 主力同規雙檔 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0110%</strong></span> · OI $28.85M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-red" style="font-size:0.63rem;padding:1px 5px;">🚨 安全/監管風險</span> <a href="https://news.google.com/rss/articles/CBMihAFBVV95cUxORjZJa1FzZlhPY2h4MzBqWTdXcjh4OFp2TXlGNEtiV3JIUjZldVliQlBvYkJZMzR5SnV5cWhhWjNqbjE2NDh4Vi1OLXJjc3FxS2JLNXZaeUVFRnNhNnhLb2FyZXE5d0dleHg4c3llN3FFbTJNRHVwbWJXSTdycjVCVEE5V0k?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">NEAR Protocol security breach and hack details</a><span class="muted" style="font-size:0.68rem;"> · 12-21 05:32</span></div><div class="cat-memo muted">📌 手續費 70% 銷毀 + 鏈上通膨增發機制｜核心催化：AI/鏈抽象升級、ETF 資金流、安全事件與 OI 劇變</div></div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>1.64</strong> · <span class="pos">+7.0%</span> · MDD -4.7%</div>
         </div>
@@ -2574,7 +2550,7 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>59.1%</b> · 盈虧比 <b>2.16</b> · 獲利因子 <b>3.10</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">全視窗全勝 · 單筆宜 ≤$10K ｜ 總經+費率開 ｜ 費率 <span class="neg"><strong>-0.0387%</strong></span> · OI $16.26M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">全視窗全勝 · 單筆宜 ≤$10K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0204%</strong></span> · OI $16.50M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div><div class="cat-memo muted">📌 ⚠️ 高關注定期代幣解鎖（團隊/投資人線性釋放）｜核心催化：月度解鎖賣壓、STRK 質押機制與生態激勵</div></div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>3.10</strong> · <span class="pos">+16.6%</span> · MDD -4.1%</div>
         </div>
@@ -2600,8 +2576,8 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>63.6%</b> · 盈虧比 <b>1.51</b> · 獲利因子 <b>2.65</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $2.7M · 單筆限小額 &lt;$2K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0002%</strong></span> · OI $3.24M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
-          <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-green" style="font-size:0.63rem;padding:1px 5px;">🔥 回購/銷毀/通縮</span> <a href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFBFNGRmR0EyWk04MkJFXy10QVVINGxVNGE1cGxlR056dG9xNjByOU5sQUJWa05IUzZ3Vlo2NFhUOEFYTGxGNGo1YVEwZzQ5UlhPSkR0bm1lYmRkdw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">847K Aerodrome (AERO) Buyback Is the Largest Since Aero Launched</a><span class="muted" style="font-size:0.68rem;"> · 12-16 22:28</span></div><div class="cat-memo muted">📌 Base 鏈龍頭 DEX・veAERO 鎖倉與公開市場回購｜核心催化：大規模回購公告 vs 每週 Emission 增發速率</div></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $2.7M · 單筆限小額 &lt;$2K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0026%</strong></span> · OI $3.26M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="cat-inline"><div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div><div class="cat-memo muted">📌 Base 鏈龍頭 DEX・veAERO 鎖倉與公開市場回購｜核心催化：大規模回購公告 vs 每週 Emission 增發速率</div></div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.65</strong> · <span class="pos">+10.7%</span> · MDD -4.3% ｜ OKX 起始 2025-07-03</div>
         </div>
         
@@ -2626,7 +2602,7 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>53.6%</b> · 盈虧比 <b>2.19</b> · 獲利因子 <b>2.62</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $1.6M · 單筆限小額 &lt;$2K ｜ 總經+費率開 ｜ 費率 <span class="neg"><strong>-0.0377%</strong></span> · OI $1.69M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $1.6M · 單筆限小額 &lt;$2K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>-0.0262%</strong></span> · OI $1.67M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">📰 個別幣焦點</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMiZEFVX3lxTE1JX20tSTFqdHhMdWNwa2RLMmRDMmNGLW1SMDNYbFVyTXRSU0M4VXVxREpDbU9hQWxIb0ZNVGdvVHo0TE9QNEtpdUZUMW9GY1dtb3B1eHUwN3dlTTJoSnlOYm84X3M?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">ZKsync Activates Post-Quantum Proofs on Mainnet: How Dual Verification Strengthens B…</a><span class="muted" style="font-size:0.68rem;"> · 12-25 12:49</span></div><div class="cat-memo muted">📌 ⚠️ 高關注定期代幣解鎖（投資人/團隊懸崖釋放）｜核心催化：大額解鎖時點、Elastic Chain 升級與費率分配</div></div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.62</strong> · <span class="pos">+17.2%</span> · MDD -5.1%</div>
         </div>
@@ -2652,7 +2628,7 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>54.2%</b> · 盈虧比 <b>2.38</b> · 獲利因子 <b>2.62</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">高波迷因 · 留意週期回撤 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $2.64M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">高波迷因 · 留意週期回撤 ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0100%</strong></span> · OI $2.65M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row muted">近 14 日無重大回購／銷毀／解鎖或安全事件快訊</div><div class="cat-memo muted">📌 全流通迷因幣（無回購銷毀與團隊解鎖）｜核心催化：交易所上/下架、大戶鯨魚流向、社群情緒脈衝</div></div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.62</strong> · <span class="pos">+22.3%</span> · MDD -5.2%</div>
         </div>
@@ -2678,7 +2654,7 @@
               <div class="muted" style="font-size:0.73rem;margin-top:6px;">歷史參考：盲測勝率 <b>50.0%</b> · 盈虧比 <b>2.35</b> · 獲利因子 <b>2.23</b></div>
             </div>
             
-          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $8M · 單筆宜 ≤$10K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0046%</strong></span> · OI $13.82M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
+          <div class="muted" style="font-size:0.74rem;margin-top:4px;">OI $8M · 單筆宜 ≤$10K ｜ 總經+費率開 ｜ 費率 <span class="muted"><strong>+0.0032%</strong></span> · OI $13.92M</div><div style="margin-top:4px;font-size:0.72rem;"><span class="badge badge-cyan" style="font-size:0.67rem;padding:1px 6px;">🐟 震盪開倉檔：順勢布林外軌深回踩（不追破位）</span></div>
           <div class="cat-inline"><div class="cat-news-row"><span class="badge badge-green" style="font-size:0.63rem;padding:1px 5px;">🔥 回購/銷毀/通縮</span> <a href="https://news.google.com/rss/articles/CBMi5AFBVV95cUxOb3Iyb2ZuTW5VYjlMSEROTUhyRHlEaUFPRUtucjV1dmEteTJDd09HNFVMRDJ3UlZkYmVSVTFJNFVEdUVlNDhMRkN1QzFxVUxhWnJJMWw4d3B5YWtuVVNPRWJBUXBIOXhXYy04MzViazdoSG9OUUE2c1lKZmwyd21RdWFzZjZ1N0JiUnBRTFBpTmc5OTRveWpObnVJNXVZbHJVVU5DODhKLUVZNl9yZzZ5d3duSG9fZFd0UVhHMUxqMm5CLWNtY01wUE5jbXk5QWhMUllwWVJRQ1JlZkxJazZSWURhVFA?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Key facts: Ethena&#x27;s USDe supply below buyback trigger; Pay activated six-month ENA l…</a><span class="muted" style="font-size:0.68rem;"> · 12-22 20:00</span></div><div class="cat-memo muted">📌 ⚠️ 定期代幣解鎖 + Fee Switch（費用開關/回購）預期｜核心催化：官方回購啟動或延後、USDe 規模與合作</div></div>
           <div class="muted" style="font-size:0.74rem;margin-top:6px;">OOS 基準：PF <strong>2.23</strong> · <span class="pos">+16.7%</span> · MDD -6.6% ｜ OKX 起始 2025-09-17</div>
         </div>
@@ -3043,7 +3019,7 @@
         </div>
       </div>
 
-      <div style="margin-top:8px;padding:8px 11px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border);"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;font-size:0.75rem;"><span>🗣️ <b>聯準會官員談話與政策語氣雷達</b>（近 7 日偏鷹 <b class="neg">10</b> / 偏鴿 <b class="pos">0</b> · 語氣分數 <b>+1.79</b>）</span><span class="muted" style="font-size:0.70rem;">來源：Fed 官網演說 / FOMC 聲明 / 華爾街快訊</span></div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;"><div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">🦅 偏鷹</span><span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">偏鷹意外·FOMC決議</span><b style="color:#38bdf8;margin-right:5px;">FOMC 委員會</b><a href="https://news.google.com/rss/articles/CBMi7wFBVV95cUxPSGxvd09qV0dqTW1Ed3dVcnROTWYxQ29CSWtDY0JtakYtOHYtaUE2OEY0Yi13YXBRT3Rkb3NXRlA3Zl9RNjh2bUNIVTFpNnBnVmFaeFhOUF9lNDY1dFNwTTRZMlV1OU9mY0tFMXk5M19ESmlWV0tra3hNLVhWckdCdTFUUk5hdzNjaGM0b1FEQzFqR1NydXU4LXFkUmx4UkxnU2ZQeEM2bnVIQXlvbHhrUlBPakhfdjFZZGVHWWFfRFppV2RKV0p5Q3BiamE4TjRTRTNTTTlvVDJpQUhNQzlOb19wQXJiY19tbWhRVk9Haw?oc=5" target="_blank" rel="noopener noreferrer" style="color:#e2e8f0;text-decoration:none;">Federal Reserve to Reshuffle 2027 FOMC Voting Roster as Four Hawkish Members Lose Voting Rights - TradingView</a></div><span class="muted" style="font-size:0.70rem;white-space:nowrap;">12-26 09:02 · 華爾街財經快訊</span></div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;"><div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">🦅 偏鷹</span><span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">偏鷹意外·FOMC決議</span><b style="color:#38bdf8;margin-right:5px;">FOMC 委員會</b><a href="https://news.google.com/rss/articles/CBMikwFBVV95cUxPQk9WMWlCWi1yWDNfdndaQmdXem82R1JYZFY0eGQ0VWdtY1lLOF80Wks1MHMyN2JTbEN0TmV6M09kZVpHT1hWTE56TUs5RlUxY2pEV1RERXRxYnYtV0kxMmxiT2hiZHNUM0NBcG1yODd3V0lqTkFPTWtuWi1wTzlkWGF5b1hJR3RocDBmS3JCQVBPYXM?oc=5" target="_blank" rel="noopener noreferrer" style="color:#e2e8f0;text-decoration:none;">Four Hawkish Fed Chiefs Lose Votes in 2027 FOMC Shakeup - Bitcoin News</a></div><span class="muted" style="font-size:0.70rem;white-space:nowrap;">12-26 06:00 · 華爾街財經快訊</span></div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;"><div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">🦅 偏鷹</span><span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">偏鷹意外·FOMC決議</span><b style="color:#38bdf8;margin-right:5px;">FOMC 委員會</b><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxOb2NhNHUxU0pTTGhaZ1V6ampSLWR0TkFBNEJqWnlQbmYtUW1QRnA0TUFibGktZ3VSUWdRcDN5YWZiNkhIZkNCNFNNU3M4azEzcXQ3RkR6M09JNi0wRW1Hcy1wRnZCTjU4ZTF1X0pFMlhHRWdfXy1tN19kN0w2Y3o5X0daM29qMWhuR0VtMUlVcm9XYkFDeDVrSG93?oc=5" target="_blank" rel="noopener noreferrer" style="color:#e2e8f0;text-decoration:none;">USD into FOMC: How Hawkish Will the Forecasts Go? - Forex.com</a></div><span class="muted" style="font-size:0.70rem;white-space:nowrap;">12-24 10:48 · 華爾街財經快訊</span></div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;"><div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">🦅 偏鷹</span><span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">偏鷹意外·利率路徑</span><b style="color:#38bdf8;margin-right:5px;">Federal Reserve</b><a href="https://news.google.com/rss/articles/CBMipAFBVV95cUxNUjJ6R0g2cGdKRTM0R3otcWJsSE53OGR3UURyOFBUMnFHSV82ZGZPMERaQzF1MHBxZF9VNElWa3FFNmtwR0wwbnpmVVE1RnNnTVhUbW5pZ3NrVldzOUUxQTlYLWdEMUFVM2xxQ2tfRnJaT3p3SVB6dWFoR3IwV3BJZkJVM2JZeUc0YnJWOFJuUDZOUWlfZzVzaUJhVlhTcGdYVjNqRw?oc=5" target="_blank" rel="noopener noreferrer" style="color:#e2e8f0;text-decoration:none;">The Federal Reserve&#x27;s hawkish stance and the resilience of the U.S. economy serve as key supports; the U.S. dollar may continue its strong performance through 2027. - Moomoo</a></div><span class="muted" style="font-size:0.70rem;white-space:nowrap;">12-23 18:13 · 華爾街財經快訊</span></div></div>
+      <div style="margin-top:8px;padding:8px 11px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border);"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;font-size:0.75rem;"><span>🗣️ <b>聯準會官員談話與政策語氣雷達</b>（近 7 日偏鷹 <b class="neg">11</b> / 偏鴿 <b class="pos">0</b> · 語氣分數 <b>+1.79</b>）</span><span class="muted" style="font-size:0.70rem;">來源：Fed 官網演說 / FOMC 聲明 / 華爾街快訊</span></div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;"><div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">🦅 偏鷹</span><span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">偏鷹意外·FOMC決議</span><b style="color:#38bdf8;margin-right:5px;">FOMC 委員會</b><a href="https://news.google.com/rss/articles/CBMi7wFBVV95cUxPSGxvd09qV0dqTW1Ed3dVcnROTWYxQ29CSWtDY0JtakYtOHYtaUE2OEY0Yi13YXBRT3Rkb3NXRlA3Zl9RNjh2bUNIVTFpNnBnVmFaeFhOUF9lNDY1dFNwTTRZMlV1OU9mY0tFMXk5M19ESmlWV0tra3hNLVhWckdCdTFUUk5hdzNjaGM0b1FEQzFqR1NydXU4LXFkUmx4UkxnU2ZQeEM2bnVIQXlvbHhrUlBPakhfdjFZZGVHWWFfRFppV2RKV0p5Q3BiamE4TjRTRTNTTTlvVDJpQUhNQzlOb19wQXJiY19tbWhRVk9Haw?oc=5" target="_blank" rel="noopener noreferrer" style="color:#e2e8f0;text-decoration:none;">Federal Reserve to Reshuffle 2027 FOMC Voting Roster as Four Hawkish Members Lose Voting Rights - TradingView</a></div><span class="muted" style="font-size:0.70rem;white-space:nowrap;">12-26 09:02 · 華爾街財經快訊</span></div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;"><div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">🦅 偏鷹</span><span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">偏鷹意外·FOMC決議</span><b style="color:#38bdf8;margin-right:5px;">FOMC 委員會</b><a href="https://news.google.com/rss/articles/CBMikwFBVV95cUxPQk9WMWlCWi1yWDNfdndaQmdXem82R1JYZFY0eGQ0VWdtY1lLOF80Wks1MHMyN2JTbEN0TmV6M09kZVpHT1hWTE56TUs5RlUxY2pEV1RERXRxYnYtV0kxMmxiT2hiZHNUM0NBcG1yODd3V0lqTkFPTWtuWi1wTzlkWGF5b1hJR3RocDBmS3JCQVBPYXM?oc=5" target="_blank" rel="noopener noreferrer" style="color:#e2e8f0;text-decoration:none;">Four Hawkish Fed Chiefs Lose Votes in 2027 FOMC Shakeup - Bitcoin News</a></div><span class="muted" style="font-size:0.70rem;white-space:nowrap;">12-26 06:00 · 華爾街財經快訊</span></div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;"><div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">🦅 偏鷹</span><span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">偏鷹意外·FOMC決議</span><b style="color:#38bdf8;margin-right:5px;">FOMC 委員會</b><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxOb2NhNHUxU0pTTGhaZ1V6ampSLWR0TkFBNEJqWnlQbmYtUW1QRnA0TUFibGktZ3VSUWdRcDN5YWZiNkhIZkNCNFNNU3M4azEzcXQ3RkR6M09JNi0wRW1Hcy1wRnZCTjU4ZTF1X0pFMlhHRWdfXy1tN19kN0w2Y3o5X0daM29qMWhuR0VtMUlVcm9XYkFDeDVrSG93?oc=5" target="_blank" rel="noopener noreferrer" style="color:#e2e8f0;text-decoration:none;">USD into FOMC: How Hawkish Will the Forecasts Go? - Forex.com</a></div><span class="muted" style="font-size:0.70rem;white-space:nowrap;">12-24 10:48 · 華爾街財經快訊</span></div><div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;"><div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="badge badge-red" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">🦅 偏鷹</span><span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">升息</span><b style="color:#38bdf8;margin-right:5px;">Federal Reserve</b><a href="https://news.google.com/rss/articles/CBMijAFBVV95cUxNTXNsZTF5ZEZ2QVZrb05ZaGhLY2dFdVZTdVg3OUtzNXpsMUVyeXJacGxZdVJmZ1NRX3B2ZXVoYnVRdUduazlkN1paU3doNzdBVkZ5NmJCRk1mZ3RYQkMyd1NObjB2eS1mSmJPOHp5NGdmS2E3WXdPdWlnUmhNUHpoUGhMcjVkalVwSlRTZg?oc=5" target="_blank" rel="noopener noreferrer" style="color:#e2e8f0;text-decoration:none;">Why a Rare January Fed Rate Hike Seems Likely - Barron&#x27;s</a></div><span class="muted" style="font-size:0.70rem;white-space:nowrap;">12-24 01:41 · 華爾街財經快訊</span></div></div>
       <div style="margin-top:7px;padding:6px 10px;border-radius:7px;background:var(--panel-2);border:1px dashed var(--border);font-size:0.74rem;color:#cbd5e1;">📡 <b>預期差與事件前瞻（Actual vs Forecast）：</b>近 72H 無重磅美元預期差事件（由債市 2Y 利率預期斜率與 5Y 通膨預期主導定價）</div>
 
       <details class="guide-drawer" style="margin-top:9px;">
@@ -3085,7 +3061,7 @@
 
     <script>
     (function initAllMacroCausalBubbleMaps() {
-      const LIVE = {"cpi": 3.0, "coreCpi": 3.0, "cpiCooling": false, "fedSpeakScore": 1.79, "fedSpeakLabel": "🦅 聯準會明顯偏鷹（緊縮施壓）", "fedSpeakSummary": "近 7 日偵測 15 則聯準會動態（偏鷹 10 / 偏鴿 0），焦點：FOMC 委員會（12-26 09:02 UTC+8）「Federal Reserve to Reshuffle 2027 FOMC Voting Roster as Four Hawkish」", "fwNextHikeProb": 100.0, "fwNextCutProb": 0.0, "fwSixMHikes": 2.8, "fwFiveDChgBps": 4.0, "fwCurve": "27-02: 4.36% → 27-04: 4.54% → 27-06: 4.70%", "fwCurrentFfr": 4.0, "oilUsd": 80.9, "oilRoc5": -0.71, "nfp3m": 100.0, "unrate": 4.1, "hikeSpread": 1.03, "hikeChg15": 0.1, "hikePeakDelta": -0.05, "t5yie": 2.25, "t5yieChg20": 0.0, "real10": 2.78, "tnx": 5.03, "tnxRoc5": 1.15, "dxy": 106.06, "dxyPos120": 92.9, "hyOas": 3.25, "hyVsMa60": 0.0, "vix": 14.82, "vixRoc5": -27.28, "nqScore": 3.0, "nqRoc5": 3.24, "btcPos120": 18.6, "btcRet20": 17.0, "btcShortLbl": "低位 19%", "macroScore": 0.0, "bearPts": 1.9, "bullPts": 0.0, "gearCode": "CHOP_HARVEST", "gearLabel": "🐟 震盪收割檔（非大魚時空・0.80R 有賺先收／不放到虧損）", "verdict": "四維交叉制衡＋預期斜率判讀為非單邊大魚期（空頭壓力 1.9 分 vs 多頭推力 0.0 分｜⚖️ 利率與通膨預期斜率平穩（無極端偷跑背離）｜BTC 120日位階 19%） ➔ 預設執行【震盪收割檔】：0.80R 自動減半鎖定整筆必賺（同步提供 0.65R 快收價）＋衝高橫盤 6 根自動平倉。", "shortExhausted": false, "longExhausted": false, "vetoLong": false, "vetoShort": false, "hawkRollover": false, "doveRollover": false, "nodeDeltas": {"cpi": "＝持平", "fedspeak": "＝持平", "rate_exp": "＝持平", "real10": "＝持平", "dxy": "＝持平", "credit": "＝持平", "nq": "＝持平"}};
+      const LIVE = {"cpi": 3.0, "coreCpi": 3.0, "cpiCooling": false, "fedSpeakScore": 1.79, "fedSpeakLabel": "🦅 聯準會明顯偏鷹（緊縮施壓）", "fedSpeakSummary": "近 7 日偵測 15 則聯準會動態（偏鷹 11 / 偏鴿 0），焦點：FOMC 委員會（12-26 09:02 UTC+8）「Federal Reserve to Reshuffle 2027 FOMC Voting Roster as Four Hawkish」", "fwNextHikeProb": 100.0, "fwNextCutProb": 0.0, "fwSixMHikes": 2.8, "fwFiveDChgBps": 4.0, "fwCurve": "27-02: 4.36% → 27-04: 4.54% → 27-06: 4.70%", "fwCurrentFfr": 4.0, "oilUsd": 80.9, "oilRoc5": -0.71, "nfp3m": 100.0, "unrate": 4.1, "hikeSpread": 1.03, "hikeChg15": 0.1, "hikePeakDelta": -0.05, "t5yie": 2.25, "t5yieChg20": 0.0, "real10": 2.78, "tnx": 5.03, "tnxRoc5": 1.15, "dxy": 106.06, "dxyPos120": 92.9, "hyOas": 3.25, "hyVsMa60": 0.0, "vix": 14.82, "vixRoc5": -27.28, "nqScore": 3.0, "nqRoc5": 3.24, "btcPos120": 18.6, "btcRet20": 17.0, "btcShortLbl": "低位 19%", "macroScore": 0.0, "bearPts": 1.9, "bullPts": 0.0, "gearCode": "CHOP_HARVEST", "gearLabel": "🐟 震盪收割檔（非大魚時空・0.80R 有賺先收／不放到虧損）", "verdict": "四維交叉制衡＋預期斜率判讀為非單邊大魚期（空頭壓力 1.9 分 vs 多頭推力 0.0 分｜⚖️ 利率與通膨預期斜率平穩（無極端偷跑背離）｜BTC 120日位階 19%） ➔ 預設執行【震盪收割檔】：0.80R 自動減半鎖定整筆必賺（同步提供 0.65R 快收價）＋衝高橫盤 6 根自動平倉。", "shortExhausted": false, "longExhausted": false, "vetoLong": false, "vetoShort": false, "hawkRollover": false, "doveRollover": false, "nodeDeltas": {"cpi": "＝持平", "fedspeak": "＝持平", "rate_exp": "＝持平", "real10": "＝持平", "dxy": "＝持平", "credit": "＝持平", "nq": "＝持平"}};
       document.querySelectorAll('.mq-causal-widget').forEach((root) => {
         if (root.dataset.mqInit === '1') return;
         root.dataset.mqInit = '1';
@@ -3602,7 +3578,7 @@
     </div>
 
     <div class="tab-panel" id="panel-calendar">
-      <div class="card" style="margin-bottom:12px;border-color:rgba(56,189,248,0.35);background:rgba(15,23,42,0.85);"><div class="sec-head" style="margin-bottom:8px;"><h2>📰 重要事件與聯準會談話即時解讀（每小時自動更新）</h2></div><div style="font-size:0.82rem;line-height:1.6;"><div style="margin-bottom:6px;">⏰ <strong>下一個重要事件：</strong>美國經濟指標：ISM Manufacturing Employment（2027-01-05 23:00 UTC+8｜重磅鎖倉）｜預期 — · 前值 54.2</div><div>🎙️ <strong>聯準會談話即時解讀（每小時自動抓取更新）：</strong><span class="badge badge-red">🦅 聯準會明顯偏鷹（緊縮施壓）</span> 近 7 日偵測 15 則聯準會動態（偏鷹 10 / 偏鴿 0），焦點：FOMC 委員會（12-26 09:02 UTC+8）「Federal Reserve to Reshuffle 2027 FOMC Voting Roster as Four Hawkish」<div style="margin-top:4px;"><span style="display:inline-block;margin:2px 8px 2px 0;font-size:0.74rem;color:#cbd5e1;"><span class="badge badge-red" style="font-size:0.66rem;">🦅 偏鷹</span> FOMC 委員會：Federal Reserve to Reshuffle 2027 FOMC Voting Roster as Four Hawkish M（12-26 09:02）</span><span style="display:inline-block;margin:2px 8px 2px 0;font-size:0.74rem;color:#cbd5e1;"><span class="badge badge-red" style="font-size:0.66rem;">🦅 偏鷹</span> FOMC 委員會：Four Hawkish Fed Chiefs Lose Votes in 2027 FOMC Shakeup - Bitcoin News（12-26 06:00）</span><span style="display:inline-block;margin:2px 8px 2px 0;font-size:0.74rem;color:#cbd5e1;"><span class="badge badge-red" style="font-size:0.66rem;">🦅 偏鷹</span> FOMC 委員會：USD into FOMC: How Hawkish Will the Forecasts Go? - Forex.com（12-24 10:48）</span></div></div></div></div>
+      <div class="card" style="margin-bottom:12px;border-color:rgba(56,189,248,0.35);background:rgba(15,23,42,0.85);"><div class="sec-head" style="margin-bottom:8px;"><h2>📰 重要事件與聯準會談話即時解讀（每小時自動更新）</h2></div><div style="font-size:0.82rem;line-height:1.6;"><div style="margin-bottom:6px;">⏰ <strong>下一個重要事件：</strong>美國經濟指標：ISM Manufacturing Employment（2027-01-05 23:00 UTC+8｜重磅鎖倉）｜預期 — · 前值 54.2</div><div>🎙️ <strong>聯準會談話即時解讀（每小時自動抓取更新）：</strong><span class="badge badge-red">🦅 聯準會明顯偏鷹（緊縮施壓）</span> 近 7 日偵測 15 則聯準會動態（偏鷹 11 / 偏鴿 0），焦點：FOMC 委員會（12-26 09:02 UTC+8）「Federal Reserve to Reshuffle 2027 FOMC Voting Roster as Four Hawkish」<div style="margin-top:4px;"><span style="display:inline-block;margin:2px 8px 2px 0;font-size:0.74rem;color:#cbd5e1;"><span class="badge badge-red" style="font-size:0.66rem;">🦅 偏鷹</span> FOMC 委員會：Federal Reserve to Reshuffle 2027 FOMC Voting Roster as Four Hawkish M（12-26 09:02）</span><span style="display:inline-block;margin:2px 8px 2px 0;font-size:0.74rem;color:#cbd5e1;"><span class="badge badge-red" style="font-size:0.66rem;">🦅 偏鷹</span> FOMC 委員會：Four Hawkish Fed Chiefs Lose Votes in 2027 FOMC Shakeup - Bitcoin News（12-26 06:00）</span><span style="display:inline-block;margin:2px 8px 2px 0;font-size:0.74rem;color:#cbd5e1;"><span class="badge badge-red" style="font-size:0.66rem;">🦅 偏鷹</span> FOMC 委員會：USD into FOMC: How Hawkish Will the Forecasts Go? - Forex.com（12-24 10:48）</span></div></div></div></div>
       
     <div class="sec-head">
       <div>
@@ -3682,12 +3658,12 @@
     <div class="sec-head">
       <div>
         <h2>🪙 個別幣催化劑與代幣事件雷達（回購 / 銷毀 / 解鎖 / 升級 / 安全風險）</h2>
-        <div class="muted">涵蓋 11 檔追蹤幣種（BTC/ETH/SOL + 擴充 8 幣）｜資料來源：即時 RSS（Google News RSS 14 日滾動）｜更新：2026-12-27 04:13 UTC+8</div>
+        <div class="muted">涵蓋 11 檔追蹤幣種（BTC/ETH/SOL + 擴充 8 幣）｜資料來源：即時 RSS（Google News RSS 14 日滾動）｜更新：2026-12-27 07:02 UTC+8</div>
       </div>
     </div>
     <div class="kpi-row">
       <div class="kpi"><div class="k-lbl">追蹤幣種數</div><div class="k-val cyan">12</div></div>
-      <div class="kpi"><div class="k-lbl">14日命中催化快訊</div><div class="k-val">30</div></div>
+      <div class="kpi"><div class="k-lbl">14日命中催化快訊</div><div class="k-val">29</div></div>
       <div class="kpi"><div class="k-lbl">72H 高關注幣種</div><div class="k-val neu">6</div></div>
       <div class="kpi"><div class="k-lbl">反向催化衝突警示</div><div class="k-val neg">1</div></div>
     </div>
@@ -3701,11 +3677,11 @@
               <span class="muted" style="font-size:0.76rem;margin-left:4px;">以太坊 Ethereum</span>
               <span class="badge badge-green" style="font-size:0.65rem;padding:1px 6px;">訊號：做多</span>
             </div>
-            <span class="badge badge-amber" style="font-size:0.69rem;padding:2px 7px;">⚖️ 多空交錯</span>
+            <span class="badge badge-red" style="font-size:0.69rem;padding:2px 7px;">🚨 近期偏空風險</span>
           </div>
           <div class="cat-warn" style="margin-bottom:6px;">⚠️ <b>反向催化警示</b>：ETH 目前為<b>做多</b>，但近期有「📉 ETF資金流出」訊號！</div>
           <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案</div>
-          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">📉 ETF資金流出</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 17:06 · The Economic Times</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimwJBVV95cUxQZTB5NkZNMU1jSWdWT203S3F3TEJGZFNqbXpwdEc2YW93MUJiS2llM2dRaUZHUzhIRG9lM2psekV1S19lVzdBY1RUMVFmTzFzbm1SUnlkRXE1Z1RVWG5hMHN1ZjRlZTZkNDRsNy1VZUotaVB6dGRZblFicWFydlVCUTdoWHJMcnN3cWVINHFwQVM5cXYtdEhQeEJBRWFzejd6UENEcEhCTWNfWUltUGVWSzYtNmQ3cW1CN2F0UFdIdlVXT003bGdiaXpFZGNrUkRzeVg0MVpzNWRzbkUtcnJnRjRzZWdtbW5ZRWkzenh3WmpTY2pSQzhlVm4wc25CMGs1Z284bkxVRnliWS1KczY5ZUxTbXFES1JSNFpj0gGgAkFVX3lxTE1hS3BRSFJVd3pfa2tSWklPWHlKQ1ZfemtaNmE0Y001Yloxak1wTjlUcHlaQmxHdGdudGJ1UG05TDFQTkFaSmJMeW5salFjMmRYbnhOUnhsRDNlQXJKMmpkUUxsVUE1ZmxwNHhyU05uaWRDZmdFM3hXTm5TSkt0QTk0WmU0X0E5QzRYeVBVOUlQZFhxR2IxN0Y3NTdMME9xRlE4bzEtTEplZWUxVGZocDBGTEQtZFJpLTFPQU5HN2VtZDlSYmtlVlFtZjMzZGxOR1J0RnNMYzRIZU54WjRnOWNVdWNQLVF2Rjl4X3V0NTdjTnZiQkE1RnQzd3RqbVV2M3pObXpKUGFLM3ZCTlltNHFXclBlWkdJVzNNZG1BNko3WQ?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Bitcoin, Ethereum recover from early-week selloff but struggle to break resistance despite ETF outflows</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 15:53 · Crowdfund Insider</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiygFBVV95cUxOTXFSQzQzVFI2SkdrQWJXWkQ3MlRmcnhkOUYwNlp4RzlCS2I2THM2blBmWnlkekVTMGxlSDdCdW9uVW1aRHFXMmNjSkhNcnpBQkdRVWVWZUdMbGNkUHdDeTJ1bVE4R002SnZnWFhfT1NVUUFhWjE0RHp5VHBibUk2ZkFsRk1LSlhJQVFPcVN5bDNqQXFyeUdTcHhZbm1DbGlIS25YaVoybnFsQjQwZ1dMT3BiZWVRYUpCaEQwVjZZYWRESTBSOHdlVmx3?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum Staking Migration Begins As Launchnodes Exits Lido After Security Breach</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-24 18:28 · FXStreet</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMivwFBVV95cUxOeHA1cEVQTGpuMWF4eTRqTGtlR05Ia0diTUstRUVHWHljY0VTUnRaMVpIVWw3dHE0UDJsRlJxVWVZc2t4Um5TSXNZVFdua0RjVVd5amVQWDdQRmFDYzU4eGhEY1FsVU1Xb2p1RWF5VGNFQWp3YkNBdktXVlF5YlNIMV9FU2xzbFZyQXRMcS1tMTU1dkhMSXdiOWlReTVTMmJtckhUTy0xR3UzZ0VsRzJXVzg0ODhaWUxiY0RNNnpEbw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Crypto Today: Bitcoin, Ethereum, XRP rebound amid mixed ETF flows</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">🔥 回購/銷毀/通縮</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-24 15:24 · Crypto News</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMibEFVX3lxTE1ZT090TDB2UFVxVzFWZDBJWW5LNVR2cE9zbHJMeUQtLUphVmpsZFVhZGNRakE5ZEgtNHdaek1MZnBCMC1tVnA2ejZJNWdBYk94WTZpUmNGMDF1aGNyNzIxRDQzUnpEMGZpYkw1Tw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum supply hits 122.33 million as fee burns lag new issuance</a></div></div></div>
+          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 18:00 · CoinGape</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMirgFBVV95cUxQSmVSMDI0SXE2ZW42UzI3eHI4eExFMnJIYk5SdHpQUFpuTUtYMDM4ZEh1OHVwS2FMSHowbHdrR0VFdUdSRnNueV9EelpiR3phWUVvaDVNRk5RU2c0OWxzUm0zUHNVNEN3anE5SU14SzI5aHJZQjFka1pmc3hRaHhaRjJpZmQwS0RwVm5DWWtCUXpsaTVSVFEySDBjXzMwcUl1alRJVTVlOWJmblVGN0E?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum Price Prediction as Exchange Balances Fall Ahead of January 26 Upgrade</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">📉 ETF資金流出</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 17:06 · The Economic Times</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimwJBVV95cUxQZTB5NkZNMU1jSWdWT203S3F3TEJGZFNqbXpwdEc2YW93MUJiS2llM2dRaUZHUzhIRG9lM2psekV1S19lVzdBY1RUMVFmTzFzbm1SUnlkRXE1Z1RVWG5hMHN1ZjRlZTZkNDRsNy1VZUotaVB6dGRZblFicWFydlVCUTdoWHJMcnN3cWVINHFwQVM5cXYtdEhQeEJBRWFzejd6UENEcEhCTWNfWUltUGVWSzYtNmQ3cW1CN2F0UFdIdlVXT003bGdiaXpFZGNrUkRzeVg0MVpzNWRzbkUtcnJnRjRzZWdtbW5ZRWkzenh3WmpTY2pSQzhlVm4wc25CMGs1Z284bkxVRnliWS1KczY5ZUxTbXFES1JSNFpj0gGgAkFVX3lxTE1hS3BRSFJVd3pfa2tSWklPWHlKQ1ZfemtaNmE0Y001Yloxak1wTjlUcHlaQmxHdGdudGJ1UG05TDFQTkFaSmJMeW5salFjMmRYbnhOUnhsRDNlQXJKMmpkUUxsVUE1ZmxwNHhyU05uaWRDZmdFM3hXTm5TSkt0QTk0WmU0X0E5QzRYeVBVOUlQZFhxR2IxN0Y3NTdMME9xRlE4bzEtTEplZWUxVGZocDBGTEQtZFJpLTFPQU5HN2VtZDlSYmtlVlFtZjMzZGxOR1J0RnNMYzRIZU54WjRnOWNVdWNQLVF2Rjl4X3V0NTdjTnZiQkE1RnQzd3RqbVV2M3pObXpKUGFLM3ZCTlltNHFXclBlWkdJVzNNZG1BNko3WQ?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Bitcoin, Ethereum recover from early-week selloff but struggle to break resistance despite ETF outflows</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 15:53 · Crowdfund Insider</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiygFBVV95cUxOTXFSQzQzVFI2SkdrQWJXWkQ3MlRmcnhkOUYwNlp4RzlCS2I2THM2blBmWnlkekVTMGxlSDdCdW9uVW1aRHFXMmNjSkhNcnpBQkdRVWVWZUdMbGNkUHdDeTJ1bVE4R002SnZnWFhfT1NVUUFhWjE0RHp5VHBibUk2ZkFsRk1LSlhJQVFPcVN5bDNqQXFyeUdTcHhZbm1DbGlIS25YaVoybnFsQjQwZ1dMT3BiZWVRYUpCaEQwVjZZYWRESTBSOHdlVmx3?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ethereum Staking Migration Begins As Launchnodes Exits Lido After Security Breach</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-24 18:28 · FXStreet</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMivwFBVV95cUxOeHA1cEVQTGpuMWF4eTRqTGtlR05Ia0diTUstRUVHWHljY0VTUnRaMVpIVWw3dHE0UDJsRlJxVWVZc2t4Um5TSXNZVFdua0RjVVd5amVQWDdQRmFDYzU4eGhEY1FsVU1Xb2p1RWF5VGNFQWp3YkNBdktXVlF5YlNIMV9FU2xzbFZyQXRMcS1tMTU1dkhMSXdiOWlReTVTMmJtckhUTy0xR3UzZ0VsRzJXVzg0ODhaWUxiY0RNNnpEbw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Crypto Today: Bitcoin, Ethereum, XRP rebound amid mixed ETF flows</a></div></div></div>
         </div>
         
         <div class="card" style="border-color:rgba(56,189,248,0.38);">
@@ -3733,7 +3709,7 @@
           </div>
           
           <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>每年固定增發約 50 億枚（隨總量稀釋通膨率緩降）｜核心催化：ETF 審查進度、支付整合話題、資金費率擁擠度</div>
-          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 07:55 · BigGo Finance</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMidkFVX3lxTE5GMldKRmVWak9KcmxUX0R3VEstM0JIUi1mQlhadDFsMmZkd2MyM2s1WEtsTW55cVBjamhZVUZLNEJzN2lXdGFkSjdpTlpMTmhwQzNFckczX3Uwa0RJXzFDbVFCbDBhdjM0WFl3ZC1HN3E1LVdLSHc?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">21Shares to Liquidate 2x Dogecoin ETF TXXD After Assets Shrink to $1.37 Million</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 03:13 · Coinpaper</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxOSVBaNFpxSWJHRXFHZ1UyN05Oei11dDhmYlFlWExaRmx5UW16TWFYZXNFZ2d3dTMwT2o1R0ctaDlMQzU2UklKUWV0QmE3T2FnSERvbXZ4dVMzaGRpUEtFcW5TeW43RzJUelJTTmw1MnFyYWZ5UnZCam41T3hVM291RjJuS0Flb3hPWldicXE5eGtTOVJLcS15ZWd3?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Why Did Bitwise&#x27;s Dogecoin ETF Fail? SEC Filings Reveal the Numbers</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">⚡ 升級/ETF/合作</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-25 23:04 · bloomingbit</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiVEFVX3lxTFBQYklJeGk3WDlDV1pRV2t0c0Q5Y2VSdkpENWJCcWVDbElzZDQycGwzYlFEUDF2SDcwWlg1Z2pmTmducC1MNTRJMUUyM0Z5QzhjMkc3Wg?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Dogecoin Slumps 70% This Year Despite Spot ETF Debut, Digital Commodity Classification</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-24 05:06 · TradingView</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMivgFBVV95cUxQOXF4YzJ6cmQ4cFlER3dJclpuOF9mSGxnWFdIaVAtQWRCWWhvc0E5Q2Z2VU1RNFdEQmxESzdTSGpEbm5qTFNhckNWM3JpZ0RWQWFJRUliNGV2ZEtNR0trazJSUFlZUmFVeEQydEtGeWh6cHN5eGk1Q0c1dV9zcjVQOC1fRW1aM1AteVVfWldJMkZSRTlOYkxJX0JnNUVIV3JWdktWNjVlMkhKRUhhTTdXZGJkOUtaNlBmYzB5VGJB?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">21Shares Dogecoin ETF FY 2026: Net loss ($818.67K) — 10-K Summary</a></div></div></div>
+          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 07:55 · BigGo Finance</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMidkFVX3lxTE5GMldKRmVWak9KcmxUX0R3VEstM0JIUi1mQlhadDFsMmZkd2MyM2s1WEtsTW55cVBjamhZVUZLNEJzN2lXdGFkSjdpTlpMTmhwQzNFckczX3Uwa0RJXzFDbVFCbDBhdjM0WFl3ZC1HN3E1LVdLSHc?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">21Shares to Liquidate 2x Dogecoin ETF TXXD After Assets Shrink to $1.37 Million</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 03:13 · Coinpaper</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxOSVBaNFpxSWJHRXFHZ1UyN05Oei11dDhmYlFlWExaRmx5UW16TWFYZXNFZ2d3dTMwT2o1R0ctaDlMQzU2UklKUWV0QmE3T2FnSERvbXZ4dVMzaGRpUEtFcW5TeW43RzJUelJTTmw1MnFyYWZ5UnZCam41T3hVM291RjJuS0Flb3hPWldicXE5eGtTOVJLcS15ZWd3?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Why Did Bitwise&#x27;s Dogecoin ETF Fail? SEC Filings Reveal the Numbers</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">⚡ 升級/ETF/合作</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-25 23:04 · bloomingbit</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiVEFVX3lxTFBQYklJeGk3WDlDV1pRV2t0c0Q5Y2VSdkpENWJCcWVDbElzZDQycGwzYlFEUDF2SDcwWlg1Z2pmTmducC1MNTRJMUUyM0Z5QzhjMkc3Wg?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Dogecoin Slumps 70% This Year Despite Spot ETF Debut, Digital Commodity Classification</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="muted" style="font-size:0.69rem;">12-24 05:06 · TradingView</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMivgFBVV95cUxQOXF4YzJ6cmQ4cFlER3dJclpuOF9mSGxnWFdIaVAtQWRCWWhvc0E5Q2Z2VU1RNFdEQmxESzdTSGpEbm5qTFNhckNWM3JpZ0RWQWFJRUliNGV2ZEtNR0trazJSUFlZUmFVeEQydEtGeWh6cHN5eGk1Q0c1dV9zcjVQOC1fRW1aM1AteVVfWldJMkZSRTlOYkxJX0JnNUVIV3JWdktWNjVlMkhKRUhhTTdXZGJkOUtaNlBmYzB5VGJB?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">21Shares Dogecoin ETF FY 2026: Net loss ($818.67K) — 10-K Summary</a></div></div></div>
         </div>
         
         <div class="card" style="border-color:rgba(56,189,248,0.38);">
@@ -3741,13 +3717,13 @@
             <div>
               <strong style="font-size:0.96rem;">SOL</strong>
               <span class="muted" style="font-size:0.76rem;margin-left:4px;">Solana</span>
-              <span class="badge badge-green" style="font-size:0.65rem;padding:1px 6px;">訊號：做多</span>
+              
             </div>
             <span class="badge badge-green" style="font-size:0.69rem;padding:2px 7px;">🔥 近期偏多催化</span>
           </div>
           
           <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>高吞吐銷毀部分手續費 + 動態通膨遞減｜核心催化：SIMD 通膨減量投票、Firedancer 升級、ETF 審查</div>
-          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-27 00:53 · Yahoo Finance</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxNb3AxcWZrcEhvNjVFblg3a3VaSkFmTEM3NVMtemhKMWJsblJDeXlXOXZFTUp1aWczU2ZUdUZSMnVBUjVWbVpzeGlURExIaXUzcXlkZm1ZXzRjby1vbDhTbkxqUzV0QXFHcXBCNjc0QVZSeHlZVkY4SWpxcm5RWTk2YzV3MDJUTS1fT2hGenl3Q3pMbUtaR2s4X1RR?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP or Solana: Which Has Benefited More From ETF Demand Since Launch?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 05:00 · TradingView</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMirgFBVV95cUxPVjFhZllPQko2R0VLMHI5TWw3elZQdmZwZXJ6V2hWcHp4Y3pFYU9EOWpBSkNMMzZTajVqMENJMi1maUMwUWV0VDVDSmZIQnJab1llMm1uenl4a3hkcmRkN2U3di1TaDZabzM5bF84LWo2TDlPaERhY2hhQklJdEZMb3VsWUxDTWNSeGRGUXBiSkJMcXYxTjBKXzdpNUx4TndTcEdadk8tb0JIdE1MVkE?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Solana: Post-quantum mainnet launches - Feb 2027</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">⚡ 升級/ETF/合作</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-25 23:52 · bloomingbit</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiVEFVX3lxTE1zTThZUUhfWkxXUE9HekdPckNmS1hlc2NWc1V4a2xjZXBUTWsxYWU4b2pjbUxQYkFqaHJYbnJtRG9IcjJPbVl6RXJtMC1nTm5uaFhUZg?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP, Solana Lead Altcoin ETF Inflows as Zcash, Hyperliquid Surge</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">⚡ 升級/ETF/合作</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-24 04:49 · IG</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMinwFBVV95cUxORWI1WTQtWHNvbGYxVllTanVxTkFsaWFCZFpyTS1rTm1yeXNZaFNlcGtkX2hlcE00UEYwQi03OU0xWU9URDg3RDM3N3hLaTBwQUkteGNVRlhqaEQya08yUV90S1U0WVFzQjM3TmM3TTJ1R1hycWdjM2tUc1Y0TFE0UFZMZlpmYkQyek5ManlUcUNjRlIxOEdMX0JTOUlqREk?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Solana Price Outlook: ETF Inflows, Firedancer Upgrade and SOL Momentum</a></div></div></div>
+          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-27 00:53 · Yahoo Finance</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxNb3AxcWZrcEhvNjVFblg3a3VaSkFmTEM3NVMtemhKMWJsblJDeXlXOXZFTUp1aWczU2ZUdUZSMnVBUjVWbVpzeGlURExIaXUzcXlkZm1ZXzRjby1vbDhTbkxqUzV0QXFHcXBCNjc0QVZSeHlZVkY4SWpxcm5RWTk2YzV3MDJUTS1fT2hGenl3Q3pMbUtaR2s4X1RR?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP or Solana: Which Has Benefited More From ETF Demand Since Launch?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 05:00 · TradingView</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMirgFBVV95cUxPVjFhZllPQko2R0VLMHI5TWw3elZQdmZwZXJ6V2hWcHp4Y3pFYU9EOWpBSkNMMzZTajVqMENJMi1maUMwUWV0VDVDSmZIQnJab1llMm1uenl4a3hkcmRkN2U3di1TaDZabzM5bF84LWo2TDlPaERhY2hhQklJdEZMb3VsWUxDTWNSeGRGUXBiSkJMcXYxTjBKXzdpNUx4TndTcEdadk8tb0JIdE1MVkE?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Solana: Post-quantum mainnet launches - Feb 2027</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">⚡ 升級/ETF/合作</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-25 23:52 · bloomingbit</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiVEFVX3lxTE1zTThZUUhfWkxXUE9HekdPckNmS1hlc2NWc1V4a2xjZXBUTWsxYWU4b2pjbUxQYkFqaHJYbnJtRG9IcjJPbVl6RXJtMC1nTm5uaFhUZg?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP, Solana Lead Altcoin ETF Inflows as Zcash, Hyperliquid Surge</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">⚡ 升級/ETF/合作</span><span class="muted" style="font-size:0.69rem;">12-24 04:49 · IG</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMinwFBVV95cUxORWI1WTQtWHNvbGYxVllTanVxTkFsaWFCZFpyTS1rTm1yeXNZaFNlcGtkX2hlcE00UEYwQi03OU0xWU9URDg3RDM3N3hLaTBwQUkteGNVRlhqaEQya08yUV90S1U0WVFzQjM3TmM3TTJ1R1hycWdjM2tUc1Y0TFE0UFZMZlpmYkQyek5ManlUcUNjRlIxOEdMX0JTOUlqREk?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Solana Price Outlook: ETF Inflows, Firedancer Upgrade and SOL Momentum</a></div></div></div>
         </div>
         
         <div class="card" style="border-color:rgba(56,189,248,0.38);">
@@ -3761,7 +3737,7 @@
           </div>
           
           <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>每月固定託管解鎖（多數重新鎖回）+ 轉帳微量銷毀｜核心催化：託管釋出變化、監管訴訟、ETF 進度</div>
-          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-27 00:53 · Yahoo Finance</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxNb3AxcWZrcEhvNjVFblg3a3VaSkFmTEM3NVMtemhKMWJsblJDeXlXOXZFTUp1aWczU2ZUdUZSMnVBUjVWbVpzeGlURExIaXUzcXlkZm1ZXzRjby1vbDhTbkxqUzV0QXFHcXBCNjc0QVZSeHlZVkY4SWpxcm5RWTk2YzV3MDJUTS1fT2hGenl3Q3pMbUtaR2s4X1RR?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP or Solana: Which Has Benefited More From ETF Demand Since Launch?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 23:35 · TradingView</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMixwFBVV95cUxPTWplcU9UQ0s0elFKVGlBa0N1RHR0WkZHeExaTW83RzFfTTQ1bTFaVksxWk0wOF9sMzFBWldXRFZjblY1bGNHZzNTcXJsODk0MEJTa0lEOVlzWTFDajNjcXRkT1Z2MTBBbVFsc054a3NSYW5BYkJCRTdTMEgxWlRQOURRbzEzakhiaWlhYklndkRxRFpvcU1KRXM3NW5YeHJBeG90ZVFpYVBuLTVDd0NQRHBpc3RhMVlFWWZzRGd4cS1pZy1YU2Rn?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">&#x27;Weird&#x27;: XRP Community Reacts to Proposed Amendment to Burn Ripple Escrow</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">🔥 回購/銷毀/通縮</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 23:16 · 24/7 Wall St.</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMikwJBVV95cUxONmZxbjFSNnViaTZWQm90MjljSWQ5Mm1kNXZhQUVPUGd1OFVyVWJPampyelJya2MteEJsbFRfdjFIeFpiZFFBLXZNbzlQMEtHSXREOENYSG4yRHRNeklEa2tjTVB3VVFuZnVmWXFpaUtxRVRUVG1ITDR2ZjRVN2pEdDJybzF4dVJGeUp2RGVlVG1yaTZlcUo1X1huREw2cEkyNHJLSmxPazJHalZZRnNxQlJoZWpaNmdPdzhvTlJNaWhoT3BWTG5BT0trdjJOZFlPWjcyU3JhY3NJbTdtNW9xTDN3T1duSFcxS2J2a3pMY09ydmJIaDFBMm14Yl9vQ2tjLWlzRURRMWFFSTYxbGxoUTQ1OA?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">A New Proposal Wants to Burn Ripple&#x27;s Escrowed XRP. What Would Happen to XRP&#x27;s Price if the 30.8 Billion Escrowed XRP Were Burned?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;">🗳️ 治理/焦點動態</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 20:39 · CoinDesk</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMivgFBVV95cUxNaHE4U1NnY2c4YjZTY2hMVWZqWVY3M0VHbkRnVmpNVmZYZmdGNjRrckFxY0JvN2N0NzlkWE93U3luLVVTUjhveDR2YmltYjc4cjNQQWhXd1gwX2VJRnBaMFN1aHcxNmFfSklQS3h4Q3BjUmNqbDZfOFpjanNFYXVMeGJJVS0zV3dZWk1xeTJxdmRuOGkwOGJlbDVVbGsydlhrVUlhRFRzajB4ZjBob0FvNHZiajFvQ2pkb1ppZEtR?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ripple brings forward XRP’s quantum security upgrade with March 2027 vote target</a></div></div></div>
+          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-27 00:53 · Yahoo Finance</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxNb3AxcWZrcEhvNjVFblg3a3VaSkFmTEM3NVMtemhKMWJsblJDeXlXOXZFTUp1aWczU2ZUdUZSMnVBUjVWbVpzeGlURExIaXUzcXlkZm1ZXzRjby1vbDhTbkxqUzV0QXFHcXBCNjc0QVZSeHlZVkY4SWpxcm5RWTk2YzV3MDJUTS1fT2hGenl3Q3pMbUtaR2s4X1RR?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP or Solana: Which Has Benefited More From ETF Demand Since Launch?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">🔥 回購/銷毀/通縮</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 23:16 · 24/7 Wall St.</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMikwJBVV95cUxONmZxbjFSNnViaTZWQm90MjljSWQ5Mm1kNXZhQUVPUGd1OFVyVWJPampyelJya2MteEJsbFRfdjFIeFpiZFFBLXZNbzlQMEtHSXREOENYSG4yRHRNeklEa2tjTVB3VVFuZnVmWXFpaUtxRVRUVG1ITDR2ZjRVN2pEdDJybzF4dVJGeUp2RGVlVG1yaTZlcUo1X1huREw2cEkyNHJLSmxPazJHalZZRnNxQlJoZWpaNmdPdzhvTlJNaWhoT3BWTG5BT0trdjJOZFlPWjcyU3JhY3NJbTdtNW9xTDN3T1duSFcxS2J2a3pMY09ydmJIaDFBMm14Yl9vQ2tjLWlzRURRMWFFSTYxbGxoUTQ1OA?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">A New Proposal Wants to Burn Ripple&#x27;s Escrowed XRP. What Would Happen to XRP&#x27;s Price if the 30.8 Billion Escrowed XRP Were Burned?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;">🗳️ 治理/焦點動態</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 20:41 · CoinDesk</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMivgFBVV95cUxNaHE4U1NnY2c4YjZTY2hMVWZqWVY3M0VHbkRnVmpNVmZYZmdGNjRrckFxY0JvN2N0NzlkWE93U3luLVVTUjhveDR2YmltYjc4cjNQQWhXd1gwX2VJRnBaMFN1aHcxNmFfSklQS3h4Q3BjUmNqbDZfOFpjanNFYXVMeGJJVS0zV3dZWk1xeTJxdmRuOGkwOGJlbDVVbGsydlhrVUlhRFRzajB4ZjBob0FvNHZiajFvQ2pkb1ppZEtR?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ripple brings forward XRP’s quantum security upgrade with March 2027 vote target</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;">🗳️ 治理/焦點動態</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-26 16:11 · Cryptonews</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMia0FVX3lxTE91T2I0RTJlR252Rm1FSTVKemZpYzhZVFlTYmVZbGs2SkdfSHpYMWZLRm1RY0lqNXFVWnBQN1dlV3hMLUJsbGVOeVpKUXhieWN0bzZuZXhZaWhvWTZycENDN0xheURQRzdoZlpJ?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP Ledger proposal would burn $25 billion of Ripple’s own escrowed XRP</a></div></div></div>
         </div>
         
         <div class="card" style="border-color:rgba(56,189,248,0.38);">
@@ -3809,20 +3785,6 @@
         <div class="card" style="">
           <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
             <div>
-              <strong style="font-size:0.96rem;">AERO</strong>
-              <span class="muted" style="font-size:0.76rem;margin-left:4px;">Aerodrome</span>
-              
-            </div>
-            <span class="badge badge-green" style="font-size:0.69rem;padding:2px 7px;">🔥 近期偏多催化</span>
-          </div>
-          
-          <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>Base 鏈龍頭 DEX・veAERO 鎖倉與公開市場回購｜核心催化：大規模回購公告 vs 每週 Emission 增發速率</div>
-          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">🔥 回購/銷毀/通縮</span><span class="muted" style="font-size:0.69rem;">12-16 22:28 · Cryptonews.net</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiWkFVX3lxTFBFNGRmR0EyWk04MkJFXy10QVVINGxVNGE1cGxlR056dG9xNjByOU5sQUJWa05IUzZ3Vlo2NFhUOEFYTGxGNGo1YVEwZzQ5UlhPSkR0bm1lYmRkdw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">847K Aerodrome (AERO) Buyback Is the Largest Since Aero Launched</a></div></div></div>
-        </div>
-        
-        <div class="card" style="">
-          <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-            <div>
               <strong style="font-size:0.96rem;">NEAR</strong>
               <span class="muted" style="font-size:0.76rem;margin-left:4px;">NEAR Protocol</span>
               
@@ -3832,6 +3794,20 @@
           
           <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>手續費 70% 銷毀 + 鏈上通膨增發機制｜核心催化：AI/鏈抽象升級、ETF 資金流、安全事件與 OI 劇變</div>
           <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="muted" style="font-size:0.69rem;">12-21 05:32 · Startup Fortune</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMihAFBVV95cUxORjZJa1FzZlhPY2h4MzBqWTdXcjh4OFp2TXlGNEtiV3JIUjZldVliQlBvYkJZMzR5SnV5cWhhWjNqbjE2NDh4Vi1OLXJjc3FxS2JLNXZaeUVFRnNhNnhLb2FyZXE5d0dleHg4c3llN3FFbTJNRHVwbWJXSTdycjVCVEE5V0k?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">NEAR Protocol security breach and hack details</a></div></div></div>
+        </div>
+        
+        <div class="card" style="">
+          <div class="card-top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+            <div>
+              <strong style="font-size:0.96rem;">AERO</strong>
+              <span class="muted" style="font-size:0.76rem;margin-left:4px;">Aerodrome</span>
+              
+            </div>
+            <span class="badge badge-slate" style="font-size:0.69rem;padding:2px 7px;">⚪ 近期平靜</span>
+          </div>
+          
+          <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>Base 鏈龍頭 DEX・veAERO 鎖倉與公開市場回購｜核心催化：大規模回購公告 vs 每週 Emission 增發速率</div>
+          <div style="margin-top:6px;"><div class="muted" style="font-size:0.77rem;padding:6px 0;">近 14 日無符合關鍵字（回購／銷毀／解鎖／升級／ETF／安全事件）的焦點新聞。</div></div>
         </div>
         
         <div class="card" style="">
@@ -4179,7 +4155,7 @@
     </div>
 
     <footer>
-      戰報更新 2026-12-27 04:13:14 UTC+8 ｜ 華爾街總經 × 幣圈・黃金・幣安美股現貨 4H 量化實戰系統 v2 ｜ 單筆風險 2%・2.5倍ATR吊燈移動止損 ｜ 數據源：Yahoo Finance・OKX V5・Binance Spot・TradingView 財經日曆
+      戰報更新 2026-12-27 07:02:25 UTC+8 ｜ 華爾街總經 × 幣圈・黃金・幣安美股現貨 4H 量化實戰系統 v2 ｜ 單筆風險 2%・2.5倍ATR吊燈移動止損 ｜ 數據源：Yahoo Finance・OKX V5・Binance Spot・TradingView 財經日曆
     </footer>
   </div>
   <script>
@@ -4404,7 +4380,7 @@
     })();
 
     (function initLiveWarRoom() {
-      const ASSETS = [{"symbol": "GOLD", "domKey": "GOLD", "venue": "OKX_SWAP", "isPrimary": true, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3647.0, "holding": true, "direction": "SHORT", "entryPrice": 3646.77, "entryTsMs": 1798099200000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 3658.13, "tp1Price": 3618.75, "tp2Price": 3563.42, "partialPnlUsd": 0.0, "qty": 0.095296, "riskUsd": 5.61}, {"symbol": "SOL", "domKey": "SOL", "venue": "OKX_SWAP", "isPrimary": true, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 60.27, "holding": false}, {"symbol": "ETH", "domKey": "ETH", "venue": "OKX_SWAP", "isPrimary": true, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1580.34, "holding": false}, {"symbol": "BTC", "domKey": "BTC", "venue": "OKX_SWAP", "isPrimary": true, "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 49480.7, "holding": false}, {"symbol": "SOL", "domKey": "SQ-SOL", "venue": "OKX_SWAP", "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 60.27, "holding": true, "direction": "LONG", "entryPrice": 61.36, "entryTsMs": 1798113600000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 59.82, "tp1Price": 64.06, "tp2Price": 66.75, "partialPnlUsd": 0.0, "qty": 0.855028, "riskUsd": 2.88}, {"symbol": "ETH", "domKey": "SQ-ETH", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1580.34, "holding": true, "direction": "LONG", "entryPrice": 1577.9, "entryTsMs": 1798113600000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 1546.49, "tp1Price": 1648.71, "tp2Price": 1719.52, "partialPnlUsd": 0.0, "qty": 0.032572, "riskUsd": 2.88}, {"symbol": "GOLD", "domKey": "SQ-GOLD", "venue": "OKX_SWAP", "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3647.0, "holding": false}, {"symbol": "DOGE", "domKey": "EXP-DOGE", "venue": "OKX_SWAP", "isPrimary": false, "instId": "DOGE-USDT-SWAP", "decimals": 5, "close4h": 0.0492, "holding": false}, {"symbol": "ZEC", "domKey": "EXP-ZEC", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ZEC-USDT-SWAP", "decimals": 2, "close4h": 807.95, "holding": false}, {"symbol": "NEAR", "domKey": "EXP-NEAR", "venue": "OKX_SWAP", "isPrimary": false, "instId": "NEAR-USDT-SWAP", "decimals": 3, "close4h": 2.232, "holding": false}, {"symbol": "STRK", "domKey": "EXP-STRK", "venue": "OKX_SWAP", "isPrimary": false, "instId": "STRK-USDT-SWAP", "decimals": 5, "close4h": 0.06079, "holding": false}, {"symbol": "AERO", "domKey": "EXP-AERO", "venue": "OKX_SWAP", "isPrimary": false, "instId": "AERO-USDT-SWAP", "decimals": 4, "close4h": 0.4105, "holding": false}, {"symbol": "ZK", "domKey": "EXP-ZK", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ZK-USDT-SWAP", "decimals": 6, "close4h": 0.00608, "holding": false}, {"symbol": "WIF", "domKey": "EXP-WIF", "venue": "OKX_SWAP", "isPrimary": false, "instId": "WIF-USDT-SWAP", "decimals": 4, "close4h": 0.1133, "holding": false}, {"symbol": "ENA", "domKey": "EXP-ENA", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ENA-USDT-SWAP", "decimals": 4, "close4h": 0.12802, "holding": false}, {"symbol": "NVDAB", "domKey": "BS-NVDAB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "NVDABUSDT", "decimals": 2, "close4h": 140.97, "holding": false}, {"symbol": "MUB", "domKey": "BS-MUB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "MUBUSDT", "decimals": 2, "close4h": 755.96, "holding": false}, {"symbol": "TSLAB", "domKey": "BS-TSLAB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "TSLABUSDT", "decimals": 2, "close4h": 392.72, "holding": false}, {"symbol": "GOOGLB", "domKey": "BS-GOOGLB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "GOOGLBUSDT", "decimals": 2, "close4h": 290.43, "holding": false}, {"symbol": "AMDB", "domKey": "BS-AMDB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "AMDBUSDT", "decimals": 2, "close4h": 477.31, "holding": false}, {"symbol": "QQQB", "domKey": "BS-QQQB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "QQQBUSDT", "decimals": 2, "close4h": 679.17, "holding": false}, {"symbol": "GOLD", "domKey": "OPEN-MAIN-GOLD", "slotPfx": "MAIN", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3647.0, "holding": true, "direction": "SHORT", "entryPrice": 3646.77, "entryTsMs": 1798099200000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 3658.13, "tp1Price": 3618.75, "tp2Price": 3563.42, "partialPnlUsd": 0.0, "qty": 0.095296, "riskUsd": 5.61}, {"symbol": "SOL", "domKey": "OPEN-SQ-SOL", "slotPfx": "SQ", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 60.27, "holding": true, "direction": "LONG", "entryPrice": 61.36, "entryTsMs": 1798113600000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 59.82, "tp1Price": 64.06, "tp2Price": 66.75, "partialPnlUsd": 0.0, "qty": 0.855028, "riskUsd": 2.88}, {"symbol": "ETH", "domKey": "OPEN-SQ-ETH", "slotPfx": "SQ", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1580.34, "holding": true, "direction": "LONG", "entryPrice": 1577.9, "entryTsMs": 1798113600000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 1546.49, "tp1Price": 1648.71, "tp2Price": 1719.52, "partialPnlUsd": 0.0, "qty": 0.032572, "riskUsd": 2.88}, {"symbol": "GOLD", "domKey": "OPEN-DP-GOLD", "slotPfx": "DP", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3647.0, "holding": true, "direction": "SHORT", "entryPrice": 3646.77, "entryTsMs": 1798099200000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 3658.13, "tp1Price": 3618.75, "tp2Price": 3563.42, "partialPnlUsd": 0.0, "qty": 0.100684, "riskUsd": 5.92}];
+      const ASSETS = [{"symbol": "GOLD", "domKey": "GOLD", "venue": "OKX_SWAP", "isPrimary": true, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3647.0, "holding": true, "direction": "SHORT", "entryPrice": 3646.77, "entryTsMs": 1798099200000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 3658.13, "tp1Price": 3618.75, "tp2Price": 3563.42, "partialPnlUsd": 0.0, "qty": 0.095296, "riskUsd": 5.61}, {"symbol": "SOL", "domKey": "SOL", "venue": "OKX_SWAP", "isPrimary": true, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 60.27, "holding": false}, {"symbol": "ETH", "domKey": "ETH", "venue": "OKX_SWAP", "isPrimary": true, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1580.34, "holding": false}, {"symbol": "BTC", "domKey": "BTC", "venue": "OKX_SWAP", "isPrimary": true, "instId": "BTC-USDT-SWAP", "decimals": 1, "close4h": 49480.7, "holding": false}, {"symbol": "ETH", "domKey": "SQ-ETH", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1580.34, "holding": true, "direction": "LONG", "entryPrice": 1577.9, "entryTsMs": 1798113600000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 1546.49, "tp1Price": 1648.71, "tp2Price": 1719.52, "partialPnlUsd": 0.0, "qty": 0.032572, "riskUsd": 2.88}, {"symbol": "GOLD", "domKey": "SQ-GOLD", "venue": "OKX_SWAP", "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3647.0, "holding": false}, {"symbol": "SOL", "domKey": "SQ-SOL", "venue": "OKX_SWAP", "isPrimary": false, "instId": "SOL-USDT-SWAP", "decimals": 2, "close4h": 60.27, "holding": false}, {"symbol": "DOGE", "domKey": "EXP-DOGE", "venue": "OKX_SWAP", "isPrimary": false, "instId": "DOGE-USDT-SWAP", "decimals": 5, "close4h": 0.0492, "holding": false}, {"symbol": "ZEC", "domKey": "EXP-ZEC", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ZEC-USDT-SWAP", "decimals": 2, "close4h": 807.95, "holding": false}, {"symbol": "NEAR", "domKey": "EXP-NEAR", "venue": "OKX_SWAP", "isPrimary": false, "instId": "NEAR-USDT-SWAP", "decimals": 3, "close4h": 2.232, "holding": false}, {"symbol": "STRK", "domKey": "EXP-STRK", "venue": "OKX_SWAP", "isPrimary": false, "instId": "STRK-USDT-SWAP", "decimals": 5, "close4h": 0.06079, "holding": false}, {"symbol": "AERO", "domKey": "EXP-AERO", "venue": "OKX_SWAP", "isPrimary": false, "instId": "AERO-USDT-SWAP", "decimals": 4, "close4h": 0.4105, "holding": false}, {"symbol": "ZK", "domKey": "EXP-ZK", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ZK-USDT-SWAP", "decimals": 6, "close4h": 0.00608, "holding": false}, {"symbol": "WIF", "domKey": "EXP-WIF", "venue": "OKX_SWAP", "isPrimary": false, "instId": "WIF-USDT-SWAP", "decimals": 4, "close4h": 0.1133, "holding": false}, {"symbol": "ENA", "domKey": "EXP-ENA", "venue": "OKX_SWAP", "isPrimary": false, "instId": "ENA-USDT-SWAP", "decimals": 4, "close4h": 0.12802, "holding": false}, {"symbol": "NVDAB", "domKey": "BS-NVDAB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "NVDABUSDT", "decimals": 2, "close4h": 140.97, "holding": false}, {"symbol": "MUB", "domKey": "BS-MUB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "MUBUSDT", "decimals": 2, "close4h": 755.96, "holding": false}, {"symbol": "TSLAB", "domKey": "BS-TSLAB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "TSLABUSDT", "decimals": 2, "close4h": 392.72, "holding": false}, {"symbol": "GOOGLB", "domKey": "BS-GOOGLB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "GOOGLBUSDT", "decimals": 2, "close4h": 290.43, "holding": false}, {"symbol": "AMDB", "domKey": "BS-AMDB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "AMDBUSDT", "decimals": 2, "close4h": 477.31, "holding": false}, {"symbol": "QQQB", "domKey": "BS-QQQB", "venue": "BINANCE_SPOT", "isPrimary": false, "instId": "QQQBUSDT", "decimals": 2, "close4h": 679.17, "holding": false}, {"symbol": "GOLD", "domKey": "OPEN-MAIN-GOLD", "slotPfx": "MAIN", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3647.0, "holding": true, "direction": "SHORT", "entryPrice": 3646.77, "entryTsMs": 1798099200000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 3658.13, "tp1Price": 3618.75, "tp2Price": 3563.42, "partialPnlUsd": 0.0, "qty": 0.095296, "riskUsd": 5.61}, {"symbol": "ETH", "domKey": "OPEN-SQ-ETH", "slotPfx": "SQ", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "ETH-USDT-SWAP", "decimals": 2, "close4h": 1580.34, "holding": true, "direction": "LONG", "entryPrice": 1577.9, "entryTsMs": 1798113600000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 1546.49, "tp1Price": 1648.71, "tp2Price": 1719.52, "partialPnlUsd": 0.0, "qty": 0.032572, "riskUsd": 2.88}, {"symbol": "GOLD", "domKey": "OPEN-DP-GOLD", "slotPfx": "DP", "venue": "OKX_SWAP", "isOpenBoard": true, "isPrimary": false, "instId": "XAU-USDT-SWAP", "decimals": 2, "close4h": 3647.0, "holding": true, "direction": "SHORT", "entryPrice": 3646.77, "entryTsMs": 1798099200000, "lastConfirmedTsMs": 1798300800000, "trailingSl": 3658.13, "tp1Price": 3618.75, "tp2Price": 3563.42, "partialPnlUsd": 0.0, "qty": 0.100684, "riskUsd": 5.92}];
       const byInst = {};
       const okxInstIds = [];
       const binanceInstIds = [];
