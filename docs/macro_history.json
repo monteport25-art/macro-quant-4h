@@ -1217,7 +1217,7 @@
   {
     "ts": "2026-12-28 12:00",
     "bar_close_tw": "2026-12-28 12:00 UTC+8",
-    "bias_score": -4.1,
+    "bias_score": -4.15,
     "macro_score": 0.0,
     "gold_score": -2.5,
     "wti_oil": 80.93,
@@ -1226,7 +1226,7 @@
     "hy_oas": 3.25,
     "vix": 14.82,
     "fw_hike_prob": 100.0,
-    "fed_speak": 1.99,
-    "btc_pos120": 18.4
+    "fed_speak": 2.07,
+    "btc_pos120": 19.6
   }
 ]
