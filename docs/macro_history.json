@@ -1333,5 +1333,20 @@
     "fw_hike_prob": 100.0,
     "fed_speak": 1.66,
     "btc_pos120": 16.7
+  },
+  {
+    "ts": "2026-12-29 20:00",
+    "bar_close_tw": "2026-12-29 20:00 UTC+8",
+    "bias_score": -3.95,
+    "macro_score": 0.0,
+    "gold_score": -2.5,
+    "wti_oil": 79.89,
+    "real10": 2.79,
+    "dxy": 106.4,
+    "hy_oas": 3.25,
+    "vix": 15.43,
+    "fw_hike_prob": 100.0,
+    "fed_speak": 1.66,
+    "btc_pos120": 16.7
   }
 ]
