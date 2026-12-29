@@ -384,6 +384,8 @@ class VixSnapshot:
     blocks_spot_long: bool
     pos120: float = 0.5
     prev5_close: float = 0.0
+    recent_vals: List[float] = field(default_factory=list)
+    recent_dates: List[str] = field(default_factory=list)
 
 
 def fetch_vix_snapshot(now_utc: datetime) -> Optional[VixSnapshot]:
@@ -416,6 +418,9 @@ def fetch_vix_snapshot(now_utc: datetime) -> Optional[VixSnapshot]:
         s120 = s.tail(120)
         lo120, hi120 = float(s120.min()), float(s120.max())
         vix_pos120 = max(0.0, min(1.0, (c_val - lo120) / (hi120 - lo120))) if hi120 > lo120 else 0.5
+        s7 = s.tail(7)
+        vix_recent_vals = [round(float(v), 2) for v in s7.values]
+        vix_recent_dates = [d.strftime("%m/%d") for d in s7.index]
         d_str = s.index[-1].strftime("%Y-%m-%d")
         blocks = c_val >= VIX_EXTREME_PANIC_LEVEL
 
@@ -443,6 +448,8 @@ def fetch_vix_snapshot(now_utc: datetime) -> Optional[VixSnapshot]:
             blocks_spot_long=blocks,
             pos120=vix_pos120,
             prev5_close=prev5_val,
+            recent_vals=vix_recent_vals,
+            recent_dates=vix_recent_dates,
         )
     except Exception as exc:
         logger.warning("VIX telemetry fetch skipped: %s", exc)
@@ -3853,73 +3860,219 @@ def _compute_macro_bias_and_delta(
     }
 
 
+def _us_trading_day_mask(df: pd.DataFrame) -> pd.Series:
+    """
+    Identify true US market trading days in a calendar-indexed (.ffill()) DataFrame.
+    Filters out weekends AND US market holidays (e.g. Christmas 12/25) where all
+    tracked market series stay flat vs the preceding day.
+    """
+    idx = pd.to_datetime(df.index)
+    is_weekday = pd.Series(idx.dayofweek < 5, index=df.index)
+    mkt_cols = [c for c in ("DGS10", "T5YIE", "dxy", "nq_close", "BAMLH0A0HYM2", "DCOILWTICO") if c in df.columns]
+    if not mkt_cols:
+        return is_weekday
+    any_chg = pd.Series(False, index=df.index)
+    for c in mkt_cols:
+        col_s = pd.to_numeric(df[c], errors="coerce")
+        changed = col_s.diff().abs() > 1e-9
+        any_chg = any_chg | changed.fillna(False)
+    if len(df) > 0:
+        any_chg.iloc[0] = True
+    return is_weekday & any_chg
+
+
 def _extract_series_change_and_pos(
     df: Optional[pd.DataFrame],
     col: str,
     *,
     is_monthly: bool = False,
-    cal_days: int = 7,
+    is_crypto: bool = False,
+    lookback_obs: int = 5,
     pos_window_days: int = 180,
-) -> Dict[str, Optional[float]]:
+) -> Dict[str, Any]:
     """
-    Plateau-safe change & percentile extractor for calendar-indexed (.ffill()) macro DataFrames.
-    Walks past trailing forward-filled weekend/holiday/release-lag plateaus so recent changes
-    never falsely report 0.0.
+    Trading-day-aware & plateau-safe change, percentile, and trajectory extractor
+    for calendar-indexed (.ffill()) macro DataFrames.
     """
-    empty: Dict[str, Optional[float]] = {
+    empty: Dict[str, Any] = {
         "curr": None,
         "prev": None,
         "delta": None,
         "delta_pct": None,
         "pos_pct": None,
+        "latest_date": "",
+        "trail_vals": [],
+        "trail_dates": [],
+        "checkpoints": [None, None, None, None],
+        "cp_dates": ["", "", "", ""],
     }
     if df is None or df.empty or col not in df.columns:
         return empty
-    s = pd.to_numeric(df[col], errors="coerce").dropna()
-    if s.empty:
+    s_raw = pd.to_numeric(df[col], errors="coerce").dropna()
+    if s_raw.empty:
         return empty
 
-    curr = float(s.iloc[-1])
+    curr = float(s_raw.iloc[-1])
     if not math.isfinite(curr):
         return empty
 
-    n = len(s)
     if is_monthly:
+        # Walk backward collecting up to 3 distinct monthly release observations
+        n = len(s_raw)
+        segs: List[Tuple[float, pd.Timestamp]] = []
         idx = n - 1
-        steps = 0
-        while idx > 0 and steps < 45 and abs(float(s.iloc[idx - 1]) - curr) < 1e-6:
-            idx -= 1
-            steps += 1
-        prev = float(s.iloc[idx - 1]) if (idx > 0 and steps < 45) else curr
-        pos_pct: Optional[float] = None
-    else:
-        end_idx = n - 1
-        steps = 0
-        while end_idx > 0 and steps < 14 and abs(float(s.iloc[end_idx - 1]) - curr) < 1e-9:
-            end_idx -= 1
-            steps += 1
-        prev_idx = max(0, end_idx - cal_days)
-        prev = float(s.iloc[prev_idx])
-        pos_slice = s.iloc[max(0, end_idx - pos_window_days + 1) : end_idx + 1]
-        lo = float(pos_slice.min())
-        hi = float(pos_slice.max())
-        pos_pct = max(0.0, min(100.0, (curr - lo) / (hi - lo) * 100.0)) if hi > lo else 50.0
+        while idx >= 0 and len(segs) < 3:
+            val = float(s_raw.iloc[idx])
+            seg_end_dt = pd.Timestamp(s_raw.index[idx])
+            seg_start = idx
+            while seg_start > 0:
+                p_val = float(s_raw.iloc[seg_start - 1])
+                if abs(p_val - val) >= 1e-6:
+                    break
+                if (seg_end_dt - pd.Timestamp(s_raw.index[seg_start - 1])).days > 36:
+                    break
+                seg_start -= 1
+            segs.append((val, pd.Timestamp(s_raw.index[seg_start])))
+            idx = seg_start - 1
+        segs.reverse()  # oldest -> newest
+        trail_vals = [v for v, _ in segs]
+        trail_dates = [d.strftime("%m/%d") for _, d in segs]
+        latest_val, latest_dt = segs[-1]
+        if len(segs) >= 2:
+            prev_val, prev_dt = segs[-2]
+        else:
+            prev_val, prev_dt = latest_val, latest_dt
+        if len(segs) >= 3:
+            m2_val, m2_dt = segs[-3]
+            checkpoints: List[Optional[float]] = [m2_val, prev_val, None, latest_val]
+            cp_dates = [m2_dt.strftime("%m/%d"), prev_dt.strftime("%m/%d"), "", latest_dt.strftime("%m/%d")]
+        elif len(segs) == 2:
+            checkpoints = [None, prev_val, None, latest_val]
+            cp_dates = ["", prev_dt.strftime("%m/%d"), "", latest_dt.strftime("%m/%d")]
+        else:
+            checkpoints = [None, None, None, latest_val]
+            cp_dates = ["", "", "", latest_dt.strftime("%m/%d")]
+        delta = latest_val - prev_val
+        delta_pct = (latest_val / prev_val - 1.0) * 100.0 if abs(prev_val) > 1e-9 else 0.0
+        return {
+            "curr": latest_val,
+            "prev": prev_val,
+            "delta": delta if math.isfinite(delta) else 0.0,
+            "delta_pct": delta_pct if math.isfinite(delta_pct) else 0.0,
+            "pos_pct": None,
+            "latest_date": latest_dt.strftime("%m/%d"),
+            "trail_vals": trail_vals,
+            "trail_dates": trail_dates,
+            "checkpoints": checkpoints,
+            "cp_dates": cp_dates,
+        }
 
-    if not math.isfinite(prev):
-        prev = curr
-    delta = curr - prev
-    delta_pct = (curr / prev - 1.0) * 100.0 if abs(prev) > 1e-9 else 0.0
+    # Daily / trading-day series
+    if not is_crypto:
+        td_mask = _us_trading_day_mask(df)
+        td_df = df.loc[td_mask]
+        s = pd.to_numeric(td_df[col], errors="coerce").dropna() if len(td_df) >= 10 else s_raw
+        if len(s) < 6:
+            s = s_raw
+    else:
+        s = s_raw
+
+    n = len(s)
+    end_idx = n - 1
+    steps = 0
+    # Walk back past trailing release-lag plateau (e.g. FRED WTI lagging ~5 trading days)
+    while end_idx > 0 and steps < 10 and abs(float(s.iloc[end_idx - 1]) - float(s.iloc[end_idx])) < 1e-9:
+        end_idx -= 1
+        steps += 1
+
+    latest_dt = pd.Timestamp(s.index[end_idx])
+    latest_val = float(s.iloc[end_idx])
+    prev_idx = max(0, end_idx - lookback_obs)
+    mid_idx = max(0, end_idx - max(2, lookback_obs // 2))
+    yest_idx = max(0, end_idx - 1)
+    prev_val = float(s.iloc[prev_idx])
+
+    trail_slice = s.iloc[max(0, end_idx - 6) : end_idx + 1]
+    trail_vals = [float(v) for v in trail_slice.values if math.isfinite(float(v))]
+    trail_dates = [pd.Timestamp(d).strftime("%m/%d") for d in trail_slice.index]
+
+    checkpoints = [
+        float(s.iloc[prev_idx]),
+        float(s.iloc[mid_idx]),
+        float(s.iloc[yest_idx]),
+        latest_val,
+    ]
+    cp_dates = [
+        pd.Timestamp(s.index[prev_idx]).strftime("%m/%d"),
+        pd.Timestamp(s.index[mid_idx]).strftime("%m/%d"),
+        pd.Timestamp(s.index[yest_idx]).strftime("%m/%d"),
+        latest_dt.strftime("%m/%d"),
+    ]
+
+    # Percentile computed on original calendar series ending at latest_dt
+    s_pos = s_raw.loc[:latest_dt].tail(pos_window_days)
+    lo = float(s_pos.min()) if not s_pos.empty else latest_val
+    hi = float(s_pos.max()) if not s_pos.empty else latest_val
+    pos_pct = max(0.0, min(100.0, (latest_val - lo) / (hi - lo) * 100.0)) if hi > lo else 50.0
+
+    if not math.isfinite(prev_val):
+        prev_val = latest_val
+    delta = latest_val - prev_val
+    delta_pct = (latest_val / prev_val - 1.0) * 100.0 if abs(prev_val) > 1e-9 else 0.0
     if not math.isfinite(delta):
         delta = 0.0
     if not math.isfinite(delta_pct):
         delta_pct = 0.0
     return {
-        "curr": curr,
-        "prev": prev,
+        "curr": latest_val,
+        "prev": prev_val,
         "delta": delta,
         "delta_pct": delta_pct,
         "pos_pct": pos_pct,
+        "latest_date": latest_dt.strftime("%m/%d"),
+        "trail_vals": trail_vals,
+        "trail_dates": trail_dates,
+        "checkpoints": checkpoints,
+        "cp_dates": cp_dates,
     }
+
+
+def _render_mini_sparkline_svg(vals: Optional[List[float]], color: str, width: int = 46, height: int = 14) -> str:
+    """Render an ultra-compact inline SVG sparkline with an end-point marker dot."""
+    clean = [float(v) for v in (vals or []) if v is not None and math.isfinite(float(v))]
+    if len(clean) < 2:
+        return ""
+    lo, hi = min(clean), max(clean)
+    span = hi - lo
+    px_pad, py_pad = 2.5, 2.5
+    iw = width - 2 * px_pad
+    ih = height - 2 * py_pad
+    pts: List[str] = []
+    n = len(clean)
+    for i, v in enumerate(clean):
+        x = px_pad + (i / (n - 1)) * iw
+        y = (py_pad + ih / 2.0) if span <= 1e-9 else (py_pad + (1.0 - (v - lo) / span) * ih)
+        pts.append(f"{x:.1f},{y:.1f}")
+    lx, ly = pts[-1].split(",")
+    return (
+        f'<svg class="cs-spark" width="{width}" height="{height}" viewBox="0 0 {width} {height}" aria-hidden="true">'
+        f'<polyline fill="none" stroke="{color}" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="{" ".join(pts)}" />'
+        f'<circle cx="{lx}" cy="{ly}" r="1.9" fill="{color}" />'
+        f'</svg>'
+    )
+
+
+def _fmt_trail_chain(vals: List[float], fmt_fn, max_pts: int = 4) -> str:
+    """Format up to 4 evenly-sampled trajectory values as 'a→b→c→d'."""
+    clean = [float(v) for v in vals if v is not None and math.isfinite(float(v))]
+    if len(clean) < 2:
+        return ""
+    if len(clean) <= max_pts:
+        picked = clean
+    else:
+        idxs = sorted({round(i * (len(clean) - 1) / (max_pts - 1)) for i in range(max_pts)})
+        picked = [clean[i] for i in idxs]
+    return "→".join(fmt_fn(v) for v in picked)
 
 
 def _build_causal_metric_item(
@@ -3934,15 +4087,34 @@ def _build_causal_metric_item(
     impact_sign: int,
     mover_summary: str,
     mover_weight: float,
+    *,
+    trail_str: str = "",
+    spark_vals: Optional[List[float]] = None,
+    daily_row: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Render one compact 2-line metric telemetry block for the 5-link causal chain."""
+    """Render one compact 3-line metric telemetry block (value, delta/impact, multi-day trail + sparkline)."""
     tone_map = {
         "imp-bull": "is-bull",
         "imp-bear": "is-bear",
         "imp-warn": "is-warn",
         "imp-flat": "is-flat",
     }
+    spark_col_map = {
+        "imp-bull": "#34d399",
+        "imp-bear": "#f87171",
+        "imp-warn": "#fbbf24",
+        "imp-flat": "#94a3b8",
+    }
     tone_cls = tone_map.get(imp_cls, "is-flat")
+    spark_svg = _render_mini_sparkline_svg(spark_vals, spark_col_map.get(imp_cls, "#94a3b8")) if spark_vals else ""
+    trail_html = ""
+    if trail_str or spark_svg:
+        trail_html = (
+            f'<div class="cs-m-trail">'
+            f'<span class="cs-trail-txt" title="{html.escape(trail_str)}">{html.escape(trail_str)}</span>'
+            f'{spark_svg}'
+            f'</div>'
+        )
     item_html = (
         f'<div class="cs-m-item {tone_cls}">'
         f'<div class="cs-m-top">'
@@ -3954,6 +4126,7 @@ def _build_causal_metric_item(
         f'<span class="cs-delta {delta_cls}">{html.escape(delta_str)}</span>'
         f'<span class="cs-imp {imp_cls}">{html.escape(state_imp_label)}</span>'
         f'</div>'
+        f'{trail_html}'
         f'</div>'
     )
     return {
@@ -3963,6 +4136,7 @@ def _build_causal_metric_item(
         "mover_weight": float(mover_weight),
         "imp_cls": imp_cls,
         "name": name,
+        "daily_row": daily_row,
     }
 
 
@@ -4010,6 +4184,7 @@ def compute_macro_causal_cycle_forecast(
             "puzzle_pills": [],
             "front_run_note_zh": "待大局因果鏈載入後顯示公布前推演。",
             "delta_overview_html": "",
+            "daily_table_html": "",
         }
 
     st_df = radar.daily_df
@@ -4212,8 +4387,38 @@ def compute_macro_causal_cycle_forecast(
         arrow = "▲" if delta > 0 else "▼"
         return f"{prefix} {arrow}{fmt_fn(delta)}", ("up" if delta > 0 else "dn")
 
+    def _mk_daily_row(
+        step_tag: str,
+        name: str,
+        s_info: Dict[str, Any],
+        fmt_fn,
+        delta_str: str,
+        delta_cls: str,
+        pos_label: str,
+        pos_cls: str,
+        imp_label: str,
+        imp_cls: str,
+        *,
+        note_extra: str = "",
+    ) -> Dict[str, Any]:
+        cps = s_info.get("checkpoints", [None, None, None, None])
+        cpd = s_info.get("cp_dates", ["", "", "", ""])
+        return {
+            "step_tag": step_tag,
+            "name": name,
+            "cps": [fmt_fn(v) if (v is not None and math.isfinite(float(v))) else "—" for v in cps],
+            "cp_dates": list(cpd),
+            "delta_str": delta_str,
+            "delta_cls": delta_cls,
+            "pos_label": pos_label,
+            "pos_cls": pos_cls,
+            "imp_label": imp_label,
+            "imp_cls": imp_cls,
+            "note_extra": note_extra,
+        }
+
     # Link 1 metrics: WTI, CPI, T5YIE
-    wti_s = _extract_series_change_and_pos(st_df, "DCOILWTICO", cal_days=7, pos_window_days=180)
+    wti_s = _extract_series_change_and_pos(st_df, "DCOILWTICO", lookback_obs=5, pos_window_days=180)
     oil_pct252_v = float(radar.oil_pct252) * 100.0
     wti_pos_lbl, wti_pos_cls = _pos_pill_from_pct(oil_pct252_v, hi_cls="pos-hi", lo_cls="pos-lo")
     wti_d = wti_s["delta"]
@@ -4228,10 +4433,20 @@ def compute_macro_causal_cycle_forecast(
         wti_d_cls, wti_imp_lbl, wti_imp_cls, wti_sgn = "pos", "緩和·利多", "imp-bull", 1
     else:
         wti_d_cls, wti_imp_lbl, wti_imp_cls, wti_sgn = "muted", "持平·中性", "imp-flat", 0
+    cl_fut_note = ""
+    cl_comp = comps.get("CL=F", {}) if isinstance(comps, dict) else {}
+    if cl_comp.get("close") is not None:
+        cl_c = float(cl_comp["close"])
+        cl_r5 = float(cl_comp.get("roc5_pct", 0.0))
+        if abs(cl_c - wti_oil) >= 0.5:
+            cl_fut_note = f"最新期貨 CL=F ${cl_c:.1f} (5日 {cl_r5:+.1f}%)"
     m_wti = _build_causal_metric_item(
         "WTI原油", f"${wti_oil:.1f}", wti_pos_lbl, wti_pos_cls,
         wti_d_str, wti_d_cls, wti_imp_lbl, wti_imp_cls, wti_sgn,
         f"WTI {wti_dp:+.1f}%", abs(wti_dp),
+        trail_str=_fmt_trail_chain(wti_s["trail_vals"], lambda v: f"{v:.1f}"),
+        spark_vals=wti_s["trail_vals"],
+        daily_row=_mk_daily_row("①", "WTI原油(FRED)", wti_s, lambda v: f"${v:.2f}", wti_d_str, wti_d_cls, wti_pos_lbl, wti_pos_cls, wti_imp_lbl, wti_imp_cls, note_extra=cl_fut_note),
     )
 
     cpi_s = _extract_series_change_and_pos(st_df, "cpi_yoy", is_monthly=True)
@@ -4253,9 +4468,12 @@ def compute_macro_causal_cycle_forecast(
         "CPI年增", f"{cpi_yoy:.2f}%", cpi_pos_lbl, cpi_pos_cls,
         cpi_d_str, cpi_d_cls, cpi_imp_lbl, cpi_imp_cls, cpi_sgn,
         f"CPI {cpi_d:+.2f}%", abs(cpi_d) * 20.0,
+        trail_str=_fmt_trail_chain(cpi_s["trail_vals"], lambda v: f"{v:.2f}%", max_pts=3),
+        spark_vals=cpi_s["trail_vals"],
+        daily_row=_mk_daily_row("①", "CPI年增(月)", cpi_s, lambda v: f"{v:.2f}%", cpi_d_str, cpi_d_cls, cpi_pos_lbl, cpi_pos_cls, cpi_imp_lbl, cpi_imp_cls),
     )
 
-    t5_s = _extract_series_change_and_pos(st_df, "T5YIE", cal_days=7, pos_window_days=180)
+    t5_s = _extract_series_change_and_pos(st_df, "T5YIE", lookback_obs=5, pos_window_days=180)
     t5_pos_lbl, t5_pos_cls = _pos_pill_from_pct(t5_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
     t5_d = t5_s["delta"] if t5_s["delta"] is not None else 0.0
     t5_d_str, _ = _arrow_str("5日", t5_d, lambda x: f"{x:+.2f}%", 0.005)
@@ -4269,6 +4487,9 @@ def compute_macro_causal_cycle_forecast(
         "5Y通膨", f"{t5yie:.2f}%", t5_pos_lbl, t5_pos_cls,
         t5_d_str, t5_d_cls, t5_imp_lbl, t5_imp_cls, t5_sgn,
         f"5Y通膨 {t5_d:+.2f}%", abs(t5_d) * 120.0,
+        trail_str=_fmt_trail_chain(t5_s["trail_vals"], lambda v: f"{v:.2f}"),
+        spark_vals=t5_s["trail_vals"],
+        daily_row=_mk_daily_row("①", "5Y通膨預期", t5_s, lambda v: f"{v:.2f}%", t5_d_str, t5_d_cls, t5_pos_lbl, t5_pos_cls, t5_imp_lbl, t5_imp_cls),
     )
     l1_items = [m_wti, m_cpi, m_t5y]
 
@@ -4297,6 +4518,9 @@ def compute_macro_causal_cycle_forecast(
         "非農3均", f"{nfp_3m:+.0f}k", nfp_pos_lbl, nfp_pos_cls,
         nfp_d_str, nfp_d_cls, nfp_imp_lbl, nfp_imp_cls, nfp_sgn,
         f"非農 {nfp_d:+.0f}k", abs(nfp_d) * 0.12,
+        trail_str=_fmt_trail_chain(nfp_s["trail_vals"], lambda v: f"{v:+.0f}k", max_pts=3),
+        spark_vals=nfp_s["trail_vals"],
+        daily_row=_mk_daily_row("②", "非農3月均(月)", nfp_s, lambda v: f"{v:+.0f}k", nfp_d_str, nfp_d_cls, nfp_pos_lbl, nfp_pos_cls, nfp_imp_lbl, nfp_imp_cls),
     )
 
     unr_s = _extract_series_change_and_pos(st_df, "unrate", is_monthly=True)
@@ -4323,14 +4547,17 @@ def compute_macro_causal_cycle_forecast(
         "失業率", f"{unrate:.1f}%", unr_pos_lbl, unr_pos_cls,
         unr_d_str, unr_d_cls, unr_imp_lbl, unr_imp_cls, unr_sgn,
         f"失業率 {unr_d:+.1f}%", abs(unr_d) * 35.0,
+        trail_str=_fmt_trail_chain(unr_s["trail_vals"], lambda v: f"{v:.1f}%", max_pts=3),
+        spark_vals=unr_s["trail_vals"],
+        daily_row=_mk_daily_row("②", "失業率(月)", unr_s, lambda v: f"{v:.1f}%", unr_d_str, unr_d_cls, unr_pos_lbl, unr_pos_cls, unr_imp_lbl, unr_imp_cls),
     )
 
-    dgs2_s = _extract_series_change_and_pos(st_df, "DGS2", cal_days=7, pos_window_days=180)
-    dgs10_s = _extract_series_change_and_pos(st_df, "DGS10", cal_days=7, pos_window_days=180)
+    dgs2_s = _extract_series_change_and_pos(st_df, "DGS2", lookback_obs=5, pos_window_days=180)
+    dgs10_s = _extract_series_change_and_pos(st_df, "DGS10", lookback_obs=5, pos_window_days=180)
     y2_d = dgs2_s["delta"] if dgs2_s["delta"] is not None else 0.0
     y10_d = dgs10_s["delta"] if dgs10_s["delta"] is not None else 0.0
 
-    yc_s = _extract_series_change_and_pos(st_df, "T10Y2Y", cal_days=7, pos_window_days=180)
+    yc_s = _extract_series_change_and_pos(st_df, "T10Y2Y", lookback_obs=5, pos_window_days=180)
     if t10y2y < 0.0:
         yc_pos_lbl, yc_pos_cls = "倒掛低位", "pos-warn"
     else:
@@ -4352,11 +4579,14 @@ def compute_macro_causal_cycle_forecast(
         "10Y-2Y", f"{t10y2y:+.2f}%", yc_pos_lbl, yc_pos_cls,
         yc_d_str, yc_d_cls, yc_imp_lbl, yc_imp_cls, yc_sgn,
         f"10Y-2Y {yc_d:+.2f}%", abs(yc_d) * 90.0,
+        trail_str=_fmt_trail_chain(yc_s["trail_vals"], lambda v: f"{v:+.2f}"),
+        spark_vals=yc_s["trail_vals"],
+        daily_row=_mk_daily_row("②", "10Y-2Y利差", yc_s, lambda v: f"{v:+.2f}%", yc_d_str, yc_d_cls, yc_pos_lbl, yc_pos_cls, yc_imp_lbl, yc_imp_cls),
     )
     l2_items = [m_nfp, m_unr, m_yc]
 
     # Link 3 metrics: 2Y-FF, 10Y nominal, 10Y real, CME 6m
-    hspd_s = _extract_series_change_and_pos(st_df, "fed_hike_spread", cal_days=7, pos_window_days=180)
+    hspd_s = _extract_series_change_and_pos(st_df, "fed_hike_spread", lookback_obs=5, pos_window_days=180)
     hspd_pos_lbl, hspd_pos_cls = _pos_pill_from_pct(hspd_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
     hspd_d = hspd_s["delta"] if hspd_s["delta"] is not None else 0.0
     hspd_d_str, _ = _arrow_str("5日", hspd_d, lambda x: f"{x:+.2f}%", 0.005)
@@ -4370,6 +4600,9 @@ def compute_macro_causal_cycle_forecast(
         "2Y-FF", f"{hike_spd:+.2f}%", hspd_pos_lbl, hspd_pos_cls,
         hspd_d_str, hspd_d_cls, hspd_imp_lbl, hspd_imp_cls, hspd_sgn,
         f"2Y-FF {hspd_d:+.2f}%", abs(hspd_d) * 110.0,
+        trail_str=_fmt_trail_chain(hspd_s["trail_vals"], lambda v: f"{v:+.2f}"),
+        spark_vals=hspd_s["trail_vals"],
+        daily_row=_mk_daily_row("③", "2Y-FF利差", hspd_s, lambda v: f"{v:+.2f}%", hspd_d_str, hspd_d_cls, hspd_pos_lbl, hspd_pos_cls, hspd_imp_lbl, hspd_imp_cls),
     )
 
     y10_pos_lbl, y10_pos_cls = _pos_pill_from_pct(dgs10_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
@@ -4384,9 +4617,12 @@ def compute_macro_causal_cycle_forecast(
         "10Y名目", f"{tnx_10y:.2f}%", y10_pos_lbl, y10_pos_cls,
         y10_d_str, y10_d_cls, y10_imp_lbl, y10_imp_cls, y10_sgn,
         f"10Y {y10_d:+.2f}%", abs(y10_d) * 100.0,
+        trail_str=_fmt_trail_chain(dgs10_s["trail_vals"], lambda v: f"{v:.2f}"),
+        spark_vals=dgs10_s["trail_vals"],
+        daily_row=_mk_daily_row("③", "10Y名目利率", dgs10_s, lambda v: f"{v:.2f}%", y10_d_str, y10_d_cls, y10_pos_lbl, y10_pos_cls, y10_imp_lbl, y10_imp_cls),
     )
 
-    r10_s = _extract_series_change_and_pos(st_df, "DFII10", cal_days=7, pos_window_days=180)
+    r10_s = _extract_series_change_and_pos(st_df, "DFII10", lookback_obs=5, pos_window_days=180)
     r10_pos_pct = r10_s["pos_pct"] if r10_s["pos_pct"] is not None else 50.0
     r10_pos_lbl, r10_pos_cls = _pos_pill_from_pct(r10_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
     r10_d = r10_s["delta"] if r10_s["delta"] is not None else 0.0
@@ -4403,6 +4639,9 @@ def compute_macro_causal_cycle_forecast(
         "10Y實質", f"{real10:.2f}%", r10_pos_lbl, r10_pos_cls,
         r10_d_str, r10_d_cls, r10_imp_lbl, r10_imp_cls, r10_sgn,
         f"10Y實質 {r10_d:+.2f}%", abs(r10_d) * 140.0 + (2.0 if r10_pos_pct >= 75.0 and abs(r10_d) < 0.03 else 0.0),
+        trail_str=_fmt_trail_chain(r10_s["trail_vals"], lambda v: f"{v:.2f}"),
+        spark_vals=r10_s["trail_vals"],
+        daily_row=_mk_daily_row("③", "10Y實質利率", r10_s, lambda v: f"{v:.2f}%", r10_d_str, r10_d_cls, r10_pos_lbl, r10_pos_cls, r10_imp_lbl, r10_imp_cls),
     )
 
     if fw_6m >= 0.5:
@@ -4424,15 +4663,23 @@ def compute_macro_causal_cycle_forecast(
         cme_d_cls, cme_imp_lbl, cme_imp_cls, cme_sgn = "pos", "轉鴿·利多", "imp-bull", 1
     else:
         cme_d_cls, cme_imp_lbl, cme_imp_cls, cme_sgn = "muted", "持平·中性", "imp-flat", 0
+    cme_prev_6m = fw_6m - (cme_d_bps / 25.0)
+    cme_s_info = {
+        "checkpoints": [cme_prev_6m if radar.fed_watch is not None else None, None, None, fw_6m],
+        "cp_dates": ["5日前", "", "", "即時"],
+    }
     m_cme = _build_causal_metric_item(
         "CME半年", f"{fw_6m:+.1f}碼", cme_pos_lbl, cme_pos_cls,
         cme_d_str, cme_d_cls, cme_imp_lbl, cme_imp_cls, cme_sgn,
         f"CME {cme_d_bps:+.1f}bps", abs(cme_d_bps) * 0.6,
+        trail_str=(f"{cme_prev_6m:+.2f}→{fw_6m:+.2f}碼" if radar.fed_watch is not None else ""),
+        spark_vals=([cme_prev_6m, fw_6m] if radar.fed_watch is not None else None),
+        daily_row=_mk_daily_row("③", "CME半年定價", cme_s_info, lambda v: f"{v:+.2f}碼", cme_d_str, cme_d_cls, cme_pos_lbl, cme_pos_cls, cme_imp_lbl, cme_imp_cls),
     )
     l3_items = [m_hspd, m_y10, m_r10, m_cme]
 
     # Link 4 metrics: DXY, HY OAS, VIX
-    dxy_s = _extract_series_change_and_pos(st_df, "dxy", cal_days=7, pos_window_days=180)
+    dxy_s = _extract_series_change_and_pos(st_df, "dxy", lookback_obs=5, pos_window_days=180)
     dxy_pos_lbl, dxy_pos_cls = _pos_pill_from_pct(dxy_pos120 * 100.0, hi_cls="pos-hi", lo_cls="pos-lo")
     dxy_d = dxy_s["delta"]
     dxy_dp = dxy_s["delta_pct"] if dxy_s["delta_pct"] is not None else 0.0
@@ -4450,9 +4697,12 @@ def compute_macro_causal_cycle_forecast(
         "美元DXY", f"{dxy:.1f}", dxy_pos_lbl, dxy_pos_cls,
         dxy_d_str, dxy_d_cls, dxy_imp_lbl, dxy_imp_cls, dxy_sgn,
         f"DXY {dxy_dp:+.1f}%", abs(dxy_dp) * 5.0,
+        trail_str=_fmt_trail_chain(dxy_s["trail_vals"], lambda v: f"{v:.1f}"),
+        spark_vals=dxy_s["trail_vals"],
+        daily_row=_mk_daily_row("④", "美元指數 DXY", dxy_s, lambda v: f"{v:.2f}", dxy_d_str, dxy_d_cls, dxy_pos_lbl, dxy_pos_cls, dxy_imp_lbl, dxy_imp_cls),
     )
 
-    hy_s = _extract_series_change_and_pos(st_df, "BAMLH0A0HYM2", cal_days=7, pos_window_days=180)
+    hy_s = _extract_series_change_and_pos(st_df, "BAMLH0A0HYM2", lookback_obs=5, pos_window_days=180)
     hy_pos_lbl, hy_pos_cls = _pos_pill_from_pct(hy_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
     hy_d = hy_s["delta"] if hy_s["delta"] is not None else 0.0
     hy_d_str, _ = _arrow_str("5日", hy_d, lambda x: f"{x:+.2f}%", 0.005)
@@ -4466,6 +4716,9 @@ def compute_macro_causal_cycle_forecast(
         "HY利差", f"{hy_oas:.2f}%", hy_pos_lbl, hy_pos_cls,
         hy_d_str, hy_d_cls, hy_imp_lbl, hy_imp_cls, hy_sgn,
         f"HY利差 {hy_d:+.2f}%", abs(hy_d) * 45.0,
+        trail_str=_fmt_trail_chain(hy_s["trail_vals"], lambda v: f"{v:.2f}"),
+        spark_vals=hy_s["trail_vals"],
+        daily_row=_mk_daily_row("④", "HY信用利差", hy_s, lambda v: f"{v:.2f}%", hy_d_str, hy_d_cls, hy_pos_lbl, hy_pos_cls, hy_imp_lbl, hy_imp_cls),
     )
 
     vix_pos_pct = float(getattr(vix_snap, "pos120", 0.5)) * 100.0 if vix_snap is not None else 50.0
@@ -4488,15 +4741,31 @@ def compute_macro_causal_cycle_forecast(
         vix_d_cls, vix_imp_lbl, vix_imp_cls, vix_sgn = "pos", "回落·利多", "imp-bull", 1
     else:
         vix_d_cls, vix_imp_lbl, vix_imp_cls, vix_sgn = "muted", "持平·中性", "imp-flat", 0
+    vix_rv = list(getattr(vix_snap, "recent_vals", []) or []) if vix_snap is not None else []
+    vix_rd = list(getattr(vix_snap, "recent_dates", []) or []) if vix_snap is not None else []
+    if len(vix_rv) >= 2:
+        vn = len(vix_rv)
+        p_i = max(0, vn - 6)
+        m_i = max(0, vn - 3)
+        y_i = max(0, vn - 2)
+        vix_s_info = {
+            "checkpoints": [vix_rv[p_i], vix_rv[m_i], vix_rv[y_i], vix_rv[-1]],
+            "cp_dates": [vix_rd[p_i], vix_rd[m_i], vix_rd[y_i], vix_rd[-1]],
+        }
+    else:
+        vix_s_info = {"checkpoints": [vix_prev5 or None, None, None, vix_close], "cp_dates": ["5日前", "", "", "最新"]}
     m_vix = _build_causal_metric_item(
         "恐慌VIX", f"{vix_close:.1f}", vix_pos_lbl, vix_pos_cls,
         vix_d_str, vix_d_cls, vix_imp_lbl, vix_imp_cls, vix_sgn,
         f"VIX {vix_roc5:+.1f}%", abs(vix_roc5) * 0.6,
+        trail_str=_fmt_trail_chain(vix_rv, lambda v: f"{v:.1f}"),
+        spark_vals=vix_rv,
+        daily_row=_mk_daily_row("④", "恐慌指數 VIX", vix_s_info, lambda v: f"{v:.2f}", vix_d_str, vix_d_cls, vix_pos_lbl, vix_pos_cls, vix_imp_lbl, vix_imp_cls),
     )
     l4_items = [m_dxy, m_hy, m_vix]
 
     # Link 5 metrics: BTC, NQ=F, Gold
-    btc_s = _extract_series_change_and_pos(st_df, "close", cal_days=5, pos_window_days=120)
+    btc_s = _extract_series_change_and_pos(st_df, "close", is_crypto=True, lookback_obs=5, pos_window_days=120)
     btc_pos_lbl, btc_pos_cls = _pos_pill_from_pct(btc_pos120 * 100.0, hi_cls="pos-warn", lo_cls="pos-lo")
     btc_dp = btc_s["delta_pct"] if btc_s["delta_pct"] is not None else 0.0
     if btc_s["delta"] is not None and abs(btc_dp) >= 0.15:
@@ -4513,10 +4782,13 @@ def compute_macro_causal_cycle_forecast(
         "BTC", f"${btc_close:,.0f}", btc_pos_lbl, btc_pos_cls,
         btc_d_str, btc_d_cls, btc_imp_lbl, btc_imp_cls, btc_sgn,
         f"BTC {btc_dp:+.1f}%", abs(btc_dp) * 0.9,
+        trail_str=_fmt_trail_chain(btc_s["trail_vals"], lambda v: f"{v/1000.0:.1f}k"),
+        spark_vals=btc_s["trail_vals"],
+        daily_row=_mk_daily_row("⑤", "BTC現價", btc_s, lambda v: f"${v:,.0f}", btc_d_str, btc_d_cls, btc_pos_lbl, btc_pos_cls, btc_imp_lbl, btc_imp_cls),
     )
     l5_items = [m_btc]
 
-    nq_s = _extract_series_change_and_pos(st_df, "nq_close", cal_days=7, pos_window_days=180)
+    nq_s = _extract_series_change_and_pos(st_df, "nq_close", lookback_obs=5, pos_window_days=180)
     nq_val = nq_s["curr"]
     if nq_val is None and isinstance(comps, dict) and comps.get("NQ=F", {}).get("close") is not None:
         nq_val = float(comps["NQ=F"]["close"])
@@ -4538,13 +4810,16 @@ def compute_macro_causal_cycle_forecast(
                 "納指NQ", f"{nq_val:,.0f}", nq_pos_lbl, nq_pos_cls,
                 nq_d_str, nq_d_cls, nq_imp_lbl, nq_imp_cls, nq_sgn,
                 f"NQ {nq_dp:+.1f}%", abs(nq_dp) * 1.4,
+                trail_str=_fmt_trail_chain(nq_s["trail_vals"], lambda v: f"{v/1000.0:.1f}k"),
+                spark_vals=nq_s["trail_vals"],
+                daily_row=_mk_daily_row("⑤", "納指 NQ=F", nq_s, lambda v: f"{v:,.0f}", nq_d_str, nq_d_cls, nq_pos_lbl, nq_pos_cls, nq_imp_lbl, nq_imp_cls),
             )
         )
 
     if gold_radar is not None:
         gc_val = float(gold_radar.gold_close_lag1)
         g_df = gold_radar.daily_df
-        gc_s = _extract_series_change_and_pos(g_df, "gc_lag1", cal_days=7, pos_window_days=120)
+        gc_s = _extract_series_change_and_pos(g_df, "gc_lag1", lookback_obs=5, pos_window_days=120)
         gc_pos_lbl, gc_pos_cls = _pos_pill_from_pct(gold_pos120 * 100.0, hi_cls="pos-warn", lo_cls="pos-lo")
         gc_dp = gc_s["delta_pct"] if gc_s["delta_pct"] is not None else 0.0
         if gc_s["delta"] is not None and abs(gc_dp) >= 0.15:
@@ -4562,6 +4837,9 @@ def compute_macro_causal_cycle_forecast(
                 "黃金", f"${gc_val:,.0f}", gc_pos_lbl, gc_pos_cls,
                 gc_d_str, gc_d_cls, gc_imp_lbl, gc_imp_cls, gc_sgn,
                 f"黃金 {gc_dp:+.1f}%", abs(gc_dp) * 1.1,
+                trail_str=_fmt_trail_chain(gc_s["trail_vals"], lambda v: f"{v:,.0f}"),
+                spark_vals=gc_s["trail_vals"],
+                daily_row=_mk_daily_row("⑤", "黃金 GC=F", gc_s, lambda v: f"${v:,.0f}", gc_d_str, gc_d_cls, gc_pos_lbl, gc_pos_cls, gc_imp_lbl, gc_imp_cls),
             )
         )
 
@@ -4644,6 +4922,53 @@ def compute_macro_causal_cycle_forecast(
         f'</div>'
     )
 
+    # Build open-by-default 5-trading-day comparison table across all 16 indicators
+    tone_row_map = {"imp-bull": "is-bull", "imp-bear": "is-bear", "imp-warn": "is-warn", "imp-flat": "is-flat"}
+    dt_rows_html: List[str] = []
+    for it in all_items:
+        dr = it.get("daily_row")
+        if not dr:
+            continue
+        r_cls = tone_row_map.get(dr["imp_cls"], "is-flat")
+        def _cp_cell(val_s: str, dt_s: str) -> str:
+            if val_s == "—":
+                return '<td class="cdt-cp muted">—</td>'
+            dt_part = f'<span class="cdt-dt">{html.escape(dt_s)}</span>' if dt_s else ""
+            return f'<td class="cdt-cp"><span class="cdt-val">{html.escape(val_s)}</span>{dt_part}</td>'
+        note_html = f'<div class="cdt-note">{html.escape(dr["note_extra"])}</div>' if dr.get("note_extra") else ""
+        dt_rows_html.append(
+            f'<tr class="{r_cls}">'
+            f'<td class="cdt-name"><span class="cdt-step">{html.escape(dr["step_tag"])}</span>{html.escape(dr["name"])}</td>'
+            f'{_cp_cell(dr["cps"][0], dr["cp_dates"][0])}'
+            f'{_cp_cell(dr["cps"][1], dr["cp_dates"][1])}'
+            f'{_cp_cell(dr["cps"][2], dr["cp_dates"][2])}'
+            f'{_cp_cell(dr["cps"][3], dr["cp_dates"][3])}'
+            f'<td class="cdt-delta {dr["delta_cls"]}">{html.escape(dr["delta_str"])}</td>'
+            f'<td class="cdt-pos"><span class="cs-pos-pill {dr["pos_cls"]}">{html.escape(dr["pos_label"])}</span></td>'
+            f'<td class="cdt-imp"><span class="cs-imp {dr["imp_cls"]}">{html.escape(dr["imp_label"])}</span>{note_html}</td>'
+            f'</tr>'
+        )
+    daily_table_html = (
+        f'<details class="chain-daily-drawer" open>'
+        f'<summary>📅 近 5 交易日核心數據逐日變化明細（對比前幾天・漲跌・高位/低位・利多/利空）</summary>'
+        f'<div class="chain-daily-table-wrap">'
+        f'<table class="chain-daily-table">'
+        f'<thead><tr>'
+        f'<th>環節 / 指標</th>'
+        f'<th>5日前 / 2月前</th>'
+        f'<th>2~3日前 / 前月</th>'
+        f'<th>前1日</th>'
+        f'<th>最新 (日期)</th>'
+        f'<th>近幾日漲跌</th>'
+        f'<th>位階</th>'
+        f'<th>狀態與影響 (利多/利空)</th>'
+        f'</tr></thead>'
+        f'<tbody>{"".join(dt_rows_html)}</tbody>'
+        f'</table>'
+        f'</div>'
+        f'</details>'
+    ) if dt_rows_html else ""
+
     return {
         "stage_code": stage_code,
         "stage_label_zh": stage_label_zh,
@@ -4654,6 +4979,7 @@ def compute_macro_causal_cycle_forecast(
         "puzzle_pills": puzzle_pills,
         "front_run_note_zh": front_run_note_zh,
         "delta_overview_html": delta_overview_html,
+        "daily_table_html": daily_table_html,
     }
 
 
@@ -6604,6 +6930,7 @@ def render_top_macro_diff_card_html(
         </div>
         {chain.get('delta_overview_html', '')}
         <div class="chain-5-grid">{chain_steps_html}</div>
+        {chain.get('daily_table_html', '')}
         <div class="fwd-body" style="margin-top:7px;">{html.escape(chain['narrative_zh'])}</div>
         <div class="chain-puzzle-row">
           <span class="muted" style="font-size:0.73rem;font-weight:700;">🧩 {html.escape(chain['puzzle_title_zh'])}：</span>

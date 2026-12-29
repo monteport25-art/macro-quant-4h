@@ -160,6 +160,89 @@ EXTRA_CAUSAL_CHAIN_CSS = """
     .cs-imp.imp-bear { color: #f87171; background: rgba(239, 68, 68, 0.13); }
     .cs-imp.imp-warn { color: #fbbf24; background: rgba(245, 158, 11, 0.13); }
     .cs-imp.imp-flat { color: #94a3b8; background: rgba(148, 163, 184, 0.10); }
+    .cs-m-trail {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 4px;
+      margin-top: 2px;
+      padding-top: 2px;
+      border-top: 1px dashed rgba(148, 163, 184, 0.16);
+      font-size: 0.58rem;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+    }
+    .cs-trail-txt {
+      color: #94a3b8;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .cs-spark { flex-shrink: 0; display: block; }
+    .chain-daily-drawer {
+      margin-top: 8px;
+      background: rgba(8, 12, 20, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.24);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.74rem;
+      color: var(--cyan);
+    }
+    .chain-daily-drawer summary {
+      cursor: pointer;
+      font-weight: 700;
+      user-select: none;
+    }
+    .chain-daily-table-wrap {
+      overflow-x: auto;
+      margin-top: 6px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+    }
+    .chain-daily-table {
+      width: 100%;
+      min-width: 720px;
+      border-collapse: collapse;
+      font-size: 0.71rem;
+      color: #e2e8f0;
+      font-variant-numeric: tabular-nums;
+    }
+    .chain-daily-table th {
+      background: #0f172a;
+      color: var(--muted);
+      font-weight: 700;
+      padding: 5px 7px;
+      text-align: left;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--border);
+    }
+    .chain-daily-table td {
+      padding: 4px 7px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    .chain-daily-table tr:last-child td { border-bottom: none; }
+    .chain-daily-table tr.is-bull td:first-child { border-left: 2px solid var(--green); }
+    .chain-daily-table tr.is-bear td:first-child { border-left: 2px solid var(--red); }
+    .chain-daily-table tr.is-warn td:first-child { border-left: 2px solid var(--amber); }
+    .chain-daily-table tr.is-flat td:first-child { border-left: 2px solid #475569; }
+    .chain-daily-table tr.is-bull { background: rgba(16, 185, 129, 0.04); }
+    .chain-daily-table tr.is-bear { background: rgba(239, 68, 68, 0.04); }
+    .chain-daily-table tr.is-warn { background: rgba(245, 158, 11, 0.04); }
+    .cdt-name { font-weight: 700; color: #f8fafc; }
+    .cdt-step {
+      display: inline-block;
+      margin-right: 4px;
+      color: var(--cyan);
+      font-weight: 800;
+    }
+    .cdt-cp { text-align: right; }
+    .cdt-val { display: block; color: #e2e8f0; font-weight: 600; }
+    .cdt-dt { display: block; font-size: 0.60rem; color: #64748b; font-weight: 400; }
+    .cdt-delta { font-weight: 700; }
+    .cdt-note { font-size: 0.60rem; color: #fbbf24; margin-top: 1px; white-space: normal; }
 """
 
 ORIGINAL_CSS = ORIGINAL_CSS + EXTRA_CAUSAL_CHAIN_CSS
