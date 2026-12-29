@@ -43,12 +43,25 @@ TW_TZ = timezone(timedelta(hours=8))
 NY_TZ_NAME = "America/New_York"
 
 SYMBOL = "BTCUSDT"
+ETH_SYMBOL = "ETHUSDT"
 BASE_DIR = Path(__file__).resolve().parent
 CACHE_DIR = BASE_DIR / ".cache" / "candles_btc"
+ETH_CACHE_DIR = BASE_DIR / ".cache" / "candles_eth"
 
-# Verified B-version Golden Main parameters
+# Portfolio independent sub-account allocation (50% BTC / 50% ETH)
+BTC_ALLOC_PCT = float(os.getenv("BTC_ALLOC_PCT", "0.50"))
+ETH_ALLOC_PCT = float(os.getenv("ETH_ALLOC_PCT", "0.50"))
+
+# Verified BTC B-version Golden Main parameters
 CHOP_RISK_PCT = float(os.getenv("CHOP_RISK_PCT", "0.02"))
 BF_RISK_PCT = float(os.getenv("BF_RISK_PCT", "0.06"))
+
+# Verified ETH Old V1 parameters (Tight A <=1.2% + Chop C 3R + EMA20 anti-falling-knife)
+ETH_CHOP_RISK_PCT = float(os.getenv("ETH_CHOP_RISK_PCT", "0.02"))
+ETH_BF_RISK_PCT = float(os.getenv("ETH_BF_RISK_PCT", "0.03"))
+ETH_EXP_RISK_PCT = float(os.getenv("ETH_EXP_RISK_PCT", "0.025"))
+ETH_CHOP_TP_R = 3.0
+
 MAX_LEVERAGE = float(os.getenv("MAX_LEVERAGE", "20.0"))
 MAKER_FEE = 0.0002          # 0.02% limit TP
 TAKER_FEE = 0.0005          # 0.05% market / SL
@@ -124,9 +137,11 @@ def _fetch_binance_klines_paginated(
     target_bars: int,
     bar_ms: int,
     cache_name: str,
+    symbol: str = SYMBOL,
+    cache_dir: Path = CACHE_DIR,
 ) -> pd.DataFrame:
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_path = CACHE_DIR / f"BTCUSDT_{cache_name}.csv"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_path = cache_dir / f"{symbol}_{cache_name}.csv"
     now_ms = int(time.time() * 1000)
 
     cached_rows: Dict[int, Tuple[float, float, float, float, float]] = {}
@@ -158,7 +173,7 @@ def _fetch_binance_klines_paginated(
     try:
         for _ in range(max_pages):
             limit = min(1000, max(20, req_bars - len(fetched) + 5))
-            params: Dict[str, Any] = {"symbol": SYMBOL, "interval": interval, "limit": limit}
+            params: Dict[str, Any] = {"symbol": symbol, "interval": interval, "limit": limit}
             if end_time is not None:
                 params["endTime"] = end_time
             data = binance._get("/api/v3/klines", params)
@@ -182,7 +197,7 @@ def _fetch_binance_klines_paginated(
 
     merged = {**cached_rows, **fetched}
     if not merged:
-        raise RuntimeError(f"No settled {interval} klines available for {SYMBOL}")
+        raise RuntimeError(f"No settled {interval} klines available for {symbol}")
 
     keep_ts = sorted(merged.keys())[-max(target_bars, len(merged) if len(merged) <= target_bars + 500 else target_bars + 500):]
     recs = [
@@ -205,21 +220,23 @@ def _fetch_binance_klines_paginated(
     return out
 
 
-def fetch_btc_spot_frames(
+def fetch_spot_frames(
     binance: qx.BinanceSpotClient,
+    symbol: str = SYMBOL,
+    cache_dir: Path = CACHE_DIR,
     n_15m: int = 2500,
     n_4h: int = 1200,
     n_1d: int = 400,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, Optional[Dict[str, Any]]]:
-    """Fetch strictly settled BTCUSDT Spot 15m/4H/1D frames + live active 15m bar."""
-    df_15m = _fetch_binance_klines_paginated(binance, "15m", n_15m, 15 * 60 * 1000, "15m")
-    df_4h = _fetch_binance_klines_paginated(binance, "4h", n_4h, 4 * 3600 * 1000, "4h")
-    df_1d = _fetch_binance_klines_paginated(binance, "1d", n_1d, 24 * 3600 * 1000, "1d")
+    """Fetch strictly settled Spot 15m/4H/1D frames + live active 15m bar for any Binance Spot symbol."""
+    df_15m = _fetch_binance_klines_paginated(binance, "15m", n_15m, 15 * 60 * 1000, "15m", symbol=symbol, cache_dir=cache_dir)
+    df_4h = _fetch_binance_klines_paginated(binance, "4h", n_4h, 4 * 3600 * 1000, "4h", symbol=symbol, cache_dir=cache_dir)
+    df_1d = _fetch_binance_klines_paginated(binance, "1d", n_1d, 24 * 3600 * 1000, "1d", symbol=symbol, cache_dir=cache_dir)
 
     active_15m: Optional[Dict[str, Any]] = None
     try:
         now_ms = int(time.time() * 1000)
-        data = binance._get("/api/v3/klines", {"symbol": SYMBOL, "interval": "15m", "limit": 2})
+        data = binance._get("/api/v3/klines", {"symbol": symbol, "interval": "15m", "limit": 2})
         if isinstance(data, list):
             for b in reversed(data):
                 if int(b[6]) >= now_ms:
@@ -236,6 +253,24 @@ def fetch_btc_spot_frames(
         active_15m = None
 
     return df_15m, df_4h, df_1d, active_15m
+
+
+def fetch_btc_spot_frames(
+    binance: qx.BinanceSpotClient,
+    n_15m: int = 2500,
+    n_4h: int = 1200,
+    n_1d: int = 400,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, Optional[Dict[str, Any]]]:
+    return fetch_spot_frames(binance, symbol=SYMBOL, cache_dir=CACHE_DIR, n_15m=n_15m, n_4h=n_4h, n_1d=n_1d)
+
+
+def fetch_eth_spot_frames(
+    binance: qx.BinanceSpotClient,
+    n_15m: int = 2500,
+    n_4h: int = 1200,
+    n_1d: int = 400,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, Optional[Dict[str, Any]]]:
+    return fetch_spot_frames(binance, symbol=ETH_SYMBOL, cache_dir=ETH_CACHE_DIR, n_15m=n_15m, n_4h=n_4h, n_1d=n_1d)
 
 
 # ==============================================================================
@@ -690,8 +725,8 @@ class PendingEntry:
     signal_id: str
     entry_ts_ms: int
     entry_time_utc: datetime
-    gear: str                # "BIG_FISH" | "CHOP_BOX"
-    strategy: str            # "BF_A12" | "CHOP_METHOD_C"
+    gear: str                # "BIG_FISH" | "CHOP_BOX" | "EXP_RUNNER" | "ETH_V1_CHOP"
+    strategy: str            # "BF_A12" | "CHOP_METHOD_C" | "ETH_V1_BF_A12" | "ETH_V1_CHOP_C3R"
     direction: str           # "LONG" | "SHORT"
     entry_box_id: int        # >= 0 if entered inside dynamic box, else -1
     entry_price: float
@@ -704,6 +739,7 @@ class PendingEntry:
     risk_usd: float
     rr_ratio: Optional[float]
     sl_note: str
+    symbol: str = SYMBOL
 
 
 @dataclass
@@ -743,6 +779,8 @@ class BTCStateSnapshot:
     expectation_mode_label: str = ""
     expectation_reason: str = ""
     expectation_signals: List[Dict[str, str]] = field(default_factory=list)
+    symbol: str = SYMBOL
+    engine_name: str = "BTC 動態平移箱體 × 大魚雷達"
 
 
 def compute_forward_expectation_bias(
@@ -1254,6 +1292,294 @@ def evaluate_btc_state(
         expectation_mode_label=str(exp_info["mode_label"]),
         expectation_reason=str(exp_info["reason"]),
         expectation_signals=list(exp_info["signals"]),
+        symbol=SYMBOL,
+        engine_name="BTC 動態平移箱體 × 大魚雷達",
+    )
+
+
+def evaluate_eth_v1_state(
+    df_15m: pd.DataFrame,
+    df_4h: pd.DataFrame,
+    df_1d: pd.DataFrame,
+    active_15m: Optional[Dict[str, Any]],
+    radar_daily: pd.DataFrame,
+    override_mode: str,
+    is_blackout: bool,
+    now_utc: datetime,
+    sizing_equity: float,
+    has_open_pos: bool,
+    open_pos_dir: str = "",
+    radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
+) -> BTCStateSnapshot:
+    """ETHUSDT Old V1 Champion engine (exact parity with backtest: 2Y +412.9% / 5Y +671.5%).
+
+    Rules:
+      - Shares BTC's Big Fish Radar (market-wide regime gate).
+      - Uses ETH's own 1D EMA20 anti-falling-knife guard and 1D ATR(14) trailing stop.
+      - Big Fish regime: tight A12 (4H S/R + 15m MACD div + vol>=1.2x, raw SL <= 1.2%),
+        no box-outer SL widening, 100% uncapped runner (+2R BE + 3.5x 1D ATR trail), risk 3%.
+      - Chop regime:
+          * If Forward Expectation Bias Lock is active (BEARISH / BULLISH):
+            lock to expectation-aligned side only, allow Method C or tight 15m M6 (<=1.2%),
+            uncapped runner (+2R BE + 3.5x 1D ATR trail), risk 2.5%.
+          * If NEUTRAL: exact V1 Chop Method C (48h 15m MACD div + 4H 2B/1-2-3),
+            tight original SL + fixed 3R limit TP, risk 2%.
+    """
+    idx15 = df_15m.index
+    bfl15, bfs15 = align_radar_to_index(idx15, pd.Timedelta(minutes=15), radar_daily, override_mode)
+    ab15 = align_1d_above_ema(idx15, pd.Timedelta(minutes=15), df_1d, 20)
+    atr1d_15 = align_daily_atr_to_bars(idx15, pd.Timedelta(minutes=15), df_1d)
+
+    t_last = len(df_15m) - 1
+    last_bar_open = idx15[t_last].to_pydatetime()
+    last_bar_close = last_bar_open + timedelta(minutes=15)
+    last_close = float(df_15m["close"].iloc[t_last])
+    live_price = float(active_15m["close"]) if active_15m else last_close
+    last_a1d = float(atr1d_15[t_last]) if math.isfinite(atr1d_15[t_last]) else float(last_close * 0.05)
+
+    c1_arr = df_1d["close"].to_numpy(dtype=np.float64)
+    ema20_arr = compute_ema(c1_arr, 20)
+    last_1d_close = float(c1_arr[-1])
+    ema20_1d = float(ema20_arr[-1]) if np.isfinite(ema20_arr[-1]) else last_1d_close
+    above_ema20 = last_1d_close >= ema20_1d
+
+    cur_bfl = bool(bfl15[t_last])
+    cur_bfs = bool(bfs15[t_last])
+    if cur_bfl and not cur_bfs:
+        gear_code, in_bf, bf_dir = "BIG_FISH_LONG", True, 1
+    elif cur_bfs and not cur_bfl:
+        gear_code, in_bf, bf_dir = "BIG_FISH_SHORT", True, -1
+    else:
+        gear_code, in_bf, bf_dir = "CHOP_HARVEST", False, 0
+
+    exp_info = compute_forward_expectation_bias(radar_snap, above_ema20)
+    exp_bias = str(exp_info["bias"])
+
+    all_m6 = generate_mtf_15m_div_events(df_15m, df_4h, vol_mult=1.2, dif_ratio=0.92, min_stop_pct=0.006)
+    e4_2b = generate_4h_vic_events(df_4h, StrategyMode.ONLY_2B)
+    e4_123 = generate_4h_vic_events(df_4h, StrategyMode.ONLY_123)
+    m2b = map_4h_events_to_15m(df_15m, df_4h, e4_2b, "HTF_4H_2B")
+    m123 = map_4h_events_to_15m(df_15m, df_4h, e4_123, "HTF_4H_123")
+
+    def _bf_ok(e: SignalEvent) -> bool:
+        i = e.bar_index
+        if e.direction == 1 and bfl15[i] and not bfs15[i]:
+            return bool(ab15[i])
+        if e.direction == -1 and bfs15[i] and not bfl15[i]:
+            return True
+        return False
+
+    bf_a12 = [e for e in all_m6 if _bf_ok(e) and (e.risk_dist / e.entry_price <= BF_MAX_RAW_SL_PCT)]
+    chop_m6 = [e for e in all_m6 if not bool(bfl15[e.bar_index] ^ bfs15[e.bar_index])]
+    chop_htf = [e for e in (m2b + m123) if not bool(bfl15[e.bar_index] ^ bfs15[e.bar_index])]
+
+    lookback = max(0, t_last - ARM_WINDOW_15M_BARS)
+    recent_list: List[Dict[str, Any]] = []
+    for e in sorted(
+        [x for x in (bf_a12 + chop_m6 + chop_htf) if x.bar_index >= lookback],
+        key=lambda x: x.bar_index,
+        reverse=True,
+    )[:8]:
+        ts_c = idx15[e.bar_index].to_pydatetime() + timedelta(minutes=15)
+        recent_list.append({
+            "time_tw": fmt_tw(ts_c),
+            "type": e.signal_type,
+            "dir": "LONG" if e.direction == 1 else "SHORT",
+            "price": round(e.entry_price, 2),
+            "orig_sl": round(e.stop_loss, 2),
+            "sl_pct": round(e.risk_dist / e.entry_price * 100.0, 2),
+        })
+
+    bar_age_min = (now_utc - last_bar_close).total_seconds() / 60.0
+    is_fresh_bar = bar_age_min <= MAX_ENTRY_BAR_AGE_MIN
+    is_hol = is_us_holiday_thin_liquidity(now_utc)
+
+    pending: Optional[PendingEntry] = None
+    action = "WAIT"
+    reason = ""
+
+    if has_open_pos:
+        action = "HOLD"
+        reason = f"目前持有 ETH {open_pos_dir} 倉位，嚴格依照緊貼止損／+2R 保本／3.5x 日ATR 追蹤管理中。"
+    elif is_blackout:
+        action = "BLACKOUT"
+        reason = "重磅美元數據鎖倉中（公布前 2 小時～後 1 小時），ETH 暫停開新單防插針。"
+    elif is_hol:
+        action = "HOLIDAY"
+        reason = "聖誕／元旦美股休市低流動性期間，ETH 暫停開新單。"
+    elif not is_fresh_bar:
+        reason = f"最新已收盤 15m K 線距今 {bar_age_min:.0f} 分鐘（超過 {MAX_ENTRY_BAR_AGE_MIN:.0f} 分鐘新鮮度），僅供參考不追單。"
+    elif in_bf:
+        latest_bf = next((e for e in reversed(bf_a12) if e.bar_index == t_last), None)
+        if latest_bf is not None:
+            d = latest_bf.direction
+            entry = latest_bf.entry_price * (1.0 + d * SLIPPAGE_PCT)
+            sl = latest_bf.stop_loss
+            qty, notional, eff_lev, risk_usd = calc_position_size(sizing_equity, ETH_BF_RISK_PCT, entry, sl)
+            if qty > 0.0:
+                ts_ms = int(last_bar_open.timestamp() * 1000)
+                d_str = "LONG" if d == 1 else "SHORT"
+                action = d_str
+                reason = f"ETH V1 觸發大魚 {d_str}（緊貼 15m 壓力/支撐，停損 {abs(entry-sl)/entry*100:.2f}% ≤ 1.2%），100% 長抱不設止盈。"
+                pending = PendingEntry(
+                    signal_id=f"ETH_{ts_ms}_V1BF_{d_str}",
+                    entry_ts_ms=ts_ms,
+                    entry_time_utc=last_bar_close,
+                    gear="BIG_FISH",
+                    strategy="ETH_V1_BF_A12",
+                    direction=d_str,
+                    entry_box_id=-1,
+                    entry_price=entry,
+                    initial_sl=sl,
+                    take_profit=None,
+                    risk_pct=ETH_BF_RISK_PCT,
+                    qty=qty,
+                    notional_usd=notional,
+                    leverage=eff_lev,
+                    risk_usd=risk_usd,
+                    rr_ratio=None,
+                    sl_note="ETH V1 緊貼壓力/支撐窄停損（≤1.2%，+2R保本＋3.5x日ATR長抱）",
+                    symbol=ETH_SYMBOL,
+                )
+        else:
+            if bf_dir == 1 and not above_ema20:
+                reason = "共用 BTC 大魚多燈亮起，但 ETH 日線收盤仍在 EMA20 下方（防接飛刀啟動，暫不開多）。"
+            else:
+                reason = f"共用 BTC 大魚 {'多' if bf_dir == 1 else '空'} 燈亮起，ETH 等待 4H 壓力/支撐位出現緊貼 15m 背離（原始止損 ≤ 1.2%）。"
+    elif exp_bias in ("BEARISH", "BULLISH"):
+        want_d = -1 if exp_bias == "BEARISH" else 1
+        d_str = "SHORT" if want_d == -1 else "LONG"
+        m6_recent_dirs = {e.direction for e in chop_m6 if e.bar_index >= lookback}
+        htf_same = [e for e in chop_htf if e.bar_index == t_last and e.direction == want_d]
+        m6_same = [e for e in chop_m6 if e.bar_index == t_last and e.direction == want_d and (e.risk_dist / e.entry_price <= BF_MAX_RAW_SL_PCT)]
+
+        cand_exp: Optional[SignalEvent] = None
+        if htf_same and want_d in m6_recent_dirs:
+            cand_exp = next((e for e in htf_same if "2B" in e.signal_type), htf_same[0])
+        elif m6_same:
+            cand_exp = m6_same[-1]
+
+        if cand_exp is not None:
+            entry = cand_exp.entry_price * (1.0 + want_d * SLIPPAGE_PCT)
+            sl = cand_exp.stop_loss
+            qty, notional, eff_lev, risk_usd = calc_position_size(sizing_equity, ETH_EXP_RISK_PCT, entry, sl)
+            if qty > 0.0:
+                ts_ms = int(last_bar_open.timestamp() * 1000)
+                action = d_str
+                strat_code = "ETH_EXP_BEAR_A12" if want_d == -1 else "ETH_EXP_BULL_A12"
+                reason = f"前瞻預期鎖觸發 ETH V1 {d_str}（{cand_exp.signal_type}，緊貼止損 {abs(entry-sl)/entry*100:.2f}%），不設止盈長抱。"
+                pending = PendingEntry(
+                    signal_id=f"ETH_{ts_ms}_EXP_{d_str}",
+                    entry_ts_ms=ts_ms,
+                    entry_time_utc=last_bar_close,
+                    gear="EXP_RUNNER",
+                    strategy=strat_code,
+                    direction=d_str,
+                    entry_box_id=-1,
+                    entry_price=entry,
+                    initial_sl=sl,
+                    take_profit=None,
+                    risk_pct=ETH_EXP_RISK_PCT,
+                    qty=qty,
+                    notional_usd=notional,
+                    leverage=eff_lev,
+                    risk_usd=risk_usd,
+                    rr_ratio=None,
+                    sl_note="ETH 前瞻預期鎖緊貼窄停損（+2R保本＋3.5x日ATR長抱）",
+                    symbol=ETH_SYMBOL,
+                )
+        else:
+            block_zh = "已封鎖做多" if want_d == -1 else "已封鎖做空"
+            reason = (
+                f"🎯 ETH 前瞻預期鎖【只准{'做空' if want_d==-1 else '做多'}】生效中（{block_zh}）｜"
+                f"等待 4H 壓力/支撐出現緊貼 15m MACD 背離（止損 ≤ 1.2%）或 48h 雙重確認（Method C）進場。"
+            )
+    else:
+        m6_recent_dirs = {e.direction for e in chop_m6 if e.bar_index >= lookback}
+        htf_now = [e for e in chop_htf if e.bar_index == t_last]
+        m6_now = [e for e in chop_m6 if e.bar_index == t_last]
+        cand: Optional[SignalEvent] = None
+        if htf_now and len({e.direction for e in htf_now}) == 1:
+            e_h = next((e for e in htf_now if "2B" in e.signal_type), htf_now[0])
+            if e_h.direction in m6_recent_dirs:
+                cand = e_h
+        elif m6_now and any(h.direction == m6_now[-1].direction for h in chop_htf if h.bar_index >= lookback):
+            cand = m6_now[-1]
+
+        if cand is not None:
+            d = cand.direction
+            entry = cand.entry_price * (1.0 + d * SLIPPAGE_PCT)
+            sl = cand.stop_loss
+            sd = abs(entry - sl)
+            tp = entry + d * ETH_CHOP_TP_R * sd
+            if sd > 0.0 and ((d == 1 and sl < entry) or (d == -1 and sl > entry)):
+                qty, notional, eff_lev, risk_usd = calc_position_size(sizing_equity, ETH_CHOP_RISK_PCT, entry, sl)
+                if qty > 0.0:
+                    ts_ms = int(last_bar_open.timestamp() * 1000)
+                    d_str = "LONG" if d == 1 else "SHORT"
+                    action = d_str
+                    reason = f"ETH V1 震盪觸發雙重確認 {d_str}（固定 3R 止盈 ${tp:,.2f}）。"
+                    pending = PendingEntry(
+                        signal_id=f"ETH_{ts_ms}_V1CHOP_{d_str}",
+                        entry_ts_ms=ts_ms,
+                        entry_time_utc=last_bar_close,
+                        gear="ETH_V1_CHOP",
+                        strategy="ETH_V1_CHOP_C3R",
+                        direction=d_str,
+                        entry_box_id=-1,
+                        entry_price=entry,
+                        initial_sl=sl,
+                        take_profit=tp,
+                        risk_pct=ETH_CHOP_RISK_PCT,
+                        qty=qty,
+                        notional_usd=notional,
+                        leverage=eff_lev,
+                        risk_usd=risk_usd,
+                        rr_ratio=ETH_CHOP_TP_R,
+                        sl_note="ETH V1 緊貼原始停損・3R 限價止盈",
+                        symbol=ETH_SYMBOL,
+                    )
+        else:
+            reason = "ETH V1 震盪待機中，等待 48h 內同時出現 15m MACD 背離＋4H 2B/1-2-3 雙重確認（固定 3R）。"
+
+    return BTCStateSnapshot(
+        last_bar_open_utc=last_bar_open,
+        last_bar_close_utc=last_bar_close,
+        last_close=last_close,
+        live_price=live_price,
+        last_1d_close=last_1d_close,
+        ema20_1d=ema20_1d,
+        above_ema20_1d=above_ema20,
+        atr_1d=last_a1d,
+        gear_code=gear_code,
+        in_bf_regime=in_bf,
+        bf_dir=bf_dir,
+        radar_override=override_mode,
+        box_active=False,
+        box_id=-1,
+        box_lo=None,
+        box_hi=None,
+        box_width_pct=None,
+        box_pos_pct=None,
+        days_since_last_box=-1,
+        last_box_end="—",
+        recent_boxes=[],
+        action=action,
+        action_reason=reason,
+        pending_entry=pending,
+        recent_signals=recent_list,
+        bfl_15m=bfl15,
+        bfs_15m=bfs15,
+        box_act_15m=np.zeros(len(df_15m), dtype=bool),
+        box_id_15m=np.full(len(df_15m), -1, dtype=np.int64),
+        atr_1d_15m=atr1d_15,
+        expectation_bias=exp_bias,
+        expectation_votes=str(exp_info["votes"]),
+        expectation_mode_label=str(exp_info["mode_label"]),
+        expectation_reason=str(exp_info["reason"]),
+        expectation_signals=list(exp_info["signals"]),
+        symbol=ETH_SYMBOL,
+        engine_name="ETH 舊版 V1（緊貼A + 震盪C 3R）",
     )
 
 
@@ -1292,14 +1618,19 @@ def _cum_realized(rows: List[Dict[str, str]]) -> float:
     return tot
 
 
+def _price_fmt(val: float, symbol: str) -> str:
+    return f"{val:.2f}" if symbol == ETH_SYMBOL else f"{val:.1f}"
+
+
 def reconcile_btc_ledger(
     rows: List[Dict[str, str]],
     df_15m: pd.DataFrame,
     active_15m: Optional[Dict[str, Any]],
     snap: BTCStateSnapshot,
     now_utc: datetime,
+    target_symbol: str = SYMBOL,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
-    """Replay settled 15m bars (+ active bar) to manage BE, 3.5x 1D ATR trail, TP, SL, and RADAR_FLIP."""
+    """Replay settled 15m bars (+ active bar) for `target_symbol` ONLY (independent sub-account ledger)."""
     newly_closed: List[Dict[str, str]] = []
     open_ts_ns = df_15m.index.as_unit("ns").asi8
     highs = df_15m["high"].to_numpy(dtype=np.float64)
@@ -1309,6 +1640,9 @@ def reconcile_btc_ledger(
 
     for r in rows:
         if r.get("status") != "OPEN":
+            continue
+        row_sym = (r.get("symbol") or SYMBOL).strip().upper()
+        if row_sym != target_symbol.upper():
             continue
         try:
             d = 1 if r["direction"] == "LONG" else -1
@@ -1344,7 +1678,7 @@ def reconcile_btc_ledger(
                 exit_info = (bar_ts, cur_sl, rsn, False)
                 break
 
-            # 2) Opposite Big Fish Radar flip (for BF runners)
+            # 2) Opposite Big Fish Radar flip (for BF / EXP runners)
             if is_bf:
                 bfl_t = bool(snap.bfl_15m[t]) if t < len(snap.bfl_15m) else False
                 bfs_t = bool(snap.bfs_15m[t]) if t < len(snap.bfs_15m) else False
@@ -1352,13 +1686,13 @@ def reconcile_btc_ledger(
                     exit_info = (bar_ts, bar_cl, "RADAR_FLIP", False)
                     break
 
-            # 3) Chop box TP hit (limit order)
+            # 3) Fixed TP hit (limit order: Chop Box TP or ETH V1 3R TP)
             if (not is_bf) and tp_val is not None:
                 if (d == 1 and bar_hi >= tp_val) or (d == -1 and bar_lo <= tp_val):
                     exit_info = (bar_ts, tp_val, "TP", True)
                     break
 
-            # 4) Update best extreme, +2R BE (after box break if entered in box), & 3.5x 1D ATR trail
+            # 4) Update best extreme, +2R BE (immediately when entry_box_id == -1, else after box break), & 3.5x 1D ATR trail
             if is_bf:
                 best_px = max(best_px, bar_hi) if d == 1 else min(best_px, bar_lo)
                 act_t = bool(snap.box_act_15m[t]) if t < len(snap.box_act_15m) else False
@@ -1386,8 +1720,8 @@ def reconcile_btc_ledger(
             elif is_bf:
                 best_px = max(best_px, a_hi) if d == 1 else min(best_px, a_lo)
 
-        r["current_sl"] = f"{cur_sl:.1f}"
-        r["extreme_price"] = f"{best_px:.1f}"
+        r["current_sl"] = _price_fmt(cur_sl, row_sym)
+        r["extreme_price"] = _price_fmt(best_px, row_sym)
         r["be_done"] = "1" if be_done else "0"
         r["last_updated_tw"] = now_tw
 
@@ -1400,7 +1734,7 @@ def reconcile_btc_ledger(
             r_mult = (net / risk_usd) if risk_usd > 0.0 else 0.0
             r["status"] = "CLOSED"
             r["exit_time_tw"] = fmt_tw(ex_ts)
-            r["exit_price"] = f"{exec_ex:.1f}"
+            r["exit_price"] = _price_fmt(exec_ex, row_sym)
             r["fee_usd"] = f"{fee:.2f}"
             r["realized_pnl_usd"] = f"{net:.2f}"
             r["realized_r"] = f"{r_mult:+.2f}"
@@ -1418,7 +1752,8 @@ def append_new_btc_entry(
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     if pending is None:
         return rows, []
-    if any(r.get("status") == "OPEN" for r in rows):
+    p_sym = (pending.symbol or SYMBOL).strip().upper()
+    if any(r.get("status") == "OPEN" and (r.get("symbol") or SYMBOL).strip().upper() == p_sym for r in rows):
         return rows, []
     if any(r.get("signal_id") == pending.signal_id for r in rows):
         return rows, []
@@ -1428,17 +1763,17 @@ def append_new_btc_entry(
         "recorded_at_tw": fmt_tw(now_utc),
         "entry_time_tw": fmt_tw(pending.entry_time_utc),
         "entry_ts_ms": str(pending.entry_ts_ms),
-        "symbol": SYMBOL,
+        "symbol": p_sym,
         "gear": pending.gear,
         "strategy": pending.strategy,
         "direction": pending.direction,
         "status": "OPEN",
         "entry_box_id": str(pending.entry_box_id),
-        "entry_price": f"{pending.entry_price:.1f}",
-        "initial_sl": f"{pending.initial_sl:.1f}",
-        "current_sl": f"{pending.initial_sl:.1f}",
-        "take_profit": f"{pending.take_profit:.1f}" if pending.take_profit is not None else "",
-        "extreme_price": f"{pending.entry_price:.1f}",
+        "entry_price": _price_fmt(pending.entry_price, p_sym),
+        "initial_sl": _price_fmt(pending.initial_sl, p_sym),
+        "current_sl": _price_fmt(pending.initial_sl, p_sym),
+        "take_profit": _price_fmt(pending.take_profit, p_sym) if pending.take_profit is not None else "",
+        "extreme_price": _price_fmt(pending.entry_price, p_sym),
         "be_done": "0",
         "qty": f"{pending.qty:.6f}",
         "notional_usd": f"{pending.notional_usd:.2f}",
@@ -1458,10 +1793,12 @@ def append_new_btc_entry(
     return rows, [dict(row)]
 
 
-def compute_btc_ledger_stats(rows: List[Dict[str, str]], base_capital: float, live_price: float) -> Dict[str, Any]:
-    closed = [r for r in rows if r.get("status") == "CLOSED"]
-    open_rows = [r for r in rows if r.get("status") == "OPEN"]
-    realized = _cum_realized(rows)
+def compute_symbol_ledger_stats(rows: List[Dict[str, str]], symbol: str, base_capital: float, live_price: float) -> Dict[str, Any]:
+    sym_u = symbol.strip().upper()
+    sym_rows = [r for r in rows if (r.get("symbol") or SYMBOL).strip().upper() == sym_u]
+    closed = [r for r in sym_rows if r.get("status") == "CLOSED"]
+    open_rows = [r for r in sym_rows if r.get("status") == "OPEN"]
+    realized = _cum_realized(sym_rows)
     wins = sum(1 for r in closed if float(r.get("realized_pnl_usd") or 0.0) > 0.0)
     wr = (wins / len(closed) * 100.0) if closed else 0.0
 
@@ -1483,6 +1820,7 @@ def compute_btc_ledger_stats(rows: List[Dict[str, str]], base_capital: float, li
     closed_eq = max(0.0, base_capital + realized)
     mtm_eq = max(0.0, closed_eq + open_upnl)
     return {
+        "symbol": sym_u,
         "base_capital": base_capital,
         "closed_equity": closed_eq,
         "mtm_equity": mtm_eq,
@@ -1493,4 +1831,28 @@ def compute_btc_ledger_stats(rows: List[Dict[str, str]], base_capital: float, li
         "win_count": wins,
         "win_rate": wr,
         "open_pos": open_pos,
+    }
+
+
+def compute_btc_ledger_stats(rows: List[Dict[str, str]], base_capital: float, live_price: float) -> Dict[str, Any]:
+    return compute_symbol_ledger_stats(rows, SYMBOL, base_capital, live_price)
+
+
+def compute_portfolio_stats(btc_stats: Dict[str, Any], eth_stats: Dict[str, Any]) -> Dict[str, Any]:
+    base_cap = float(btc_stats["base_capital"]) + float(eth_stats["base_capital"])
+    realized = float(btc_stats["realized_pnl"]) + float(eth_stats["realized_pnl"])
+    open_upnl = float(btc_stats["open_upnl"]) + float(eth_stats["open_upnl"])
+    closed_cnt = int(btc_stats["closed_count"]) + int(eth_stats["closed_count"])
+    win_cnt = int(btc_stats["win_count"]) + int(eth_stats["win_count"])
+    wr = (win_cnt / closed_cnt * 100.0) if closed_cnt > 0 else 0.0
+    return {
+        "base_capital": base_cap,
+        "closed_equity": float(btc_stats["closed_equity"]) + float(eth_stats["closed_equity"]),
+        "mtm_equity": float(btc_stats["mtm_equity"]) + float(eth_stats["mtm_equity"]),
+        "realized_pnl": realized,
+        "open_upnl": open_upnl,
+        "closed_count": closed_cnt,
+        "win_count": win_cnt,
+        "win_rate": wr,
+        "open_count": int(btc_stats["open_pos"] is not None) + int(eth_stats["open_pos"] is not None),
     }

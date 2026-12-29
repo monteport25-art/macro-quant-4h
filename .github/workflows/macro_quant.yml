@@ -1,4 +1,4 @@
-name: BTC Dynamic Box & Macro Quant v3
+name: BTC + ETH Dual-Engine Macro Quant v3
 
 on:
   schedule:
@@ -56,11 +56,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run BTC Dynamic Box & Big Fish Engine v3
+      - name: Run BTC + ETH Dual-Engine & Big Fish Engine v3
         env:
           BASE_CAPITAL_USD: "300"
+          BTC_ALLOC_PCT: "0.50"
+          ETH_ALLOC_PCT: "0.50"
           CHOP_RISK_PCT: "0.02"
           BF_RISK_PCT: "0.06"
+          ETH_CHOP_RISK_PCT: "0.02"
+          ETH_BF_RISK_PCT: "0.03"
+          ETH_EXP_RISK_PCT: "0.025"
           EXIT_GEAR_OVERRIDE: ${{ (github.event_name == 'workflow_dispatch' && inputs.exit_gear) || vars.EXIT_GEAR_OVERRIDE || 'AUTO' }}
           EVENT_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.source == 'cron' && 'schedule' || github.event_name }}
           PAGES_URL: ${{ vars.PAGES_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}

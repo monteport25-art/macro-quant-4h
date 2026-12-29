@@ -342,10 +342,59 @@ def _gear_zh(code: str) -> tuple[str, str]:
 # Full Original War Room HTML Dashboard (BTC-ONLY Entries + All Original Panels)
 # ==============================================================================
 
+def _render_expectation_panel_html(snap: bbe.BTCStateSnapshot, panel_id: str, esc_fn) -> str:
+    exp_cls_map = {"BEARISH": ("bias-bear", "badge-red", "🐻"), "BULLISH": ("bias-bull", "badge-green", "🐂"), "NEUTRAL": ("", "badge-slate", "⚖️")}
+    eb_panel_cls, eb_badge_cls, eb_icon = exp_cls_map.get(snap.expectation_bias, ("", "badge-slate", "⚖️"))
+    exp_chips_html = "".join(
+        f'<span class="exp-sig-chip"><span class="badge {esc_fn(s["badge_cls"])}" style="font-size:0.65rem;padding:1px 6px;">{esc_fn(s["tone_zh"])}</span>'
+        f'<strong>{esc_fn(s["name"])}</strong> <span class="muted">{esc_fn(s["value"])}</span></span>'
+        for s in snap.expectation_signals
+    )
+    return f"""
+      <div class="exp-bias-panel {eb_panel_cls}" id="{esc_fn(panel_id)}">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <strong>🎯 前瞻預期偏向鎖：</strong>
+            <span class="badge {eb_badge_cls}">{eb_icon} {esc_fn(snap.expectation_mode_label or snap.expectation_bias)}</span>
+          </div>
+          <span class="pill" style="font-size:0.70rem;padding:2px 8px;">{esc_fn(snap.expectation_votes)}</span>
+        </div>
+        <div style="font-size:0.78rem;color:#e2e8f0;margin-top:6px;line-height:1.5;">{esc_fn(snap.expectation_reason)}</div>
+        <div class="exp-sig-chips">{exp_chips_html}</div>
+      </div>"""
+
+
+def _render_pos_detail_html(sym_short: str, op: Optional[Dict[str, Any]], pe: Optional[bbe.PendingEntry], dec: int, esc_fn) -> str:
+    fmt = (lambda v: f"${v:,.2f}") if dec == 2 else (lambda v: f"${v:,.1f}")
+    if op is not None:
+        d_zh = "做多 LONG" if op["direction"] == "LONG" else "做空 SHORT"
+        tp_s = fmt(float(op["take_profit"])) if op.get("take_profit") else "不設上限（長抱）"
+        be_note = "已拉保本/移動止損" if op.get("be_done") == "1" else ("破箱後 +2R 保本" if sym_short == "BTC" else "+2R 保本 / 3.5x 日ATR")
+        return f"""
+        <div class="kpi-row" style="margin-top:10px;">
+          <div class="kpi"><div class="k-lbl">{sym_short} 持倉方向</div><div class="k-val cyan">{d_zh}</div><div class="muted">{esc_fn(op['strategy'])}</div></div>
+          <div class="kpi"><div class="k-lbl">進場價 / 當前止損</div><div class="k-val">{fmt(float(op['entry_price']))}</div><div class="muted">止損 {fmt(float(op['current_sl']))}</div></div>
+          <div class="kpi"><div class="k-lbl">止盈目標</div><div class="k-val">{tp_s}</div><div class="muted">{be_note}</div></div>
+          <div class="kpi"><div class="k-lbl">即時浮動損益</div><div class="k-val {'pos' if op['upnl_usd']>=0 else 'neg'}">${op['upnl_usd']:+.2f}</div><div class="muted">{op['upnl_r']:+.2f}R ｜ {float(op['qty']):.5f} {sym_short}</div></div>
+        </div>"""
+    if pe is not None:
+        return f"""
+        <div class="kpi-row" style="margin-top:10px;">
+          <div class="kpi"><div class="k-lbl">{sym_short} 新開倉方向</div><div class="k-val {'pos' if pe.direction=='LONG' else 'neg'}">{'做多' if pe.direction=='LONG' else '做空'}</div><div class="muted">{esc_fn(pe.strategy)}</div></div>
+          <div class="kpi"><div class="k-lbl">進場 / 初始止損</div><div class="k-val">{fmt(pe.entry_price)}</div><div class="muted">止損 {fmt(pe.initial_sl)}</div></div>
+          <div class="kpi"><div class="k-lbl">止盈目標</div><div class="k-val">{fmt(pe.take_profit) if pe.take_profit else '不設上限長抱'}</div><div class="muted">{esc_fn(pe.sl_note)}</div></div>
+          <div class="kpi"><div class="k-lbl">建議倉位</div><div class="k-val cyan">{pe.qty:.5f} {sym_short}</div><div class="muted">風險 {pe.risk_pct*100:.1f}% (${pe.risk_usd:,.2f})</div></div>
+        </div>"""
+    return ""
+
+
 def generate_html_report(
     now_utc: datetime,
     snap: bbe.BTCStateSnapshot,
-    stats: Dict[str, Any],
+    eth_snap: bbe.BTCStateSnapshot,
+    btc_stats: Dict[str, Any],
+    eth_stats: Dict[str, Any],
+    port_stats: Dict[str, Any],
     ledger_rows: List[Dict[str, str]],
     macro_snap: MacroSnapshot,
     radar_snap: qx.SpatiotemporalRadarSnapshot,
@@ -359,36 +408,48 @@ def generate_html_report(
     esc = html.escape
     updated_tw = fmt_tw(now_utc)
     latest_bar_tw = fmt_tw(snap.last_bar_close_utc)
+    eth_latest_bar_tw = fmt_tw(eth_snap.last_bar_close_utc)
     gear_txt, gear_cls = _gear_zh(snap.gear_code)
 
-    # Top callout banner (exact original callout classes)
-    op = stats["open_pos"]
+    # Top callout banner (combined BTC + ETH status)
+    btc_op = btc_stats["open_pos"]
+    eth_op = eth_stats["open_pos"]
+    new_entries = [p for p in (snap.pending_entry, eth_snap.pending_entry) if p is not None]
+    open_items = [(s, o, d) for s, o, d in (("BTC", btc_op, 1), ("ETH", eth_op, 2)) if o is not None]
     if blackout.is_blackout and blackout.active_event:
         ev = blackout.active_event
         unlock_ts_ms = int((ev.event_utc + timedelta(hours=BLACKOUT_AFTER_HOURS)).timestamp() * 1000)
         action_banner_cls = "callout-blackout"
         action_banner_html = (
-            f"🚨 <strong>重磅美元數據鎖倉生效中：</strong>{esc(ev.display_title)}（{esc(ev.event_tw_str)}）— 暫停開新單，"
+            f"🚨 <strong>重磅美元數據鎖倉生效中：</strong>{esc(ev.display_title)}（{esc(ev.event_tw_str)}）— BTC / ETH 暫停開新單，"
             f"預計 <strong id=\"blackout-countdown\" data-unlock-ms=\"{unlock_ts_ms}\">{blackout.minutes_to_unlock} 分鐘</strong>後解除。"
         )
-    elif snap.pending_entry is not None:
-        pe = snap.pending_entry
-        d_zh = "做多" if pe.direction == "LONG" else "做空"
+    elif new_entries:
+        parts = []
+        for pe in new_entries:
+            d_zh = "做多" if pe.direction == "LONG" else "做空"
+            s_lbl = "ETH" if pe.symbol == bbe.ETH_SYMBOL else "BTC"
+            px_s = f"${pe.entry_price:,.2f}" if s_lbl == "ETH" else f"${pe.entry_price:,.1f}"
+            sl_s = f"${pe.initial_sl:,.2f}" if s_lbl == "ETH" else f"${pe.initial_sl:,.1f}"
+            parts.append(f"{s_lbl} {d_zh} @ <strong>{px_s}</strong>（止損 {sl_s} · 風險 {pe.risk_pct*100:.1f}% = ${pe.risk_usd:,.2f}）")
         action_banner_cls = "callout-action"
-        action_banner_html = (
-            f"🎯 <strong>BTC 新進場訊號（{esc(pe.strategy)}）：</strong>{d_zh} @ <strong>${pe.entry_price:,.1f}</strong> ｜ "
-            f"箱體外止損 <strong>${pe.initial_sl:,.1f}</strong> ｜ 倉位 <strong>{pe.qty:.5f} BTC</strong>（風險 {pe.risk_pct*100:.0f}% = ${pe.risk_usd:,.2f}）"
-        )
-    elif op is not None:
-        d_zh = "做多" if op["direction"] == "LONG" else "做空"
+        action_banner_html = f"🎯 <strong>新進場訊號：</strong>" + " ｜ ".join(parts)
+    elif open_items:
+        parts = []
+        for s_lbl, o, dec in open_items:
+            d_zh = "做多" if o["direction"] == "LONG" else "做空"
+            px_s = f"${float(o['entry_price']):,.{dec}f}"
+            sl_s = f"${float(o['current_sl']):,.{dec}f}"
+            parts.append(f"{s_lbl} {d_zh} @ {px_s}（止損 {sl_s} · 浮動 <strong>${o['upnl_usd']:+.2f} / {o['upnl_r']:+.2f}R</strong>）")
         action_banner_cls = "callout-hold"
-        action_banner_html = (
-            f"📌 <strong>目前 BTC 持倉管理中：</strong>{d_zh} @ ${float(op['entry_price']):,.1f} ｜ "
-            f"當前止損 ${float(op['current_sl']):,.1f} ｜ 浮動損益 <strong>${op['upnl_usd']:+.2f} ({op['upnl_r']:+.2f}R)</strong>"
-        )
+        action_banner_html = f"📌 <strong>目前持倉管理中：</strong>" + " ｜ ".join(parts)
     else:
         action_banner_cls = "callout-idle"
-        action_banner_html = f"⏸️ <strong>目前無持倉、無新進場訊號：</strong>{esc(snap.action_reason)}"
+        action_banner_html = (
+            f"⏸️ <strong>目前 BTC / ETH 皆無持倉、無新進場訊號</strong>｜"
+            f"<strong>BTC：</strong>{esc(snap.action_reason)} ｜ "
+            f"<strong>ETH：</strong>{esc(eth_snap.action_reason)}"
+        )
 
     # Original top macro diff & next event forecast cards (red/green BTC light chart removed as requested)
     top_macro_diff_html = qx.render_top_macro_diff_card_html(
@@ -508,10 +569,15 @@ def generate_html_report(
 
     # Original interactive calendar (now promoted onto homepage with per-event scenarios)
     interactive_calendar_html = qx.render_interactive_calendar_html(blackout.calendar_items, now_utc, radar=radar_snap)
-    active_dir_map: Dict[str, str] = {"BTC": op["direction"]} if op else {}
+    active_dir_map: Dict[str, str] = {}
+    if btc_op is not None:
+        active_dir_map["BTC"] = btc_op["direction"]
+    if eth_op is not None:
+        active_dir_map["ETH"] = eth_op["direction"]
     coin_catalysts_section_html = qx.render_coin_catalysts_section_html(coin_catalysts, active_dir_map)
     cat_tab_cnt = sum(1 for p in coin_catalysts.profiles.values() if p.has_urgent_72h) if coin_catalysts else 0
     btc_cat_inline = qx.render_coin_catalyst_inline_html("BTC", coin_catalysts, active_dir_map.get("BTC", ""))
+    eth_cat_inline = qx.render_coin_catalyst_inline_html("ETH", coin_catalysts, active_dir_map.get("ETH", ""))
     system_guide_html = qx.render_system_guide_html()
 
     # BTC-ONLY Main Entry & Dynamic Shifting Box Card (replaces old GOLD/SOL/ETH/bStocks cards)
@@ -550,49 +616,9 @@ def generate_html_report(
         for s in snap.recent_signals
     ) or '<tr><td colspan="5" class="muted" style="text-align:center;">近 48 小時無訊號</td></tr>'
 
-    # Position detail block inside BTC card
-    if op is not None:
-        d_zh = "做多 LONG" if op["direction"] == "LONG" else "做空 SHORT"
-        tp_s = f"${float(op['take_profit']):,.1f}" if op.get("take_profit") else "不設上限（長抱）"
-        pos_detail = f"""
-        <div class="kpi-row" style="margin-top:10px;">
-          <div class="kpi"><div class="k-lbl">BTC 持倉方向</div><div class="k-val cyan">{d_zh}</div><div class="muted">{esc(op['strategy'])}</div></div>
-          <div class="kpi"><div class="k-lbl">進場價 / 當前止損</div><div class="k-val">${float(op['entry_price']):,.1f}</div><div class="muted">止損 ${float(op['current_sl']):,.1f}</div></div>
-          <div class="kpi"><div class="k-lbl">止盈目標</div><div class="k-val">{tp_s}</div><div class="muted">{'已拉保本/移動止損' if op.get('be_done')=='1' else '破箱後 +2R 保本'}</div></div>
-          <div class="kpi"><div class="k-lbl">即時浮動損益</div><div class="k-val {'pos' if op['upnl_usd']>=0 else 'neg'}">${op['upnl_usd']:+.2f}</div><div class="muted">{op['upnl_r']:+.2f}R ｜ {float(op['qty']):.5f} BTC</div></div>
-        </div>"""
-    elif snap.pending_entry is not None:
-        pe = snap.pending_entry
-        pos_detail = f"""
-        <div class="kpi-row" style="margin-top:10px;">
-          <div class="kpi"><div class="k-lbl">新開倉方向</div><div class="k-val {'pos' if pe.direction=='LONG' else 'neg'}">{'做多' if pe.direction=='LONG' else '做空'}</div><div class="muted">{esc(pe.strategy)}</div></div>
-          <div class="kpi"><div class="k-lbl">進場 / 箱體外止損</div><div class="k-val">${pe.entry_price:,.1f}</div><div class="muted">止損 ${pe.initial_sl:,.1f}</div></div>
-          <div class="kpi"><div class="k-lbl">止盈目標</div><div class="k-val">{f'${pe.take_profit:,.1f}' if pe.take_profit else '不設上限長抱'}</div><div class="muted">{esc(pe.sl_note)}</div></div>
-          <div class="kpi"><div class="k-lbl">建議倉位</div><div class="k-val cyan">{pe.qty:.5f} BTC</div><div class="muted">風險 {pe.risk_pct*100:.0f}% (${pe.risk_usd:,.2f})</div></div>
-        </div>"""
-    else:
-        pos_detail = ""
-
-    # Forward expectation bias panel (Option 2)
-    exp_cls_map = {"BEARISH": ("bias-bear", "badge-red", "🐻"), "BULLISH": ("bias-bull", "badge-green", "🐂"), "NEUTRAL": ("", "badge-slate", "⚖️")}
-    eb_panel_cls, eb_badge_cls, eb_icon = exp_cls_map.get(snap.expectation_bias, ("", "badge-slate", "⚖️"))
-    exp_chips_html = "".join(
-        f'<span class="exp-sig-chip"><span class="badge {esc(s["badge_cls"])}" style="font-size:0.65rem;padding:1px 6px;">{esc(s["tone_zh"])}</span>'
-        f'<strong>{esc(s["name"])}</strong> <span class="muted">{esc(s["value"])}</span></span>'
-        for s in snap.expectation_signals
-    )
-    expectation_panel_html = f"""
-      <div class="exp-bias-panel {eb_panel_cls}" id="btc-expectation-bias-panel">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            <strong>🎯 前瞻預期偏向鎖：</strong>
-            <span class="badge {eb_badge_cls}">{eb_icon} {esc(snap.expectation_mode_label or snap.expectation_bias)}</span>
-          </div>
-          <span class="pill" style="font-size:0.70rem;padding:2px 8px;">{esc(snap.expectation_votes)}</span>
-        </div>
-        <div style="font-size:0.78rem;color:#e2e8f0;margin-top:6px;line-height:1.5;">{esc(snap.expectation_reason)}</div>
-        <div class="exp-sig-chips">{exp_chips_html}</div>
-      </div>"""
+    # Position detail & Forward expectation bias panels
+    pos_detail = _render_pos_detail_html("BTC", btc_op, snap.pending_entry, 1, esc)
+    expectation_panel_html = _render_expectation_panel_html(snap, "btc-expectation-bias-panel", esc)
 
     ema_cls = "pos" if snap.above_ema20_1d else "neg"
     ema_txt = "站上 EMA20（可開 BF_LONG）" if snap.above_ema20_1d else "跌破 EMA20（防接飛刀，禁開 BF_LONG）"
@@ -600,8 +626,8 @@ def generate_html_report(
     <div class="card" id="sig-card-BTC" data-symbol="BTC" data-inst="BTCUSDT" style="margin-bottom:14px;border-color:rgba(56,189,248,0.4);">
       <div class="card-top" style="flex-wrap:wrap;gap:8px;">
         <div>
-          <div class="ticker-name" style="font-size:1.12rem;">BTCUSDT 動態平移箱體 × 大魚雷達 <span class="badge badge-blue" style="margin-left:6px;">唯一開倉標的</span></div>
-          <div class="ticker-code">B 版黃金主戰：震盪固定 {CHOP_RISK_PCT*100:.0f}% / 前瞻偏鎖 {bbe.EXP_RISK_PCT*100:.0f}% / 大魚固定 {BF_RISK_PCT*100:.0f}% ｜ 2年 +174.9% (-13.1%) ・ 5年 +295.2% (-14.6%)</div>
+          <div class="ticker-name" style="font-size:1.12rem;">BTCUSDT 動態平移箱體 × 大魚雷達 <span class="badge badge-blue" style="margin-left:6px;">子帳本 {bbe.BTC_ALLOC_PCT*100:.0f}% (${btc_stats['base_capital']:,.0f})</span></div>
+          <div class="ticker-code">新版動態箱體主戰：震盪 {CHOP_RISK_PCT*100:.0f}% / 前瞻偏鎖 {bbe.EXP_RISK_PCT*100:.0f}% / 大魚 {BF_RISK_PCT*100:.0f}% ｜ 2年 +174.9% (-13.1%) ・ 5年 +295.2% (-14.6%)</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <span class="badge {gear_cls}">{gear_txt}</span>
@@ -612,7 +638,7 @@ def generate_html_report(
       <div class="macro-meta" style="margin-top:6px;flex-wrap:wrap;gap:12px;">
         <span>日線 20 日均線：<b>${snap.ema20_1d:,.0f}</b> <strong class="{ema_cls}">({ema_txt})</strong></span>
         <span>日線 14 日波動 (ATR)：<b>${snap.atr_1d:,.0f}</b> ({snap.atr_1d/snap.last_close*100:.2f}%)</span>
-        <span>最新已收盤 15m：<b>{esc(latest_bar_tw)}</b></span>
+        <span>子帳本淨值：<b>${btc_stats['mtm_equity']:,.2f}</b> ｜ 最新 15m：<b>{esc(latest_bar_tw)}</b></span>
       </div>
       {expectation_panel_html}
       {pos_detail}
@@ -637,27 +663,74 @@ def generate_html_report(
     </div>
     """
 
-    # Ledger table rows
+    # ETHUSDT Old V1 Champion Card (Shares BTC Big Fish Radar + Forward Expectation Bias Gate)
+    eth_pos_detail = _render_pos_detail_html("ETH", eth_op, eth_snap.pending_entry, 2, esc)
+    eth_exp_panel_html = _render_expectation_panel_html(eth_snap, "eth-expectation-bias-panel", esc)
+    eth_ema_cls = "pos" if eth_snap.above_ema20_1d else "neg"
+    eth_ema_txt = "站上 EMA20（可開 BF_LONG）" if eth_snap.above_ema20_1d else "跌破 EMA20（防接飛刀，禁開 BF_LONG）"
+    eth_sig_rows = "".join(
+        f"<tr><td>{esc(s['time_tw'])}</td><td>{esc(s['type'])}</td>"
+        f"<td><span class=\"badge {'badge-green' if s['dir']=='LONG' else 'badge-red'}\">{'做多' if s['dir']=='LONG' else '做空'}</span></td>"
+        f"<td>${s['price']:,.2f}</td><td>${s['orig_sl']:,.2f} ({s['sl_pct']:.2f}%)</td></tr>"
+        for s in eth_snap.recent_signals
+    ) or '<tr><td colspan="5" class="muted" style="text-align:center;">近 48 小時無訊號</td></tr>'
+    eth_main_card_html = f"""
+    <div class="card" id="sig-card-ETH" data-symbol="ETH" data-inst="ETHUSDT" style="margin-bottom:14px;border-color:rgba(167,139,250,0.45);">
+      <div class="card-top" style="flex-wrap:wrap;gap:8px;">
+        <div>
+          <div class="ticker-name" style="font-size:1.12rem;">ETHUSDT 舊版 V1 專精引擎（緊貼 A ＋ 震盪 C 3R）<span class="badge badge-cyan" style="margin-left:6px;">子帳本 {bbe.ETH_ALLOC_PCT*100:.0f}% (${eth_stats['base_capital']:,.0f})</span></div>
+          <div class="ticker-code">共用 BTC 大魚雷達：震盪 {bbe.ETH_CHOP_RISK_PCT*100:.0f}% (3R) / 前瞻偏鎖 {bbe.ETH_EXP_RISK_PCT*100:.1f}% / 大魚 {bbe.ETH_BF_RISK_PCT*100:.0f}% (止損 ≤1.2%) ｜ 2年 +412.9% (-13.2%) ・ 5年 +671.5% (-20.0%)</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span class="badge {gear_cls}">共用 BTC：{gear_txt}</span>
+          <span class="macro-price" id="live-px-ETH" style="margin:0;font-size:1.25rem;">${eth_snap.live_price:,.2f}</span>
+          <span class="live-chg muted" id="live-chg-ETH">15m 收盤</span>
+        </div>
+      </div>
+      <div class="macro-meta" style="margin-top:6px;flex-wrap:wrap;gap:12px;">
+        <span>ETH 日線 20 日均線：<b>${eth_snap.ema20_1d:,.1f}</b> <strong class="{eth_ema_cls}">({eth_ema_txt})</strong></span>
+        <span>ETH 日線 14 日波動 (ATR)：<b>${eth_snap.atr_1d:,.1f}</b> ({eth_snap.atr_1d/eth_snap.last_close*100:.2f}%)</span>
+        <span>子帳本淨值：<b>${eth_stats['mtm_equity']:,.2f}</b> ｜ 最新 15m：<b>{esc(eth_latest_bar_tw)}</b></span>
+      </div>
+      {eth_exp_panel_html}
+      {eth_pos_detail}
+      <div style="margin-top:10px;padding:9px 12px;border-radius:10px;background:rgba(167,139,250,0.08);border:1px solid rgba(167,139,250,0.32);font-size:0.78rem;line-height:1.5;">
+        <strong>💡 為什麼 ETH 用舊版 V1 而不用箱體外寬止損？</strong> ETH 箱體寬達 10%～15%，拉寬止損會把倉位縮成 1/5（2026-10 大空單只剩 +8.59R）；維持舊版 V1 緊貼 15m 壓力/支撐（≤1.2%），同一段暴跌直接吃 <b>+42.32R</b>。搭配 BTC 新版箱體 50/50 混搭：2年 <b>+293.9% (-12.4%)</b>、5年 <b>+483.4% (-12.5%)</b>。
+      </div>
+      {f'<div style="margin-top:8px;">{eth_cat_inline}</div>' if eth_cat_inline else ''}
+      <div class="table-wrap" style="margin-top:12px;">
+        <div class="muted" style="font-size:0.76rem;margin-bottom:4px;"><strong>近 48 小時 ETH 原始訊號</strong></div>
+        <table>
+          <thead><tr><th>時間 (UTC+8)</th><th>類型</th><th>方向</th><th>價格</th><th>原始15m止損</th></tr></thead>
+          <tbody>{eth_sig_rows}</tbody>
+        </table>
+      </div>
+    </div>
+    """
+
+    # Ledger table rows (BTCUSDT + ETHUSDT independent sub-accounts)
     open_rows = [r for r in ledger_rows if r.get("status") == "OPEN"]
     closed_rows = [r for r in ledger_rows if r.get("status") == "CLOSED"]
     ledger_body_parts: List[str] = []
     for r in reversed(ledger_rows[-100:]):
         st = r.get("status", "")
+        row_sym = (r.get("symbol") or "BTCUSDT").strip().upper()
+        dec = 2 if row_sym == "ETHUSDT" else 1
         d_zh = "做多" if r.get("direction") == "LONG" else "做空"
         d_cls = "badge-green" if r.get("direction") == "LONG" else "badge-red"
         st_cls = "badge-blue" if st == "OPEN" else "badge-slate"
         pnl_html = f'<span class="{"pos" if float(r["realized_pnl_usd"])>=0 else "neg"}">${float(r["realized_pnl_usd"]):+.2f} ({r["realized_r"]}R)</span>' if r.get("realized_pnl_usd") else '<span class="muted">持倉中</span>'
-        tp_s = f"${float(r['take_profit']):,.1f}" if r.get("take_profit") else "長抱"
-        ex_px_s = f"${float(r['exit_price']):,.1f}" if r.get("exit_price") else "—"
+        tp_s = f"${float(r['take_profit']):,.{dec}f}" if r.get("take_profit") else "長抱"
+        ex_px_s = f"${float(r['exit_price']):,.{dec}f}" if r.get("exit_price") else "—"
         fee_s = f"${float(r['fee_usd']):.2f}" if r.get("fee_usd") else "—"
         cum_s = f"${float(r['cum_pnl_usd']):+.2f}" if r.get("cum_pnl_usd") else "—"
         ledger_body_parts.append(
             f'<tr data-status="{esc(st)}">'
             f'<td><span class="badge {st_cls}">{"持倉中" if st=="OPEN" else "已結算"}</span></td>'
-            f'<td><strong>BTCUSDT</strong> <span class="badge {d_cls}">{d_zh}</span> <span class="muted">{esc(r.get("gear",""))}</span></td>'
+            f'<td><strong>{esc(row_sym)}</strong> <span class="badge {d_cls}">{d_zh}</span> <span class="muted">{esc(r.get("gear",""))}</span></td>'
             f'<td>{esc(r.get("entry_time_tw",""))}</td>'
-            f'<td>${float(r.get("entry_price") or 0):,.1f}</td>'
-            f'<td>${float(r.get("current_sl") or 0):,.1f} <span class="muted">({tp_s})</span></td>'
+            f'<td>${float(r.get("entry_price") or 0):,.{dec}f}</td>'
+            f'<td>${float(r.get("current_sl") or 0):,.{dec}f} <span class="muted">({tp_s})</span></td>'
             f'<td>{esc(r.get("exit_time_tw","") or "—")}</td>'
             f'<td>{ex_px_s}</td>'
             f'<td>{fee_s}</td>'
@@ -665,12 +738,9 @@ def generate_html_report(
             f'<td>{cum_s}</td>'
             f'</tr>'
         )
-    ledger_body = "\n".join(ledger_body_parts) or '<tr><td colspan="10" class="muted" style="text-align:center;padding:18px;">尚無 BTC 新開倉紀錄（舊系統開倉已全部清除，目前僅啟用 BTC 動態平移箱體 × 大魚雷達）</td></tr>'
+    ledger_body = "\n".join(ledger_body_parts) or '<tr><td colspan="10" class="muted" style="text-align:center;padding:18px;">尚無 BTC / ETH 新開倉紀錄（獨立 50/50 子帳本：BTC 動態平移箱體 ＋ ETH 舊版 V1）</td></tr>'
 
-    # Fix potential quote escaping cleanly for Python 3.11+ compatibility
-    # (handled via clean helper below — double check already replaced!)
-
-    # Live WebSocket ticker payload (BTCUSDT on Binance data-stream.binance.vision)
+    # Live WebSocket ticker payload (BTCUSDT + ETHUSDT on Binance data-stream.binance.vision)
     live_assets_payload = [
         {
             "symbol": "BTC",
@@ -680,8 +750,18 @@ def generate_html_report(
             "instId": "BTCUSDT",
             "decimals": 1,
             "close4h": float(snap.last_close),
-            "holding": op is not None,
-        }
+            "holding": btc_op is not None,
+        },
+        {
+            "symbol": "ETH",
+            "domKey": "ETH",
+            "venue": "BINANCE_SPOT",
+            "isPrimary": True,
+            "instId": "ETHUSDT",
+            "decimals": 2,
+            "close4h": float(eth_snap.last_close),
+            "holding": eth_op is not None,
+        },
     ]
     live_assets_json = json.dumps(live_assets_payload, ensure_ascii=False).replace("</", "<\\/")
     live_script = ORIGINAL_LIVE_SCRIPT.replace("__LIVE_ASSETS_JSON__", live_assets_json)
@@ -691,7 +771,7 @@ def generate_html_report(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>華爾街總經 × BTC 動態箱體戰情室 v3</title>
+  <title>華爾街總經 × BTC+ETH 雙引擎戰情室 v3</title>
   <style>
 {ORIGINAL_CSS}
   </style>
@@ -700,9 +780,9 @@ def generate_html_report(
   <div class="container">
     <header>
       <div>
-        <h1>📊 華爾街總經 × BTC 動態箱體量化戰報 v3</h1>
+        <h1>📊 華爾街總經 × BTC＋ETH 雙引擎量化戰報 v3</h1>
         <div class="sub">
-          僅啟用 <strong>BTCUSDT 動態平移箱體 ＋ 大魚雷達</strong>（震盪 {CHOP_RISK_PCT*100:.0f}% / 大魚 {BF_RISK_PCT*100:.0f}%）｜保留完整總經、雷達、事件解讀、財經日曆與百科
+          <strong>50/50 獨立帳本</strong>：<strong>BTC</strong> 動態平移箱體 ({CHOP_RISK_PCT*100:.0f}% / {BF_RISK_PCT*100:.0f}%) ＋ <strong>ETH</strong> 舊版 V1 專精 ({bbe.ETH_CHOP_RISK_PCT*100:.0f}% / {bbe.ETH_BF_RISK_PCT*100:.0f}%)｜2年 <strong>+293.9% (-12.4%)</strong> ・ 5年 <strong>+483.4% (-12.5%)</strong>
         </div>
       </div>
       <div class="head-pills">
@@ -721,13 +801,15 @@ def generate_html_report(
 
     {btc_main_card_html}
 
+    {eth_main_card_html}
+
     <section id="home-calendar-section" style="margin-bottom:14px;">
       {calendar_digest_html}
       {interactive_calendar_html}
     </section>
 
     <div class="tab-bar">
-      <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 BTC 實盤帳本 (持倉 {len(open_rows)})</button>
+      <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 BTC＋ETH 實盤帳本 (持倉 {len(open_rows)})</button>
       <button class="tab-btn" onclick="scrollToCalendar()">📅 跳至財經日曆 ({len(blackout.calendar_items)})</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經與恐慌指標 ({macro_snap.lag1_score:+.1f}分)</button>
       <button class="tab-btn" id="tab-catalysts" onclick="switchTab('catalysts')">🪙 個別幣事件雷達 (72H:{cat_tab_cnt})</button>
@@ -736,7 +818,7 @@ def generate_html_report(
 
     <div class="tab-panel active" id="panel-ledger">
       <div class="sec-head">
-        <h2>BTC 自動追蹤止損與結算帳本（docs/live_signals.csv）</h2>
+        <h2>BTC＋ETH 雙引擎自動追蹤止損與結算帳本（docs/live_signals.csv）</h2>
         <div class="filter-btns">
           <button class="btn active" id="btn-all" onclick="filterLedger('ALL')">全部</button>
           <button class="btn" id="btn-open" onclick="filterLedger('OPEN')">持倉中</button>
@@ -745,19 +827,19 @@ def generate_html_report(
         </div>
       </div>
       <details class="guide-drawer" style="margin-bottom:12px;">
-        <summary>💡 BTC 動態平移箱體 × 大魚雷達 4 條核心規則（點擊展開）</summary>
+        <summary>💡 BTC 新箱體 ＋ ETH 舊版 V1 混搭雙引擎規則（點擊展開）</summary>
         <div class="guide-body">
-          <div><b>① 動態平移箱體：</b>日線橫盤 ≥ 5 天、寬度 3.5%～10%；只要日線收盤突破超過 0.8%，舊箱體立刻作廢重畫。</div>
-          <div><b>② 大魚雷達管方向：</b>大魚空只做空；大魚多只做多且須站上日線 EMA20；震盪燈只在動態箱體成型時開單。</div>
-          <div><b>③ 止損統一放箱體外：</b>震盪單（15m MACD 背離＋4H 2B/1-2-3）止損放箱外 0.25×日ATR、止盈對側箱邊內側 10%（賠率 ≥ 1.2R）；大魚單（4H 壓力/支撐＋15m 背離＋放量 ≥ 1.2x）在箱內放箱外 0.5%、破箱才啟動 +2R 保本＋3.5×日ATR 移動止損。</div>
-          <div><b>④ 以損定倉：</b>震盪固定 <b>{CHOP_RISK_PCT*100:.0f}%</b>、大魚固定 <b>{BF_RISK_PCT*100:.0f}%</b>（2年 <b>+174.9% / -13.1%</b>，5年 <b>+295.2% / -14.6%</b>，0 爆倉）。</div>
+          <div><b>① 50/50 獨立子帳本（不互相救濟）：</b>BTC 配置 <b>${btc_stats['base_capital']:,.0f}</b>、ETH 配置 <b>${eth_stats['base_capital']:,.0f}</b>（合計 <b>${port_stats['base_capital']:,.0f}</b>），各自複利與控風險。</div>
+          <div><b>② BTC（動態平移箱體 × 箱外止損）：</b>日線橫盤 ≥ 5 天、寬度 3.5%～10%；震盪 <b>{CHOP_RISK_PCT*100:.0f}%</b>（止損箱外 0.25×日ATR、對側箱邊止盈 ≥1.2R）；大魚 <b>{BF_RISK_PCT*100:.0f}%</b>（箱內放箱外 0.5%、破箱後啟動 +2R 保本＋3.5×日ATR 長抱）。</div>
+          <div><b>③ ETH（舊版 V1 緊貼 A ＋ 震盪 C 3R）：</b>共用 BTC 大魚雷達與自身日線 EMA20 防接飛刀；大魚 <b>{bbe.ETH_BF_RISK_PCT*100:.0f}%</b>（緊貼 15m 壓力/支撐 ≤1.2% 不放箱外，+2R 保本＋3.5×日ATR 長抱）；震盪中性 <b>{bbe.ETH_CHOP_RISK_PCT*100:.0f}%</b>（固定 3R）。</div>
+          <div><b>④ 前瞻預期偏向鎖（共用）：</b>CME FedWatch ＋ Fed 官員語氣 ＋ 總經壓力 3/3 共振時，自動鎖定順勢邊（BTC 箱頂/箱底 4%、ETH 緊貼 A12/C 2.5%，皆破箱/順勢長抱）。</div>
         </div>
       </details>
       <div class="kpi-row">
-        <div class="kpi"><div class="k-lbl">持倉中部位</div><div class="k-val cyan">{len(open_rows)}</div></div>
-        <div class="kpi"><div class="k-lbl">已自動結算筆數</div><div class="k-val">{len(closed_rows)}</div></div>
-        <div class="kpi"><div class="k-lbl">實盤已結算勝率</div><div class="k-val">{stats['win_rate']:.1f}%</div></div>
-        <div class="kpi"><div class="k-lbl">實盤累計淨損益（本金 ${stats['base_capital']:,.0f}）</div><div class="k-val {'pos' if stats['realized_pnl'] >= 0 else 'neg'}">${stats['realized_pnl']:+.2f}</div></div>
+        <div class="kpi"><div class="k-lbl">組合總淨值（BTC+ETH）</div><div class="k-val cyan">${port_stats['mtm_equity']:,.2f}</div><div class="muted">BTC ${btc_stats['mtm_equity']:,.2f} ｜ ETH ${eth_stats['mtm_equity']:,.2f}</div></div>
+        <div class="kpi"><div class="k-lbl">持倉中部位</div><div class="k-val cyan">{len(open_rows)}</div><div class="muted">BTC {1 if btc_op else 0} ｜ ETH {1 if eth_op else 0}</div></div>
+        <div class="kpi"><div class="k-lbl">已結算筆數 / 勝率</div><div class="k-val">{len(closed_rows)} / {port_stats['win_rate']:.1f}%</div></div>
+        <div class="kpi"><div class="k-lbl">組合累計淨損益（本金 ${port_stats['base_capital']:,.0f}）</div><div class="k-val {'pos' if port_stats['realized_pnl'] >= 0 else 'neg'}">${port_stats['realized_pnl']:+.2f}</div></div>
       </div>
       <div class="table-wrap">
         <table id="ledger-table">
@@ -814,7 +896,7 @@ def generate_html_report(
     </div>
 
     <footer>
-      戰報更新 {esc(updated_tw)} ｜ 華爾街總經 × BTC 動態箱體戰情室 v3 ｜ 僅啟用 BTCUSDT 開倉（震盪 {CHOP_RISK_PCT*100:.0f}% / 大魚 {BF_RISK_PCT*100:.0f}%）｜ 數據源：Yahoo Finance・FRED・Binance Spot・TradingView 財經日曆
+      戰報更新 {esc(updated_tw)} ｜ 華爾街總經 × BTC+ETH 雙引擎戰情室 v3 ｜ 50/50 獨立帳本：BTC 新箱體 ({CHOP_RISK_PCT*100:.0f}%/{BF_RISK_PCT*100:.0f}%) ＋ ETH 舊版 V1 ({bbe.ETH_CHOP_RISK_PCT*100:.0f}%/{bbe.ETH_BF_RISK_PCT*100:.0f}%) ｜ 數據源：Yahoo Finance・FRED・Binance Spot・TradingView 財經日曆
     </footer>
   </div>
   <script>
@@ -824,7 +906,7 @@ def generate_html_report(
 </html>
 """
     HTML_PATH.write_text(html_doc, encoding="utf-8")
-    logger.info("Full War Room HTML (BTC-only entries) generated -> %s (%d bytes)", HTML_PATH, len(html_doc.encode("utf-8")))
+    logger.info("Full War Room HTML (BTC+ETH dual-engine) generated -> %s (%d bytes)", HTML_PATH, len(html_doc.encode("utf-8")))
 
 
 # ==============================================================================
@@ -860,7 +942,10 @@ def _save_last_notified_bar(bar_key: str, now_utc: datetime, event_name: str) ->
 def send_notifications(
     session: requests.Session,
     snap: bbe.BTCStateSnapshot,
-    stats: Dict[str, Any],
+    eth_snap: bbe.BTCStateSnapshot,
+    btc_stats: Dict[str, Any],
+    eth_stats: Dict[str, Any],
+    port_stats: Dict[str, Any],
     newly_opened: List[Dict[str, str]],
     newly_closed: List[Dict[str, str]],
     macro_snap: MacroSnapshot,
@@ -886,7 +971,7 @@ def send_notifications(
         logger.info("Notifications skipped (no webhook/TG configured).")
         return False
     if not (is_manual or is_new_4h or has_trade or force_notify):
-        logger.info("Notifications skipped (same 4H bar %s and no new BTC trade).", bar_4h_key)
+        logger.info("Notifications skipped (same 4H bar %s and no new BTC/ETH trade).", bar_4h_key)
         return False
 
     tg_bias = qx._compute_macro_bias_and_delta(
@@ -896,20 +981,26 @@ def send_notifications(
     gear_txt, _ = _gear_zh(snap.gear_code)
     box_txt = f"Box #{snap.box_id}｜${snap.box_lo:,.0f}～${snap.box_hi:,.0f}（寬 {snap.box_width_pct:.1f}%）" if (snap.box_active and snap.box_lo and snap.box_hi) else f"未成型（距上次破箱 {snap.days_since_last_box} 天）"
     lines = [
-        f"BTC 即時價：**${snap.live_price:,.1f}** ｜ 淨值：**${stats['mtm_equity']:,.2f}**",
+        f"組合總淨值：**${port_stats['mtm_equity']:,.2f}**（BTC **${btc_stats['mtm_equity']:,.2f}** ｜ ETH **${eth_stats['mtm_equity']:,.2f}**）",
+        f"BTC 即時：**${snap.live_price:,.1f}** ｜ ETH 即時：**${eth_snap.live_price:,.2f}**",
         f"🎯 多空速判：**{tg_bias.get('dir_lbl','')}** ｜ 總經分：**{macro_snap.lag1_score:+.1f}/±8.0**",
-        f"大魚雷達：**{gear_txt}** ｜ 動態箱體：**{box_txt}**",
-        f"前瞻預期鎖：**{snap.expectation_bias}（{snap.expectation_votes}）** — {snap.expectation_mode_label}",
-        f"結論：{snap.action_reason}",
+        f"大魚雷達：**{gear_txt}** ｜ BTC 箱體：**{box_txt}**",
+        f"前瞻預期鎖：BTC **{snap.expectation_bias}** / ETH **{eth_snap.expectation_bias}**（{snap.expectation_votes}）",
+        f"BTC 結論：{snap.action_reason}",
+        f"ETH 結論：{eth_snap.action_reason}",
     ]
     if radar_snap.fed_watch:
         lines.append(f"CME：{radar_snap.fed_watch.label_zh}")
     if radar_snap.fed_speak:
         lines.append(f"Fed 語氣：{radar_snap.fed_speak.stance_label_zh}")
     for row in newly_opened:
-        lines.append(f"🔥 **新開倉**：BTC {row['direction']} @ ${float(row['entry_price']):,.1f} ｜ 止損 ${float(row['current_sl']):,.1f} ｜ 風險 ${float(row['risk_usd']):,.2f}")
+        rs = row.get("symbol", "BTCUSDT")
+        dec = 2 if rs == "ETHUSDT" else 1
+        lines.append(f"🔥 **新開倉**：{rs} {row['direction']} @ ${float(row['entry_price']):,.{dec}f} ｜ 止損 ${float(row['current_sl']):,.{dec}f} ｜ 風險 ${float(row['risk_usd']):,.2f}")
     for row in newly_closed:
-        lines.append(f"🧾 **結算**：BTC {row['direction']} 出場 ${float(row['exit_price']):,.1f} → **${float(row['realized_pnl_usd']):+.2f} ({row['realized_r']}R)**")
+        rs = row.get("symbol", "BTCUSDT")
+        dec = 2 if rs == "ETHUSDT" else 1
+        lines.append(f"🧾 **結算**：{rs} {row['direction']} 出場 ${float(row['exit_price']):,.{dec}f} → **${float(row['realized_pnl_usd']):+.2f} ({row['realized_r']}R)**")
     if blackout.is_blackout and blackout.active_event:
         lines.append(f"🚨 數據鎖倉：{blackout.active_event.display_title}（約 {blackout.minutes_to_unlock}m 後解鎖）")
 
@@ -917,7 +1008,7 @@ def send_notifications(
     if discord_webhook:
         color = 0x22C55E if newly_opened else (0xEF4444 if blackout.is_blackout else 0x38BDF8)
         embed: Dict[str, Any] = {
-            "title": f"📊 華爾街總經 × BTC 動態箱體戰報 ({fmt_tw(now_utc)})",
+            "title": f"📊 華爾街總經 × BTC+ETH 雙引擎戰報 ({fmt_tw(now_utc)})",
             "description": "\n".join(lines),
             "color": color,
         }
@@ -997,57 +1088,101 @@ def main() -> int:
         fmt_tw(df_15m.index[-1].to_pydatetime() + timedelta(minutes=15)),
         float(df_15m["close"].iloc[-1]),
     )
+    eth_15m, eth_4h, eth_1d, eth_active_15m = bbe.fetch_eth_spot_frames(binance)
+    logger.info(
+        "ETHUSDT Spot fetched: 15m=%d | 4H=%d | 1D=%d | latest settled 15m=%s (close=%.2f)",
+        len(eth_15m), len(eth_4h), len(eth_1d),
+        fmt_tw(eth_15m.index[-1].to_pydatetime() + timedelta(minutes=15)),
+        float(eth_15m["close"].iloc[-1]),
+    )
+
+    btc_alloc = BASE_CAPITAL_USD * bbe.BTC_ALLOC_PCT
+    eth_alloc = BASE_CAPITAL_USD * bbe.ETH_ALLOC_PCT
 
     ledger_rows = bbe.load_btc_ledger(CSV_PATH)
-    live_px = float(active_15m["close"]) if active_15m else float(df_15m["close"].iloc[-1])
-    pre_stats = bbe.compute_btc_ledger_stats(ledger_rows, BASE_CAPITAL_USD, live_px)
-    open_dir = pre_stats["open_pos"]["direction"] if pre_stats["open_pos"] else ""
+    btc_live_px = float(active_15m["close"]) if active_15m else float(df_15m["close"].iloc[-1])
+    eth_live_px = float(eth_active_15m["close"]) if eth_active_15m else float(eth_15m["close"].iloc[-1])
+
+    pre_btc = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.SYMBOL, btc_alloc, btc_live_px)
+    pre_eth = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.ETH_SYMBOL, eth_alloc, eth_live_px)
 
     snap = bbe.evaluate_btc_state(
         df_15m=df_15m, df_4h=df_4h, df_1d=df_1d, active_15m=active_15m,
         radar_daily=radar_snap.daily_df, override_mode=radar_snap.override_mode,
         is_blackout=blackout.is_blackout, now_utc=now_utc,
-        sizing_equity=pre_stats["sizing_equity"],
-        has_open_pos=pre_stats["open_pos"] is not None, open_pos_dir=open_dir,
+        sizing_equity=pre_btc["sizing_equity"],
+        has_open_pos=pre_btc["open_pos"] is not None,
+        open_pos_dir=pre_btc["open_pos"]["direction"] if pre_btc["open_pos"] else "",
+        radar_snap=radar_snap,
+    )
+    eth_snap = bbe.evaluate_eth_v1_state(
+        df_15m=eth_15m, df_4h=eth_4h, df_1d=eth_1d, active_15m=eth_active_15m,
+        radar_daily=radar_snap.daily_df, override_mode=radar_snap.override_mode,
+        is_blackout=blackout.is_blackout, now_utc=now_utc,
+        sizing_equity=pre_eth["sizing_equity"],
+        has_open_pos=pre_eth["open_pos"] is not None,
+        open_pos_dir=pre_eth["open_pos"]["direction"] if pre_eth["open_pos"] else "",
         radar_snap=radar_snap,
     )
 
-    ledger_rows, newly_closed = bbe.reconcile_btc_ledger(ledger_rows, df_15m, active_15m, snap, now_utc)
-    if newly_closed:
-        post_stats = bbe.compute_btc_ledger_stats(ledger_rows, BASE_CAPITAL_USD, snap.live_price)
+    ledger_rows, closed_btc = bbe.reconcile_btc_ledger(ledger_rows, df_15m, active_15m, snap, now_utc, target_symbol=bbe.SYMBOL)
+    if closed_btc:
+        post_btc = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.SYMBOL, btc_alloc, snap.live_price)
         snap = bbe.evaluate_btc_state(
             df_15m=df_15m, df_4h=df_4h, df_1d=df_1d, active_15m=active_15m,
             radar_daily=radar_snap.daily_df, override_mode=radar_snap.override_mode,
             is_blackout=blackout.is_blackout, now_utc=now_utc,
-            sizing_equity=post_stats["sizing_equity"], has_open_pos=False,
+            sizing_equity=post_btc["sizing_equity"], has_open_pos=False,
             radar_snap=radar_snap,
         )
 
-    ledger_rows, newly_opened = bbe.append_new_btc_entry(ledger_rows, snap.pending_entry, now_utc)
+    ledger_rows, closed_eth = bbe.reconcile_btc_ledger(ledger_rows, eth_15m, eth_active_15m, eth_snap, now_utc, target_symbol=bbe.ETH_SYMBOL)
+    if closed_eth:
+        post_eth = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.ETH_SYMBOL, eth_alloc, eth_snap.live_price)
+        eth_snap = bbe.evaluate_eth_v1_state(
+            df_15m=eth_15m, df_4h=eth_4h, df_1d=eth_1d, active_15m=eth_active_15m,
+            radar_daily=radar_snap.daily_df, override_mode=radar_snap.override_mode,
+            is_blackout=blackout.is_blackout, now_utc=now_utc,
+            sizing_equity=post_eth["sizing_equity"], has_open_pos=False,
+            radar_snap=radar_snap,
+        )
+
+    newly_closed = closed_btc + closed_eth
+    ledger_rows, opened_btc = bbe.append_new_btc_entry(ledger_rows, snap.pending_entry, now_utc)
+    ledger_rows, opened_eth = bbe.append_new_btc_entry(ledger_rows, eth_snap.pending_entry, now_utc)
+    newly_opened = opened_btc + opened_eth
     bbe.save_btc_ledger(ledger_rows, CSV_PATH)
-    final_stats = bbe.compute_btc_ledger_stats(ledger_rows, BASE_CAPITAL_USD, snap.live_price)
+
+    btc_stats = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.SYMBOL, btc_alloc, snap.live_price)
+    eth_stats = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.ETH_SYMBOL, eth_alloc, eth_snap.live_price)
+    port_stats = bbe.compute_portfolio_stats(btc_stats, eth_stats)
 
     generate_html_report(
-        now_utc=now_utc, snap=snap, stats=final_stats, ledger_rows=ledger_rows,
-        macro_snap=macro_snap, radar_snap=radar_snap, gold_radar_snap=gold_radar_snap,
-        vix_snap=vix_snap, blackout=blackout, coin_catalysts=coin_catalysts, btc_4h_df=df_4h,
+        now_utc=now_utc, snap=snap, eth_snap=eth_snap,
+        btc_stats=btc_stats, eth_stats=eth_stats, port_stats=port_stats,
+        ledger_rows=ledger_rows, macro_snap=macro_snap, radar_snap=radar_snap,
+        gold_radar_snap=gold_radar_snap, vix_snap=vix_snap, blackout=blackout,
+        coin_catalysts=coin_catalysts, btc_4h_df=df_4h,
     )
     send_notifications(
-        session=session, snap=snap, stats=final_stats,
+        session=session, snap=snap, eth_snap=eth_snap,
+        btc_stats=btc_stats, eth_stats=eth_stats, port_stats=port_stats,
         newly_opened=newly_opened, newly_closed=newly_closed,
         macro_snap=macro_snap, radar_snap=radar_snap, gold_radar_snap=gold_radar_snap,
         vix_snap=vix_snap, blackout=blackout, now_utc=now_utc,
     )
 
-    print("=" * 68)
-    print(f"BTCUSDT v3 戰情摘要 ({fmt_tw(now_utc)})")
-    print(f"  BTC 價格: ${snap.live_price:,.1f} | 淨值: ${final_stats['mtm_equity']:,.2f} | 帳本: {final_stats['closed_count']} 筆結算")
-    print(f"  大魚雷達: {snap.gear_code} | 總經分: {macro_snap.lag1_score:+.1f} | 日線EMA20: {'站上' if snap.above_ema20_1d else '跌破'}")
-    print(f"  前瞻預期鎖: {snap.expectation_bias} ({snap.expectation_votes}) | {snap.expectation_mode_label}")
-    print(f"  動態箱體: {'Box #' + str(snap.box_id) + f' (${snap.box_lo:,.0f}~${snap.box_hi:,.0f}, {snap.box_width_pct:.1f}%)' if snap.box_active else '未成型 (距上次破箱 ' + str(snap.days_since_last_box) + ' 天)'}")
-    print(f"  結論: [{snap.action}] {snap.action_reason}")
-    print(f"  新開倉: {len(newly_opened)} | 新結算: {len(newly_closed)}")
-    print("=" * 68)
+    print("=" * 72)
+    print(f"BTC + ETH 雙引擎 v3 戰情摘要 ({fmt_tw(now_utc)})")
+    print(f"  組合淨值: ${port_stats['mtm_equity']:,.2f} (BTC ${btc_stats['mtm_equity']:,.2f} + ETH ${eth_stats['mtm_equity']:,.2f}) | 結算: {port_stats['closed_count']} 筆")
+    print(f"  大魚雷達: {snap.gear_code} | 總經分: {macro_snap.lag1_score:+.1f}")
+    print(f"  BTC 價格: ${snap.live_price:,.1f} | EMA20: {'站上' if snap.above_ema20_1d else '跌破'} | 預期鎖: {snap.expectation_bias} ({snap.expectation_votes})")
+    print(f"  BTC 箱體: {'Box #' + str(snap.box_id) + f' (${snap.box_lo:,.0f}~${snap.box_hi:,.0f}, {snap.box_width_pct:.1f}%)' if snap.box_active else '未成型 (距上次破箱 ' + str(snap.days_since_last_box) + ' 天)'}")
+    print(f"  BTC 結論: [{snap.action}] {snap.action_reason}")
+    print(f"  ETH 價格: ${eth_snap.live_price:,.2f} | EMA20: {'站上' if eth_snap.above_ema20_1d else '跌破'} | 預期鎖: {eth_snap.expectation_bias} ({eth_snap.expectation_votes})")
+    print(f"  ETH 結論: [{eth_snap.action}] {eth_snap.action_reason}")
+    print(f"  新開倉: {len(newly_opened)} (BTC {len(opened_btc)} / ETH {len(opened_eth)}) | 新結算: {len(newly_closed)}")
+    print("=" * 72)
     return 0
 
 
