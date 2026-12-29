@@ -1,16 +1,14 @@
-name: Wall Street Macro & Crypto 4H Quant v2
+name: BTC Dynamic Box & Macro Quant v3
 
 on:
   schedule:
-    # Twice-hourly off-peak intraday stop-loss patrol + 4H execution (avoids :00/:15/:30/:45 GitHub cron stampede;
-    # Discord stays silent unless SL/TP hit, new entry, or new 4H confirmed close)
-    - cron: '13,43 * * * *'
-    # Off-peak backup after 4H bar closes
-    - cron: '23 0,4,8,12,16,20 * * *'
+    # Run every 15 minutes right after 15m candle close (off-peak :02/:17/:32/:47)
+    # Discord/TG stay silent unless trade opened/closed or a new 4H bucket begins
+    - cron: '2,17,32,47 * * * *'
   workflow_dispatch:
     inputs:
       source:
-        description: 'Trigger source (manual = send Discord test card; cron = treat as scheduled 4H run)'
+        description: 'Trigger source (manual = send Discord/TG test card; cron = normal run)'
         required: false
         default: 'manual'
         type: choice
@@ -18,18 +16,7 @@ on:
           - manual
           - cron
       exit_gear:
-        description: 'Exit gear override (AUTO = FRED+BTC radar; CHOP_HARVEST = force 0.80R harvest; BIG_FISH = force wide trend)'
-        required: false
-        default: 'AUTO'
-        type: choice
-        options:
-          - AUTO
-          - CHOP_HARVEST
-          - BIG_FISH
-          - BIG_FISH_LONG
-          - BIG_FISH_SHORT
-      gold_exit_gear:
-        description: 'Gold independent gear override (AUTO = Gold 4D+Causal radar; CHOP_HARVEST = force Gold 0.48R range; BIG_FISH = force Gold trend)'
+        description: 'Big Fish Radar override (AUTO = FRED+BTC radar; CHOP_HARVEST = box only; BIG_FISH_LONG / BIG_FISH_SHORT)'
         required: false
         default: 'AUTO'
         type: choice
@@ -48,9 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  run-macro-quant:
+  run-btc-box-quant:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -69,11 +56,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run 4H Macro Quant Engine v2
+      - name: Run BTC Dynamic Box & Big Fish Engine v3
         env:
-          RISK_PCT: "0.02"
+          BASE_CAPITAL_USD: "300"
+          CHOP_RISK_PCT: "0.02"
+          BF_RISK_PCT: "0.06"
           EXIT_GEAR_OVERRIDE: ${{ (github.event_name == 'workflow_dispatch' && inputs.exit_gear) || vars.EXIT_GEAR_OVERRIDE || 'AUTO' }}
-          GOLD_EXIT_GEAR_OVERRIDE: ${{ (github.event_name == 'workflow_dispatch' && inputs.gold_exit_gear) || vars.GOLD_EXIT_GEAR_OVERRIDE || 'AUTO' }}
           EVENT_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.source == 'cron' && 'schedule' || github.event_name }}
           PAGES_URL: ${{ vars.PAGES_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
@@ -81,7 +69,7 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: python macro_quant.py
 
-      - name: Commit and push docs report & settlement ledger
+      - name: Commit and push docs report & BTC settlement ledger
         run: |
           set -euo pipefail
           BRANCH="${GITHUB_REF_NAME:-main}"
@@ -98,7 +86,7 @@ jobs:
           fi
 
           TW_TIME=$(TZ="Asia/Taipei" date "+%Y-%m-%d %H:%M UTC+8")
-          git commit -m "chore(quant): update 4H macro report & ledger (${TW_TIME})"
+          git commit -m "chore(btc-v3): update BTC box report & ledger (${TW_TIME})"
           COMMIT_SHA=$(git rev-parse HEAD)
 
           for attempt in 1 2 3; do
@@ -113,7 +101,7 @@ jobs:
                 echo "docs/ already matches origin/${BRANCH} after sync."
                 exit 0
               fi
-              git commit -m "chore(quant): update 4H macro report & ledger (${TW_TIME})"
+              git commit -m "chore(btc-v3): update BTC box report & ledger (${TW_TIME})"
               COMMIT_SHA=$(git rev-parse HEAD)
             fi
 

@@ -608,6 +608,41 @@ ECON_TRANSLATION_RULES: List[Tuple[re.Pattern[str], str, str, str, str, str]] = 
         "若紀要顯示多數委員支持放寬貨幣政策，利好科技股與幣圈；若內部擔憂通膨反彈則短線偏鷹。",
     ),
     (
+        re.compile(r"Beige Book", re.I),
+        "聯準會褐皮書經濟報告 (Beige Book)",
+        "fed", "NEUTRAL",
+        "聯準會 12 家地區分行在利率決策前 2 週彙整的企業物價、就業與消費景氣報告。",
+        "若內容強調通膨黏著或薪資升溫 → 偏鷹壓抑 BTC；若強調景氣放緩或物價降溫 → 偏鴿支撐風險資產。",
+    ),
+    (
+        re.compile(r"Jackson Hole|Monetary Policy Report|Testifies|Testimony", re.I),
+        "聯準會重磅國會聽證／傑克遜霍爾年會談話",
+        "fed", "NEUTRAL",
+        "聯準會主席或核心高層在國會聽證或全球央行年會發表關鍵政策定調，常成為整季行情轉折點。",
+        "談話若暗示轉向寬鬆或停止緊縮 → 美元跳水、BTC 強彈；若堅持抗通膨高利率 → 壓抑風險資產。",
+    ),
+    (
+        re.compile(r"Trump|White House|Treasury Secretary|Bessent|Tariff|SEC Chair", re.I),
+        "美國重要政經人物談話／政策公告",
+        "fed", "NEUTRAL",
+        "美國總統、財長、白宮或監管高層就關稅、財政、加密監管或聯準會政策發表重要聲明。",
+        "若涉及加徵關稅或監管收緊 → 推升通膨預期與避險美元（偏空 BTC）；若釋放減稅／監管友善／降息施壓訊號 → 短線易急拉。",
+    ),
+    (
+        re.compile(r"10-Year Note Auction|30-Year Bond Auction", re.I),
+        "美國 10Y／30Y 長天期公債標售",
+        "macro", "RATE",
+        "觀察華爾街與外國機構對美債的實際承接意願（得標殖利率 vs 發行前水準與投標倍數）。",
+        "標售需求疲弱（尾差大）→ 推升長端殖利率、抽乾流動性（偏空 BTC）；標售強勁 → 殖利率回落（偏多 BTC）。",
+    ),
+    (
+        re.compile(r"\bECB\b|Lagarde|\bBOJ\b|Bank of Japan|\bUeda\b", re.I),
+        "全球主要央行利率決策／總裁談話（ECB／BOJ）",
+        "fed", "NEUTRAL",
+        "歐洲央行 (ECB) 或日本央行 (BOJ) 利率決議與談話；特別是日銀升息可能引發日圓套利平倉 (Carry Trade Unwind)。",
+        "BOJ 意外偏鷹升息 → 易引發全球風險資產短線連鎖拋售（利空 BTC）；ECB/BOJ 偏鴿寬鬆 → 挹注全球流動性（偏多 BTC）。",
+    ),
+    (
         re.compile(r"Core CPI.*(y/y|YoY)|Core Inflation Rate YoY", re.I),
         "美國核心 CPI 通膨年增率（不含食品能源）",
         "macro", "INFLATION",
@@ -1099,6 +1134,14 @@ def fetch_full_chinese_calendar(
     macro_items: List[CalendarItem] = []
     seen_buckets: Dict[Tuple[str, int], CalendarItem] = {}
 
+    vip_kw_pat = re.compile(
+        r"Beige Book|Jackson Hole|Testifies|Testimony|Monetary Policy Report|"
+        r"Trump|White House|Treasury Secretary|Bessent|Tariff|SEC Chair|"
+        r"10-Year Note Auction|30-Year Bond Auction|ECB|Lagarde|BOJ|Bank of Japan|Ueda|"
+        r"Fed .*Speaks|FOMC Member|FOMC Minutes",
+        re.I,
+    )
+
     # 1) Primary: TradingView US Economic Calendar (includes actual, forecast, previous across entire month!)
     try:
         tv_url = (
@@ -1120,8 +1163,10 @@ def fetch_full_chinese_calendar(
                 raw_imp = int(row.get("importance", -1))
                 title_en = str(row.get("title") or "").strip()
                 ind_en = str(row.get("indicator") or "").strip()
-                is_kw = bool(high_risk_pattern.search(f"{title_en} {ind_en}"))
-                if raw_imp < 0 and not is_kw:
+                combo_en = f"{title_en} {ind_en}"
+                is_kw = bool(high_risk_pattern.search(combo_en))
+                is_vip = bool(vip_kw_pat.search(combo_en))
+                if raw_imp < 0 and not (is_kw or is_vip):
                     continue
                 date_s = str(row.get("date") or "")
                 try:
@@ -1131,7 +1176,7 @@ def fetch_full_chinese_calendar(
 
                 t_zh, cat, pol, what, guide = _translate_and_enrich_usd_event(title_en, ind_en)
                 # Keep only recognized meaningful indicators or high-importance events (filters out obscure 3m/6m bill auctions)
-                if raw_imp == 0 and t_zh.startswith("美國經濟指標：") and not is_kw:
+                if raw_imp == 0 and t_zh.startswith("美國經濟指標：") and not (is_kw or is_vip):
                     continue
 
                 unit = row.get("unit")
@@ -1465,14 +1510,364 @@ def explain_macro_component_zh(ticker: str, close_val: float, ma20_val: float, r
     return ("觀察中", "")
 
 
-def render_interactive_calendar_html(calendar_items: List[CalendarItem], now_utc: datetime) -> str:
+def merge_live_speeches_into_calendar(
+    calendar_items: List[CalendarItem],
+    radar: Optional[SpatiotemporalRadarSnapshot],
+    now_utc: datetime,
+) -> List[CalendarItem]:
+    """Merge live Fed Chair/Governor/FOMC speech headlines into the unified calendar."""
+    out = list(calendar_items)
+    fs = getattr(radar, "fed_speak", None) if radar is not None else None
+    if fs is None or not getattr(fs, "items", None):
+        return out
+
+    existing_fed = [it for it in out if it.category == "fed"]
+    for idx, fi in enumerate(fs.items[:6]):
+        # Deduplicate against existing calendar speech items within +-2 hours & similar speaker/title
+        sp_low = (fi.speaker or "").lower()
+        t_low = (fi.title or "").lower()[:24]
+        is_dup = False
+        for ex in existing_fed:
+            dt_s = abs((ex.event_utc - fi.published_utc).total_seconds())
+            ex_blob = f"{ex.title_zh} {ex.title_en}".lower()
+            if dt_s <= 7200 and ((sp_low and sp_low.split()[-1] in ex_blob) or (t_low and t_low[:12] in ex_blob)):
+                is_dup = True
+                break
+        if is_dup:
+            continue
+
+        tag_zh = _tag_fed_headline_zh(fi.title)
+        tone_score = float(fi.tone_score)
+        if tone_score >= 0.75:
+            imp_lvl = 3
+            guide = "已偵測為偏鷹談話：強化高利率與升息預期，推升美元與美債殖利率，對 BTC 箱頂做空有利、壓抑反彈。"
+        elif tone_score <= -0.75:
+            imp_lvl = 3
+            guide = "已偵測為偏鴿談話：舒緩緊縮壓力，壓低美債殖利率與美元，有利 BTC 空頭回補與箱底支撐。"
+        else:
+            imp_lvl = 2
+            guide = "談話立場相對中性，市場回歸既有利率路徑與技術箱體結構。"
+
+        ci = CalendarItem(
+            event_id=f"FEDSPEAK_{int(fi.published_utc.timestamp())}_{idx}",
+            event_utc=fi.published_utc,
+            category="fed",
+            importance=imp_lvl,
+            title_zh=f"🎙️ {fi.speaker}（{tag_zh}）：{fi.title[:72]}",
+            title_en=fi.title,
+            previous_str="—",
+            forecast_str="鷹鴿語氣監測",
+            actual_str=fi.tone_label_zh,
+            verdict_zh=f"{fi.tone_label_zh} ({tone_score:+.1f})",
+            verdict_cls=fi.tone_cls,
+            triggers_blackout=False,
+            related_symbol="BTC / 聯準會談話",
+            what_is_it=f"來源：{fi.source}（{fi.published_tw_str} UTC+8）。系統每小時自動抓取聯準會官網演說、聲明與華爾街快訊並評定鷹鴿分數。",
+            impact_guide=guide,
+            quant_rule="談話語氣已即時納入「前瞻預期偏向鎖（Fed 官員談話語氣）」權重計算。",
+        )
+        out.append(ci)
+        existing_fed.append(ci)
+
+    out.sort(key=lambda x: (x.event_utc, -x.importance))
+    return out
+
+
+def build_event_scenario_analysis(
+    it: CalendarItem,
+    now_utc: datetime,
+    radar: Optional[SpatiotemporalRadarSnapshot] = None,
+) -> Dict[str, str]:
+    """Build explicit pre-event forecast + Bullish / In-Line / Bearish BTC scenario analysis for every calendar item."""
+    combo = f"{it.title_en} {it.title_zh}"
+    fc_s = (it.forecast_str or "—").strip()
+    prev_s = (it.previous_str or "—").strip()
+    act_s = (it.actual_str or "—").strip()
+    fc_has = fc_s not in ("", "—", "待定", "鷹鴿語氣監測")
+    is_released = act_s not in ("", "—", "尚未公布") and it.event_utc <= now_utc
+
+    fc_num = _parse_numeric_prefix(fc_s)
+    prev_num = _parse_numeric_prefix(prev_s)
+    oil_px = float(radar.wti_oil_usd) if radar is not None else None
+    dxy_px = float(radar.dxy_close) if radar is not None else None
+    r10 = float(radar.us10y_real_yield) if radar is not None else None
+    fw = getattr(radar, "fed_watch", None) if radar is not None else None
+    fs = getattr(radar, "fed_speak", None) if radar is not None else None
+    btc_pos = float(radar.btc_pos120 * 100.0) if radar is not None else None
+
+    ctx_tag = ""
+    if radar is not None:
+        bits = [f"DXY {dxy_px:.1f}", f"10Y實質 {r10:.2f}%"]
+        if btc_pos is not None:
+            bits.append(f"BTC位階 {btc_pos:.0f}%")
+        ctx_tag = f"（現況：{'｜'.join(bits)}）"
+
+    # Classify event kind
+    if it.event_id.startswith("FEDSPEAK_") or (
+        it.category == "fed" and not re.search(r"FOMC.*(Decision|Rate)|Interest Rate Decision|Federal Funds Rate", combo, re.I)
+    ):
+        ev_kind = "FED_SPEECH"
+    elif re.search(r"FOMC.*(Decision|Rate)|Interest Rate Decision|Federal Funds Rate", combo, re.I):
+        ev_kind = "FOMC_RATE"
+    elif re.search(r"Core PCE|PCE Price|Core CPI|\bCPI\b|Inflation Rate|Core PPI|\bPPI\b|Average Hourly Earnings", combo, re.I):
+        ev_kind = "INFLATION"
+    elif re.search(r"Unemployment Rate|Jobless Claims|Initial Jobless|Continuing Jobless", combo, re.I):
+        ev_kind = "UNEMP"
+    elif re.search(r"Non-?Farm|\bNFP\b|ADP.*Employment|JOLTS", combo, re.I):
+        ev_kind = "NFP"
+    elif re.search(r"Crude Oil|EIA Crude", combo, re.I):
+        ev_kind = "OIL"
+    elif it.category == "earnings":
+        ev_kind = "EARNINGS"
+    elif it.category == "market":
+        ev_kind = "MARKET"
+    elif re.search(r"Auction", combo, re.I):
+        ev_kind = "AUCTION"
+    elif re.search(r"\bGDP\b|Retail Sales|ISM|PMI|Consumer Sentiment|Consumer Confidence|Durable Goods|Home Sales|Building Permits|Housing Starts", combo, re.I):
+        ev_kind = "GROWTH"
+    else:
+        ev_kind = "GENERIC"
+
+    pre_badge = "⏳ 盤前預判"
+    pre_cls = "badge-amber"
+    pre_text = ""
+    bull_cond = f"優於預期"
+    bull_text = ""
+    neu_cond = f"符合預期"
+    neu_text = ""
+    bear_cond = f"不及預期"
+    bear_text = ""
+
+    if ev_kind == "INFLATION":
+        is_mom = bool(re.search(r"m/m|MoM|月增", combo, re.I)) and not bool(re.search(r"y/y|YoY|年增", combo, re.I))
+        high_infl = (fc_num is not None and "%" in fc_s and ((fc_num >= 0.30) if is_mom else (fc_num >= 3.0)))
+        infl_est = compute_inflation_event_preestimate(it.title_zh, it.title_en, fc_s, prev_s, radar=radar)
+        if is_released:
+            pre_badge = "📌 已公布解讀"
+            pre_cls = it.verdict_cls
+            pre_text = f"實際 {act_s}（預期 {fc_s} / 前值 {prev_s}）→ {it.verdict_zh}。{ctx_tag}"
+        elif infl_est is not None:
+            pre_badge = infl_est["lean_lbl"].split("（")[0]
+            pre_cls = infl_est["lean_cls"]
+            pre_text = f"油價×核心CPI 模型預估落點 {infl_est['range_str']}（市場預期 {fc_s} / 前值 {prev_s}）。{infl_est['verdict_zh']}"
+        else:
+            oil_note = f"目前 WTI 油價 ${oil_px:.1f}（{'高位推升通膨黏性，須防爆表' if oil_px >= 78 else '暫無失控能源外溢'}）。" if oil_px is not None else ""
+            if fc_num is not None and prev_num is not None and fc_num > prev_num + 0.01:
+                pre_badge, pre_cls = "🔴 預期升溫偏空", "badge-red"
+                pre_text = f"市場預期 {fc_s} 較前值 {prev_s} 墊高，公布前易先炒緊縮預期；{oil_note}"
+            elif fc_num is not None and prev_num is not None and fc_num < prev_num - 0.01:
+                pre_badge, pre_cls = "🟢 預期降溫偏溫和", "badge-green"
+                pre_text = f"市場預期 {fc_s} 較前值 {prev_s} 回落，但須確認是否仍處高通膨區；{oil_note}"
+            else:
+                pre_badge, pre_cls = "🟡 關注預期差", "badge-amber"
+                pre_text = f"預期 {fc_s}（前值 {prev_s}），通膨數據直接牽動 Fed 升降息定價；{oil_note}"
+
+        bull_cond = f"< {fc_s}" if fc_has else "低於預期"
+        neu_cond = f"= {fc_s}" if fc_has else "符合預期"
+        bear_cond = f"> {fc_s}" if fc_has else "高於預期"
+        if high_infl:
+            bull_text = "短線「沒爆表」引發空頭回補急彈，但絕對值仍高於 Fed 2% 目標，非中線轉多；BTC 反彈到箱頂仍防壓制。"
+            neu_text = f"符合預期但絕對值 {fc_s} 仍處通膨高位，高利率壓力仍在；公布瞬間易上下插針，維持偏空警戒。"
+            bear_text = "高位通膨再惡化！強化升息預期、推升 DXY 與實質利率，BTC 易破箱底加速下探，嚴禁接刀。"
+        else:
+            bull_text = "通膨確認降溫 → 壓低美債殖利率與 DXY，強化降息預期，對 BTC 屬明確利多（留意箱底支撐與突破）。"
+            neu_text = "預期多已提前消化，短線防雙向掃止損插針，回歸動態箱體結構操作。"
+            bear_text = "通膨黏性超預期 → 強化偏鷹升息定價，抽乾市場流動性，BTC 承壓回測甚至跌破箱底。"
+
+    elif ev_kind == "FOMC_RATE":
+        if is_released:
+            pre_badge, pre_cls = "📌 已公布解讀", it.verdict_cls
+            pre_text = f"利率結果 {act_s}（預期 {fc_s}）→ {it.verdict_zh}。{ctx_tag}"
+        elif fw is not None:
+            if fw.next_hike_prob_pct >= 50:
+                pre_badge, pre_cls = f"🔴 市場押注升息 {fw.next_hike_prob_pct:.0f}%", "badge-red"
+            elif fw.next_cut_prob_pct >= 50:
+                pre_badge, pre_cls = f"🟢 市場押注降息 {fw.next_cut_prob_pct:.0f}%", "badge-green"
+            else:
+                pre_badge, pre_cls = "🟡 市場觀望按兵不動", "badge-amber"
+            pre_text = f"CME FedWatch 定價：{fw.label_zh}（半年累計 {fw.six_m_hikes_priced:+.2f} 碼）；重點在於主席記者會與點陣圖是否比預期更鷹。"
+        else:
+            pre_badge, pre_cls = "🔴 最高級別決策", "badge-red"
+            pre_text = f"聯準會利率決議（預期 {fc_s} / 前值 {prev_s}），前 2H～後 1H 系統強制鎖倉防極端插針。"
+        bull_cond = "意外降息／點陣圖轉鴿"
+        bull_text = "流動性預期大轉向 → DXY 與殖利率急跳水，BTC 強勢突破箱頂開啟大魚多單。"
+        neu_cond = "按兵不動＋中性聲明"
+        neu_text = "記者會 Q&A 極易反轉掃單，待 4H 收盤確認方向後再跟隨，不賭數據瞬間。"
+        bear_cond = "升息／更鷹派點陣圖"
+        bear_text = "資金成本飆升壓抑風險資產估值，BTC 易跌破箱底走單邊空頭，順勢空單長抱。"
+
+    elif ev_kind == "FED_SPEECH":
+        if is_released:
+            pre_badge = it.verdict_zh
+            pre_cls = it.verdict_cls
+            pre_text = f"談話已捕捉並量化立場：{it.verdict_zh}；{it.impact_guide}"
+        elif fs is not None:
+            if fs.stance_score >= 0.4:
+                pre_badge, pre_cls = "🔴 預判偏鷹風險高", "badge-red"
+                pre_text = f"近期聯準會整體語氣偏鷹（{fs.stance_score:+.2f}，鷹 {fs.hawk_hits} / 鴿 {fs.dove_hits}）" + (f"，搭配 CME {fw.label_zh}" if fw else "") + "；高機率延續抗通膨鷹派基調。"
+            elif fs.stance_score <= -0.4:
+                pre_badge, pre_cls = "🟢 預判偏鴿機率高", "badge-green"
+                pre_text = f"近期聯準會整體語氣偏鴿（{fs.stance_score:+.2f}，鷹 {fs.hawk_hits} / 鴿 {fs.dove_hits}），有望安撫市場情緒。"
+            else:
+                pre_badge, pre_cls = "🟡 語氣中性觀察", "badge-amber"
+                pre_text = f"近期官員談話分歧中性（{fs.stance_score:+.2f}），重點關注是否首度鬆口通膨降溫或暗示升息。"
+        else:
+            pre_badge, pre_cls = "🎙️ 談話風向觀察", "badge-amber"
+            pre_text = "重要人物／官員公開發言，常在公布前帶動利率預期搶跑，留意 BTC 箱緣假突破。"
+        bull_cond = "釋放鴿派／淡化升息"
+        bull_text = "降息預期回溫、壓低美債殖利率，BTC 易於箱底止跌並引發空頭回補急拉。"
+        neu_cond = "重申依賴數據"
+        neu_text = "無新政策訊號，BTC 維持原本動態箱體區間震盪，等待下一項硬數據。"
+        bear_cond = "強調抗通膨／偏鷹"
+        bear_text = "推升 DXY 與殖利率，對 BTC 箱頂構成強壓甚至促發破底，配合前瞻偏空鎖箱頂卡位。"
+
+    elif ev_kind in ("NFP", "UNEMP"):
+        is_claims = bool(re.search(r"Claims|申請失業", combo, re.I))
+        is_unemp = ev_kind == "UNEMP" and not is_claims
+        if is_released:
+            pre_badge, pre_cls = "📌 已公布解讀", it.verdict_cls
+            pre_text = f"實際 {act_s}（預期 {fc_s} / 前值 {prev_s}）→ {it.verdict_zh}。"
+        elif radar is not None:
+            pre_badge, pre_cls = (
+                ("🟡 就業偏緊撐鷹派", "badge-amber") if radar.unrate_pct <= 4.1
+                else ("🟢 就業放緩利鴿派", "badge-cyan")
+            )
+            pre_text = f"目前失業率 {radar.unrate_pct:.1f}%、近 3 月非農均增 {radar.nfp_3m_avg_k:.0f}K；預期 {fc_s}（前值 {prev_s}）。就業過熱反而讓 Fed 更有底氣偏鷹！"
+        else:
+            pre_badge, pre_cls = "🟡 就業關鍵數據", "badge-amber"
+            pre_text = f"市場預期 {fc_s}（前值 {prev_s}），直接決定聯準會能否轉鴿。"
+
+        if is_unemp:
+            bull_cond = f"略高於 {fc_s}（溫和鬆動）" if fc_has else "溫和小升"
+            bull_text = "勞動市場溫和降溫、緩解薪資通膨壓力 → 美債殖利率回落，BTC 短線偏利多。"
+            neu_cond = f"= {fc_s}" if fc_has else "符合預期"
+            neu_text = "利率定價變動不大，防瞬間插針後回到箱體結構與 Fed 語氣主導。"
+            bear_cond = "驟降過熱 或 飆高衰退"
+            bear_text = "失業驟降→強化升息鷹派（壓抑 BTC）；失業失控飆高→引發衰退避險拋售（短空 BTC）。"
+        elif is_claims:
+            bull_cond = f"> {fc_s}（微升降溫）" if fc_has else "高於預期"
+            bull_text = "裁員緩步增加暗示就業降溫，有利舒緩高利率壓力，短線溫和偏多 BTC。"
+            neu_cond = f"= {fc_s}" if fc_has else "符合預期"
+            neu_text = "高頻例行數據符合預期，對大趨勢影響有限，依箱體位階操作。"
+            bear_cond = f"< {fc_s}（過熱強勁）" if fc_has else "低於預期"
+            bear_text = "就業過強代表經濟扛得住高息，支撐 Fed 維持偏鷹立場，略壓抑 BTC 反彈。"
+        else:
+            bull_cond = "溫和符合～略低預期"
+            bull_text = "「不太熱又不衰退」的軟著陸區間 → 殖利率下滑、降低升息壓力，利多 BTC。"
+            neu_cond = f"= {fc_s}" if fc_has else "符合預期"
+            neu_text = "符合預期通常先雙向洗盤掃槓桿，接著回歸原大魚／前瞻預期方向。"
+            bear_cond = "大幅過熱 或 意外負成長"
+            bear_text = "遠超預期逼升美債殖利率（偏空 BTC）；大幅負成長恐慌賣出風險資產（短空 BTC）。"
+
+    elif ev_kind == "GROWTH":
+        if is_released:
+            pre_badge, pre_cls = "📌 已公布解讀", it.verdict_cls
+            pre_text = f"實際 {act_s}（預期 {fc_s} / 前值 {prev_s}）→ {it.verdict_zh}。"
+        elif fc_num is not None and prev_num is not None:
+            if fc_num > prev_num * 1.01 + 0.05:
+                pre_badge, pre_cls = "🟡 預期景氣回溫", "badge-cyan"
+                pre_text = f"預期 {fc_s} 優於前值 {prev_s}，若同時伴隨物價分項偏熱須防殖利率彈升。"
+            elif fc_num < prev_num * 0.99 - 0.05:
+                pre_badge, pre_cls = "🟡 預期動能放緩", "badge-amber"
+                pre_text = f"預期 {fc_s} 低於前值 {prev_s}，留意是否加重景氣降溫或降息預期。"
+            else:
+                pre_badge, pre_cls = "⚪ 預期與前值持平", "badge-slate"
+                pre_text = f"預期 {fc_s}（前值 {prev_s}），觀察實際值是否出現明顯預期差。"
+        else:
+            pre_badge, pre_cls = "🟡 總經景氣觀察", "badge-amber"
+            pre_text = f"預期 {fc_s}（前值 {prev_s}），重點看對軟著陸與美債殖利率的牽動。"
+        bull_cond = f"溫和優於 {fc_s}" if fc_has else "溫和優於預期"
+        bull_text = "消除衰退疑慮且不至於過熱逼鷹，支撐美股與 BTC 風險偏好。"
+        neu_cond = f"= {fc_s}" if fc_has else "符合預期"
+        neu_text = "對總經結構影響溫和，BTC 延續動態箱體邊緣交易邏輯。"
+        bear_cond = "大幅不及預期（失速）"
+        bear_text = "引發需求萎縮與避險情緒升溫，資金轉往美元現金，BTC 短線承壓。"
+
+    elif ev_kind == "OIL":
+        oil_lvl = f"${oil_px:.1f}" if oil_px is not None else "目前水位"
+        pre_badge, pre_cls = ("🔴 高油價通膨警戒" if (oil_px and oil_px >= 80) else "🟡 關注油價傳導"), ("badge-red" if (oil_px and oil_px >= 80) else "badge-amber")
+        pre_text = f"WTI 原油現處 {oil_lvl}，庫存數據直接影響未來 1～2 月 CPI 通膨預期與 Fed 態度。"
+        bull_cond = "庫存大增（壓低油價）"
+        bull_text = "壓抑能源通膨預期 → 美債殖利率回落，間接利多 BTC。"
+        neu_cond = "符合預期"
+        neu_text = "油價橫盤區間內波動，對 BTC 方向影響中性。"
+        bear_cond = "庫存大減（推升油價）"
+        bear_text = "油價急升推高通膨黏性，強化偏鷹定價並扣總經分數，壓抑 BTC。"
+
+    elif ev_kind == "AUCTION":
+        pre_badge, pre_cls = "🟡 債市流動性指標", "badge-amber"
+        pre_text = f"長端美債標售檢驗全球資金承接力；目前 10Y 實質利率 {r10:.2f}%。" if r10 is not None else "長端美債標售檢驗全球資金承接力。"
+        bull_cond = "標售強勁（殖利率回落）"
+        bull_text = "買氣踴躍壓低美債殖利率，紓緩 BTC 估值地心引力，偏短多。"
+        neu_cond = "標售平穩"
+        neu_text = "債市無意外波動，對 BTC 影響有限。"
+        bear_cond = "標售流拍/尾差偏大"
+        bear_text = "殖利率急飆抽乾風險資金，BTC 易遭同步拋售壓回。"
+
+    elif ev_kind == "EARNINGS":
+        sym = it.related_symbol or "科技巨頭"
+        pre_badge, pre_cls = "🏢 科技股連動 BTC", "badge-cyan"
+        pre_text = f"{sym} 財報直接牽動那斯達克 (NQ100) 與 AI 科技風險情緒（預期 {fc_s}），間接外溢至 BTC。"
+        bull_cond = "EPS＋財測雙優於預期"
+        bull_text = "帶動美股科技股大漲、開啟 Risk-On 情緒，順風拉抬 BTC。"
+        neu_cond = "符合預期"
+        neu_text = "留意高位「利多出盡」回吐，BTC 維持原本總經與箱體結構。"
+        bear_cond = "EPS 或財測不如預期"
+        bear_text = "科技股盤後重挫引發風險偏好收縮，BTC 常跟跌測支撐。"
+
+    elif ev_kind == "MARKET":
+        pre_badge, pre_cls = "⚡ 結構流動性窗口", "badge-amber"
+        pre_text = "非經濟數據事件，但結算對沖解鎖或美股休市會顯著改變 BTC 的流動性與假突破機率。"
+        bull_cond = "交割完成後放量突破"
+        bull_text = "最大痛點磁吸解除，若收盤放量站上箱頂且總經配合，有望啟動真趨勢。"
+        neu_cond = "交割前／休市期間"
+        neu_text = "盤口薄、易釘價或假突破；系統對聖誕／元旦休市自動暫停開新單。"
+        bear_cond = "結算尾盤爆量跌破"
+        bear_text = "若順應偏鷹總經跌破箱底，往往確認真破位加速，切忌逆勢接刀。"
+
+    else:
+        if is_released:
+            pre_badge, pre_cls = "📌 已公布解讀", it.verdict_cls
+            pre_text = f"實際 {act_s}（預期 {fc_s} / 前值 {prev_s}）→ {it.verdict_zh}。"
+        else:
+            pre_badge, pre_cls = "📊 關注預期差", "badge-slate"
+            pre_text = f"市場預期 {fc_s}（前值 {prev_s}），重點觀察是否大幅偏離預期並牽動 DXY 與美債殖利率。"
+        bull_cond = f"結果偏鴿／風險友善"
+        bull_text = it.impact_guide or "若壓低美元與殖利率，對 BTC 偏短多。"
+        neu_cond = f"符合預期（{fc_s}）" if fc_has else "符合市場預期"
+        neu_text = "市場提前消化，短線防插針洗盤，回歸 BTC 動態箱體規則操作。"
+        bear_cond = f"結果偏鷹／避險升溫"
+        bear_text = "若推升美元指數與美債殖利率，BTC 易承壓回測箱體下緣。"
+
+    return {
+        "preBadge": pre_badge,
+        "preCls": pre_cls,
+        "preText": pre_text,
+        "bullCond": bull_cond,
+        "bullText": bull_text,
+        "neuCond": neu_cond,
+        "neuText": neu_text,
+        "bearCond": bear_cond,
+        "bearText": bear_text,
+    }
+
+
+def render_interactive_calendar_html(
+    calendar_items: List[CalendarItem],
+    now_utc: datetime,
+    radar: Optional[SpatiotemporalRadarSnapshot] = None,
+) -> str:
     """
-    Render the Interactive Monthly & Daily Financial / Earnings / Derivatives Calendar tab,
-    complete with Actual / Forecast / Previous / Verdict and collapsible "資訊的資訊" explanations.
+    Render the Interactive Monthly & Daily Financial / Speeches / Earnings / Derivatives Calendar,
+    complete with Actual / Forecast / Previous / Verdict, per-event forecast & Bullish/Bearish BTC
+    scenario analysis, and collapsible "資訊的資訊" explanations.
     """
     today_tw_str = now_utc.astimezone(TW_TZ).strftime("%Y-%m-%d")
     payload = []
+    sc_cache: Dict[str, Dict[str, str]] = {}
     for it in calendar_items:
+        sc = build_event_scenario_analysis(it, now_utc, radar=radar)
+        sc_cache[it.event_id] = sc
         payload.append({
             "id": it.event_id,
             "dateTw": it.date_tw_str,
@@ -1492,30 +1887,41 @@ def render_interactive_calendar_html(calendar_items: List[CalendarItem], now_utc
             "what": it.what_is_it,
             "guide": it.impact_guide,
             "rule": it.quant_rule,
+            "preBadge": sc["preBadge"],
+            "preCls": sc["preCls"],
+            "preText": sc["preText"],
+            "bullCond": sc["bullCond"],
+            "bullText": sc["bullText"],
+            "neuCond": sc["neuCond"],
+            "neuText": sc["neuText"],
+            "bearCond": sc["bearCond"],
+            "bearText": sc["bearText"],
         })
 
     cal_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
 
-    # Highlight next upcoming red-flag / earnings cards for the 72h top strip
+    # Highlight next upcoming red-flag / speech / earnings cards for the 7-day top strip
     upcoming_focus = [
         x for x in calendar_items
-        if now_utc - timedelta(hours=2) <= x.event_utc <= now_utc + timedelta(days=7)
+        if now_utc - timedelta(hours=2) <= x.event_utc <= now_utc + timedelta(days=10)
         and (x.importance >= 3 or x.category in ("fed", "earnings", "market"))
     ][:4]
 
     focus_cards_html = []
     for uf in upcoming_focus:
+        sc_u = sc_cache.get(uf.event_id, {})
         cat_badge = {
-            "fed": '<span class="badge badge-red">🏦 聯準會決策</span>',
+            "fed": '<span class="badge badge-red">🎙️ 聯準會／人物談話</span>',
             "macro": '<span class="badge badge-amber">🇺🇸 重磅總經</span>',
             "earnings": f'<span class="badge badge-cyan">🏢 美股財報 · {html.escape(uf.related_symbol)}</span>',
             "market": '<span class="badge badge-slate">⚡ 結算／休市</span>',
         }.get(uf.category, '<span class="badge badge-slate">財經事件</span>')
         bo_badge = ' <span class="badge badge-red">自動鎖倉保護</span>' if uf.triggers_blackout else ""
+        pre_b = f' <span class="badge {html.escape(sc_u.get("preCls", "badge-slate"))}" style="font-size:0.65rem;">{html.escape(sc_u.get("preBadge", ""))}</span>' if sc_u.get("preBadge") else ""
         focus_cards_html.append(f"""
         <div class="card" style="padding:11px 13px;cursor:pointer;" onclick="selectCalendarDate('{uf.date_tw_str}')">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
-            <div>{cat_badge}{bo_badge}</div>
+            <div>{cat_badge}{bo_badge}{pre_b}</div>
             <span class="cyan" style="font-size:0.76rem;font-weight:700;">{html.escape(uf.datetime_tw_str)}</span>
           </div>
           <div style="font-weight:800;font-size:0.93rem;margin-bottom:4px;">{html.escape(uf.title_zh)}</div>
@@ -1524,7 +1930,7 @@ def render_interactive_calendar_html(calendar_items: List[CalendarItem], now_utc
         """)
 
     focus_strip = (
-        f'<div style="margin-bottom:12px;"><div class="muted" style="margin-bottom:6px;">🔥 <b>近 7 日最關鍵市場大事速覽（點擊卡片直接跳至當日詳情）：</b></div>'
+        f'<div style="margin-bottom:12px;"><div class="muted" style="margin-bottom:6px;">🔥 <b>未來 10 日最關鍵事件・談話・會議速覽（點擊卡片直接跳至當日詳情）：</b></div>'
         f'<div class="grid-4" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));">{"".join(focus_cards_html)}</div></div>'
         if focus_cards_html else ""
     )
@@ -1532,12 +1938,13 @@ def render_interactive_calendar_html(calendar_items: List[CalendarItem], now_utc
     return f"""
     <div class="sec-head">
       <div>
-        <h2>📅 互動式每日財經、聯準會、美股財報與交割日曆（全台灣時間 UTC+8）</h2>
-        <div class="muted">點擊月曆任一日期即可檢視當日「前值・市場預期・實際公布值・多空影響判讀」與白話指標百科</div>
+        <h2>📅 完整財經日曆・重要人物談話・會議與利多／利空預測（全台灣時間 UTC+8）</h2>
+        <div class="muted">每筆事件皆自動附上「預測判讀」與「利多／符合預期／利空 BTC 劇本分析」，預設直接顯示未來 14 天所有重點訊息</div>
       </div>
       <div class="filter-btns">
         <button class="btn active" id="cal-flt-ALL" onclick="setCalendarFilter('ALL')">全部事件</button>
         <button class="btn" id="cal-flt-HIGH" onclick="setCalendarFilter('HIGH')">🔴 重磅與鎖倉熔斷</button>
+        <button class="btn" id="cal-flt-SPEECH" onclick="setCalendarFilter('SPEECH')">🎙️ 人物談話／聯準會</button>
         <button class="btn" id="cal-flt-EARN" onclick="setCalendarFilter('EARN')">🏢 美股科技財報</button>
         <button class="btn" id="cal-flt-MKT" onclick="setCalendarFilter('MKT')">⚡ 期權交割／休市</button>
         <button class="btn" id="cal-flt-DONE" onclick="setCalendarFilter('DONE')">✅ 已公布看結果</button>
@@ -1545,11 +1952,11 @@ def render_interactive_calendar_html(calendar_items: List[CalendarItem], now_utc
     </div>
 
     <details class="guide-drawer" style="margin-bottom:12px;">
-      <summary>💡 為什麼量化交易一定要看這份日曆？「預期值 vs 公布值」與自動鎖倉怎麼運作？（點擊展開白話說明）</summary>
+      <summary>💡 怎麼善用這份日曆提早卡位「預期差」？自動鎖倉怎麼運作？（點擊展開白話說明）</summary>
       <div class="guide-body">
-        <div><b>1. 市場永遠交易「預期差（實際公布 vs 市場預期）」，而不是單看數字高低：</b>例如市場預期 CPI 通膨為 <code>2.9%</code>，若實際公布 <code>2.7%</code>（低於預期），代表通膨降溫快於華爾街想像，美元與美債殖利率會瞬間跳水，比特幣、黃金與美股科技股往往大漲；反之若高於預期則易引發急殺插針。</div>
-        <div><b>2. 系統自動防插針鎖倉機制：</b>標有 <span class="badge badge-red">自動鎖倉保護</span> 的重磅總經數據（CPI、非農、FOMC 利率決議等）在<b>公布前 2 小時至後 1 小時</b>，全系統自動禁止開新倉；美股個股財報則在<b>發布前 12 小時至後 4 小時</b>自動禁止該檔股票現貨追多，避開財報賭博跳空。既有持倉的止損單不受影響，持續保護本金。</div>
-        <div><b>3. 額外整合三大機構交易日：</b>除了總經數據，本系統特別為你加上<b>「🏢 美股核心科技股財報日（含預期/公布 EPS）」</b>、<b>「⚡ 美股四巫日與幣圈月度期權大交割（下午 16:00 最大痛點解鎖）」</b>與<b>「🏛️ 美股休市日（提醒幣安 bStocks 底層休市點差擴大）」</b>。</div>
+        <div><b>1. 市場永遠交易「預期差（實際公布 vs 市場預期）」：</b>每張事件卡都已幫你寫好三種劇本（<b>🟢 利多 BTC</b>、<b>🟡 符合預期</b>、<b>🔴 利空 BTC</b>），不用等到數據出來才慌張追單。</div>
+        <div><b>2. 系統自動防插針鎖倉機制：</b>標有 <span class="badge badge-red">自動鎖倉保護</span> 的重磅總經數據（CPI、非農、FOMC 利率決議等）在<b>公布前 2 小時至後 1 小時</b>，全系統自動暫停開新單以避開亂插針；既有持倉之箱外止損照常保護。</div>
+        <div><b>3. 整合所有影響 BTC 的關鍵事件：</b>涵蓋美國官方數據（CPI/PCE/PPI/NFP/GDP/ISM/零售銷售）、聯準會官員與重要人物談話（每小時即時抓取鷹鴿分數）、美股科技巨頭財報、以及美股四巫日／幣圈期權交割／美股休市日。</div>
       </div>
     </details>
 
@@ -1570,7 +1977,7 @@ def render_interactive_calendar_html(calendar_items: List[CalendarItem], now_utc
         </div>
         <div class="cal-grid" id="cal-grid-cells"></div>
         <div class="cal-legend muted">
-          <span><i class="dot-red"></i> 紅標總經／聯準會</span>
+          <span><i class="dot-red"></i> 紅標總經／聯準會・談話</span>
           <span><i class="dot-cyan"></i> 美股財報</span>
           <span><i class="dot-amber"></i> 期權交割／重要數據</span>
         </div>
@@ -1579,10 +1986,10 @@ def render_interactive_calendar_html(calendar_items: List[CalendarItem], now_utc
       <div class="card cal-day-box">
         <div class="sec-head" style="margin-bottom:10px;">
           <div>
-            <h2 id="cal-day-heading">當日事件時間軸</h2>
-            <div class="muted" id="cal-day-sub">點選左側日期或切換「顯示全月清單」</div>
+            <h2 id="cal-day-heading">未來 14 天重要事件時間軸</h2>
+            <div class="muted" id="cal-day-sub">點選左側日期或切換檢視範圍</div>
           </div>
-          <button class="btn" id="cal-view-toggle" onclick="toggleCalendarListMode()">📋 切換全月時間軸</button>
+          <button class="btn" id="cal-view-toggle" onclick="toggleCalendarListMode()">📋 切換本月全部事件</button>
         </div>
         <div id="cal-events-list" class="cal-event-list"></div>
       </div>
@@ -5399,6 +5806,7 @@ def render_top_macro_diff_card_html(
     bar_key: Optional[str] = None,
     persist: bool = True,
     btc_4h_df: Optional[pd.DataFrame] = None,
+    include_trend_chart: bool = True,
 ) -> str:
     """
     Homepage Block 1: Clean 4H-anchored Macro Diff Summary + WTI Oil highlight
@@ -5659,17 +6067,20 @@ def render_top_macro_diff_card_html(
       {g_chain_box_html}
     """
 
-    trend_payload = _build_macro_trend_payload(
-        bias_info.get("history_4h", []),
-        curr_st,
-        bias_info.get("prev_state"),
-        radar,
-        gold_radar,
-        macro_snap,
-        vix_snap,
-        btc_4h_df=btc_4h_df,
-    )
-    trend_chart_html = _render_macro_trend_chart_html(trend_payload)
+    if include_trend_chart:
+        trend_payload = _build_macro_trend_payload(
+            bias_info.get("history_4h", []),
+            curr_st,
+            bias_info.get("prev_state"),
+            radar,
+            gold_radar,
+            macro_snap,
+            vix_snap,
+            btc_4h_df=btc_4h_df,
+        )
+        trend_chart_html = _render_macro_trend_chart_html(trend_payload)
+    else:
+        trend_chart_html = ""
 
     border_col = "rgba(239, 68, 68, 0.42)" if bias_info["dir_code"] == "BEAR" else ("rgba(16, 185, 129, 0.42)" if bias_info["dir_code"] == "BULL" else "rgba(56, 189, 248, 0.38)")
     return f"""
