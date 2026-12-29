@@ -382,6 +382,8 @@ class VixSnapshot:
     badge_cls: str
     plain_guide: str
     blocks_spot_long: bool
+    pos120: float = 0.5
+    prev5_close: float = 0.0
 
 
 def fetch_vix_snapshot(now_utc: datetime) -> Optional[VixSnapshot]:
@@ -410,6 +412,10 @@ def fetch_vix_snapshot(now_utc: datetime) -> Optional[VixSnapshot]:
         c_val = float(s.iloc[-1])
         ma20 = float(s.rolling(20, min_periods=20).mean().iloc[-1])
         roc5 = float(s.pct_change(5).iloc[-1] * 100.0)
+        prev5_val = float(s.iloc[-6]) if len(s) >= 6 else c_val
+        s120 = s.tail(120)
+        lo120, hi120 = float(s120.min()), float(s120.max())
+        vix_pos120 = max(0.0, min(1.0, (c_val - lo120) / (hi120 - lo120))) if hi120 > lo120 else 0.5
         d_str = s.index[-1].strftime("%Y-%m-%d")
         blocks = c_val >= VIX_EXTREME_PANIC_LEVEL
 
@@ -435,6 +441,8 @@ def fetch_vix_snapshot(now_utc: datetime) -> Optional[VixSnapshot]:
             badge_cls=cls,
             plain_guide=guide,
             blocks_spot_long=blocks,
+            pos120=vix_pos120,
+            prev5_close=prev5_val,
         )
     except Exception as exc:
         logger.warning("VIX telemetry fetch skipped: %s", exc)
@@ -3845,6 +3853,138 @@ def _compute_macro_bias_and_delta(
     }
 
 
+def _extract_series_change_and_pos(
+    df: Optional[pd.DataFrame],
+    col: str,
+    *,
+    is_monthly: bool = False,
+    cal_days: int = 7,
+    pos_window_days: int = 180,
+) -> Dict[str, Optional[float]]:
+    """
+    Plateau-safe change & percentile extractor for calendar-indexed (.ffill()) macro DataFrames.
+    Walks past trailing forward-filled weekend/holiday/release-lag plateaus so recent changes
+    never falsely report 0.0.
+    """
+    empty: Dict[str, Optional[float]] = {
+        "curr": None,
+        "prev": None,
+        "delta": None,
+        "delta_pct": None,
+        "pos_pct": None,
+    }
+    if df is None or df.empty or col not in df.columns:
+        return empty
+    s = pd.to_numeric(df[col], errors="coerce").dropna()
+    if s.empty:
+        return empty
+
+    curr = float(s.iloc[-1])
+    if not math.isfinite(curr):
+        return empty
+
+    n = len(s)
+    if is_monthly:
+        idx = n - 1
+        steps = 0
+        while idx > 0 and steps < 45 and abs(float(s.iloc[idx - 1]) - curr) < 1e-6:
+            idx -= 1
+            steps += 1
+        prev = float(s.iloc[idx - 1]) if (idx > 0 and steps < 45) else curr
+        pos_pct: Optional[float] = None
+    else:
+        end_idx = n - 1
+        steps = 0
+        while end_idx > 0 and steps < 14 and abs(float(s.iloc[end_idx - 1]) - curr) < 1e-9:
+            end_idx -= 1
+            steps += 1
+        prev_idx = max(0, end_idx - cal_days)
+        prev = float(s.iloc[prev_idx])
+        pos_slice = s.iloc[max(0, end_idx - pos_window_days + 1) : end_idx + 1]
+        lo = float(pos_slice.min())
+        hi = float(pos_slice.max())
+        pos_pct = max(0.0, min(100.0, (curr - lo) / (hi - lo) * 100.0)) if hi > lo else 50.0
+
+    if not math.isfinite(prev):
+        prev = curr
+    delta = curr - prev
+    delta_pct = (curr / prev - 1.0) * 100.0 if abs(prev) > 1e-9 else 0.0
+    if not math.isfinite(delta):
+        delta = 0.0
+    if not math.isfinite(delta_pct):
+        delta_pct = 0.0
+    return {
+        "curr": curr,
+        "prev": prev,
+        "delta": delta,
+        "delta_pct": delta_pct,
+        "pos_pct": pos_pct,
+    }
+
+
+def _build_causal_metric_item(
+    name: str,
+    val_str: str,
+    pos_label: str,
+    pos_cls: str,
+    delta_str: str,
+    delta_cls: str,
+    state_imp_label: str,
+    imp_cls: str,
+    impact_sign: int,
+    mover_summary: str,
+    mover_weight: float,
+) -> Dict[str, Any]:
+    """Render one compact 2-line metric telemetry block for the 5-link causal chain."""
+    tone_map = {
+        "imp-bull": "is-bull",
+        "imp-bear": "is-bear",
+        "imp-warn": "is-warn",
+        "imp-flat": "is-flat",
+    }
+    tone_cls = tone_map.get(imp_cls, "is-flat")
+    item_html = (
+        f'<div class="cs-m-item {tone_cls}">'
+        f'<div class="cs-m-top">'
+        f'<span class="cs-m-nv"><span class="cs-m-name">{html.escape(name)}</span> '
+        f'<b class="cs-m-val">{html.escape(val_str)}</b></span>'
+        f'<span class="cs-pos-pill {pos_cls}">{html.escape(pos_label)}</span>'
+        f'</div>'
+        f'<div class="cs-m-bot">'
+        f'<span class="cs-delta {delta_cls}">{html.escape(delta_str)}</span>'
+        f'<span class="cs-imp {imp_cls}">{html.escape(state_imp_label)}</span>'
+        f'</div>'
+        f'</div>'
+    )
+    return {
+        "html": item_html,
+        "impact_sign": impact_sign,
+        "mover_summary": mover_summary,
+        "mover_weight": float(mover_weight),
+        "imp_cls": imp_cls,
+        "name": name,
+    }
+
+
+def _summarize_causal_link_margin(items: List[Dict[str, Any]]) -> Tuple[str, str, str, int, int, int]:
+    """Compute per-link marginal badge, CSS tone, and bull/bear/flat counts."""
+    bull_n = sum(1 for it in items if it["impact_sign"] > 0)
+    bear_n = sum(1 for it in items if it["impact_sign"] < 0)
+    flat_n = sum(1 for it in items if it["impact_sign"] == 0)
+    net = bull_n - bear_n
+    if bull_n > 0 and bear_n == 0:
+        return "🟢 邊際緩和·利多", "badge-green", "step-bull", bull_n, bear_n, flat_n
+    if bear_n > 0 and bull_n == 0:
+        return "🔴 邊際劣化·利空", "badge-red", "step-bear", bull_n, bear_n, flat_n
+    if net >= 2:
+        return "🟢 邊際緩和·利多", "badge-green", "step-bull", bull_n, bear_n, flat_n
+    if net <= -2:
+        return "🔴 邊際劣化·利空", "badge-red", "step-bear", bull_n, bear_n, flat_n
+    if bull_n > 0 and bear_n > 0:
+        return "🟡 多空拉鋸·分化", "badge-amber", "step-mix", bull_n, bear_n, flat_n
+    return "⚪ 近期持平", "badge-slate", "step-flat", bull_n, bear_n, flat_n
+
+
 def compute_macro_causal_cycle_forecast(
     radar: Optional[SpatiotemporalRadarSnapshot],
     gold_radar: Optional[GoldMacroRadarSnapshot] = None,
@@ -3857,7 +3997,7 @@ def compute_macro_causal_cycle_forecast(
       2. Labor & Curve (NFP 3m avg + UNRATE + 10Y-2Y) -> Fed hike headroom vs cut pressure
       3. Treasury Yields (2Y-FF + 10Y nominal + 10Y REAL yield + CME) -> discount-rate gravity
       4. Dollar DXY x Credit/VIX (DXY + HY OAS + VIX) -> global liquidity faucet
-      5. Asset Positioning (BTC 120d + Gold 120d) -> cycle playbook & next-turn puzzle
+      5. Asset Positioning (BTC 120d + NQ + Gold 120d) -> cycle playbook & next-turn puzzle
     """
     if radar is None:
         return {
@@ -3869,6 +4009,7 @@ def compute_macro_causal_cycle_forecast(
             "puzzle_title_zh": "下一輪大拐點觀察拼圖",
             "puzzle_pills": [],
             "front_run_note_zh": "待大局因果鏈載入後顯示公布前推演。",
+            "delta_overview_html": "",
         }
 
     st_df = radar.daily_df
@@ -4055,43 +4196,453 @@ def compute_macro_causal_cycle_forecast(
             "目前大局處於週期過渡期，市場在重大數據前傾向壓縮波動等待新方向。"
         )
 
+    # --- Build per-metric telemetry (change vs prev days, easing/worsening, high/mid/low, bull/bear) ---
+    def _pos_pill_from_pct(pct: Optional[float], *, hi_cls: str = "pos-hi", lo_cls: str = "pos-lo", hi_th: float = 70.0, lo_th: float = 30.0) -> Tuple[str, str]:
+        if pct is None or not math.isfinite(pct):
+            return "中位", "pos-mid"
+        if pct >= hi_th:
+            return f"高位 {pct:.0f}%", hi_cls
+        if pct <= lo_th:
+            return f"低位 {pct:.0f}%", lo_cls
+        return f"中位 {pct:.0f}%", "pos-mid"
+
+    def _arrow_str(prefix: str, delta: Optional[float], fmt_fn, eps: float) -> Tuple[str, str]:
+        if delta is None or not math.isfinite(delta) or abs(delta) < eps:
+            return f"{prefix} 持平", "muted"
+        arrow = "▲" if delta > 0 else "▼"
+        return f"{prefix} {arrow}{fmt_fn(delta)}", ("up" if delta > 0 else "dn")
+
+    # Link 1 metrics: WTI, CPI, T5YIE
+    wti_s = _extract_series_change_and_pos(st_df, "DCOILWTICO", cal_days=7, pos_window_days=180)
+    oil_pct252_v = float(radar.oil_pct252) * 100.0
+    wti_pos_lbl, wti_pos_cls = _pos_pill_from_pct(oil_pct252_v, hi_cls="pos-hi", lo_cls="pos-lo")
+    wti_d = wti_s["delta"]
+    wti_dp = wti_s["delta_pct"] if wti_s["delta_pct"] is not None else 0.0
+    if wti_d is not None and abs(wti_dp) >= 0.4:
+        wti_d_str = f"5日 {'▲' if wti_d > 0 else '▼'}{wti_d:+.1f}({wti_dp:+.1f}%)"
+    else:
+        wti_d_str = "5日 持平"
+    if wti_dp >= 2.0:
+        wti_d_cls, wti_imp_lbl, wti_imp_cls, wti_sgn = "neg", "劣化·利空", "imp-bear", -1
+    elif wti_dp <= -2.0:
+        wti_d_cls, wti_imp_lbl, wti_imp_cls, wti_sgn = "pos", "緩和·利多", "imp-bull", 1
+    else:
+        wti_d_cls, wti_imp_lbl, wti_imp_cls, wti_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_wti = _build_causal_metric_item(
+        "WTI原油", f"${wti_oil:.1f}", wti_pos_lbl, wti_pos_cls,
+        wti_d_str, wti_d_cls, wti_imp_lbl, wti_imp_cls, wti_sgn,
+        f"WTI {wti_dp:+.1f}%", abs(wti_dp),
+    )
+
+    cpi_s = _extract_series_change_and_pos(st_df, "cpi_yoy", is_monthly=True)
+    if cpi_yoy >= 3.2:
+        cpi_pos_lbl, cpi_pos_cls = "高位", "pos-hi"
+    elif cpi_yoy <= 2.4:
+        cpi_pos_lbl, cpi_pos_cls = "低位", "pos-lo"
+    else:
+        cpi_pos_lbl, cpi_pos_cls = "中位", "pos-mid"
+    cpi_d = cpi_s["delta"] if cpi_s["delta"] is not None else 0.0
+    cpi_d_str, _ = _arrow_str("前月", cpi_d, lambda x: f"{x:+.2f}%", 0.01)
+    if cpi_d >= 0.05:
+        cpi_d_cls, cpi_imp_lbl, cpi_imp_cls, cpi_sgn = "neg", "升溫·利空", "imp-bear", -1
+    elif cpi_d <= -0.05:
+        cpi_d_cls, cpi_imp_lbl, cpi_imp_cls, cpi_sgn = "pos", "緩和·利多", "imp-bull", 1
+    else:
+        cpi_d_cls, cpi_imp_lbl, cpi_imp_cls, cpi_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_cpi = _build_causal_metric_item(
+        "CPI年增", f"{cpi_yoy:.2f}%", cpi_pos_lbl, cpi_pos_cls,
+        cpi_d_str, cpi_d_cls, cpi_imp_lbl, cpi_imp_cls, cpi_sgn,
+        f"CPI {cpi_d:+.2f}%", abs(cpi_d) * 20.0,
+    )
+
+    t5_s = _extract_series_change_and_pos(st_df, "T5YIE", cal_days=7, pos_window_days=180)
+    t5_pos_lbl, t5_pos_cls = _pos_pill_from_pct(t5_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
+    t5_d = t5_s["delta"] if t5_s["delta"] is not None else 0.0
+    t5_d_str, _ = _arrow_str("5日", t5_d, lambda x: f"{x:+.2f}%", 0.005)
+    if t5_d >= 0.03:
+        t5_d_cls, t5_imp_lbl, t5_imp_cls, t5_sgn = "neg", "劣化·利空", "imp-bear", -1
+    elif t5_d <= -0.03:
+        t5_d_cls, t5_imp_lbl, t5_imp_cls, t5_sgn = "pos", "緩和·利多", "imp-bull", 1
+    else:
+        t5_d_cls, t5_imp_lbl, t5_imp_cls, t5_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_t5y = _build_causal_metric_item(
+        "5Y通膨", f"{t5yie:.2f}%", t5_pos_lbl, t5_pos_cls,
+        t5_d_str, t5_d_cls, t5_imp_lbl, t5_imp_cls, t5_sgn,
+        f"5Y通膨 {t5_d:+.2f}%", abs(t5_d) * 120.0,
+    )
+    l1_items = [m_wti, m_cpi, m_t5y]
+
+    # Link 2 metrics: NFP 3m avg, UNRATE, 10Y-2Y
+    nfp_s = _extract_series_change_and_pos(st_df, "nfp_3m", is_monthly=True)
+    if nfp_3m >= 150.0:
+        nfp_pos_lbl, nfp_pos_cls = "過熱高位", "pos-hi"
+    elif nfp_3m < 0.0:
+        nfp_pos_lbl, nfp_pos_cls = "衰退低位", "pos-warn"
+    elif nfp_3m < 50.0:
+        nfp_pos_lbl, nfp_pos_cls = "偏低降溫", "pos-lo"
+    else:
+        nfp_pos_lbl, nfp_pos_cls = "中位", "pos-mid"
+    nfp_d = nfp_s["delta"] if nfp_s["delta"] is not None else 0.0
+    nfp_d_str, _ = _arrow_str("前月", nfp_d, lambda x: f"{x:+.0f}k", 1.0)
+    if nfp_d >= 15.0:
+        nfp_d_cls, nfp_imp_lbl, nfp_imp_cls, nfp_sgn = "neg", "轉熱·利空", "imp-bear", -1
+    elif nfp_d <= -15.0:
+        if nfp_3m < 0.0:
+            nfp_d_cls, nfp_imp_lbl, nfp_imp_cls, nfp_sgn = "neu", "急冷·防衰退", "imp-warn", 0
+        else:
+            nfp_d_cls, nfp_imp_lbl, nfp_imp_cls, nfp_sgn = "pos", "降溫·利多", "imp-bull", 1
+    else:
+        nfp_d_cls, nfp_imp_lbl, nfp_imp_cls, nfp_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_nfp = _build_causal_metric_item(
+        "非農3均", f"{nfp_3m:+.0f}k", nfp_pos_lbl, nfp_pos_cls,
+        nfp_d_str, nfp_d_cls, nfp_imp_lbl, nfp_imp_cls, nfp_sgn,
+        f"非農 {nfp_d:+.0f}k", abs(nfp_d) * 0.12,
+    )
+
+    unr_s = _extract_series_change_and_pos(st_df, "unrate", is_monthly=True)
+    if unrate <= 4.0:
+        unr_pos_lbl, unr_pos_cls = "低位緊俏", "pos-hi"
+    elif unrate >= 4.8:
+        unr_pos_lbl, unr_pos_cls = "衰退高位", "pos-warn"
+    elif unrate >= 4.4:
+        unr_pos_lbl, unr_pos_cls = "高位偏鬆", "pos-lo"
+    else:
+        unr_pos_lbl, unr_pos_cls = "中位", "pos-mid"
+    unr_d = unr_s["delta"] if unr_s["delta"] is not None else 0.0
+    unr_d_str, _ = _arrow_str("前月", unr_d, lambda x: f"{x:+.1f}%", 0.02)
+    if unr_d <= -0.08:
+        unr_d_cls, unr_imp_lbl, unr_imp_cls, unr_sgn = "neg", "轉緊·利空", "imp-bear", -1
+    elif unr_d >= 0.08:
+        if unrate >= 4.8:
+            unr_d_cls, unr_imp_lbl, unr_imp_cls, unr_sgn = "neu", "惡化·防衰退", "imp-warn", 0
+        else:
+            unr_d_cls, unr_imp_lbl, unr_imp_cls, unr_sgn = "pos", "轉鬆·利多", "imp-bull", 1
+    else:
+        unr_d_cls, unr_imp_lbl, unr_imp_cls, unr_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_unr = _build_causal_metric_item(
+        "失業率", f"{unrate:.1f}%", unr_pos_lbl, unr_pos_cls,
+        unr_d_str, unr_d_cls, unr_imp_lbl, unr_imp_cls, unr_sgn,
+        f"失業率 {unr_d:+.1f}%", abs(unr_d) * 35.0,
+    )
+
+    dgs2_s = _extract_series_change_and_pos(st_df, "DGS2", cal_days=7, pos_window_days=180)
+    dgs10_s = _extract_series_change_and_pos(st_df, "DGS10", cal_days=7, pos_window_days=180)
+    y2_d = dgs2_s["delta"] if dgs2_s["delta"] is not None else 0.0
+    y10_d = dgs10_s["delta"] if dgs10_s["delta"] is not None else 0.0
+
+    yc_s = _extract_series_change_and_pos(st_df, "T10Y2Y", cal_days=7, pos_window_days=180)
+    if t10y2y < 0.0:
+        yc_pos_lbl, yc_pos_cls = "倒掛低位", "pos-warn"
+    else:
+        yc_pos_lbl, yc_pos_cls = _pos_pill_from_pct(yc_s["pos_pct"], hi_cls="pos-lo", lo_cls="pos-hi")
+    yc_d = yc_s["delta"] if yc_s["delta"] is not None else 0.0
+    yc_d_str, _ = _arrow_str("5日", yc_d, lambda x: f"{x:+.2f}%", 0.005)
+    if yc_d >= 0.04:
+        if y2_d < -0.02:
+            yc_d_cls, yc_imp_lbl, yc_imp_cls, yc_sgn = "pos", "牛陡·利多", "imp-bull", 1
+        elif y10_d > 0.03:
+            yc_d_cls, yc_imp_lbl, yc_imp_cls, yc_sgn = "neg", "熊陡·偏空", "imp-bear", -1
+        else:
+            yc_d_cls, yc_imp_lbl, yc_imp_cls, yc_sgn = "neu", "走陡·中性", "imp-warn", 0
+    elif yc_d <= -0.04:
+        yc_d_cls, yc_imp_lbl, yc_imp_cls, yc_sgn = "neg", "趨平·偏緊", "imp-bear", -1
+    else:
+        yc_d_cls, yc_imp_lbl, yc_imp_cls, yc_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_yc = _build_causal_metric_item(
+        "10Y-2Y", f"{t10y2y:+.2f}%", yc_pos_lbl, yc_pos_cls,
+        yc_d_str, yc_d_cls, yc_imp_lbl, yc_imp_cls, yc_sgn,
+        f"10Y-2Y {yc_d:+.2f}%", abs(yc_d) * 90.0,
+    )
+    l2_items = [m_nfp, m_unr, m_yc]
+
+    # Link 3 metrics: 2Y-FF, 10Y nominal, 10Y real, CME 6m
+    hspd_s = _extract_series_change_and_pos(st_df, "fed_hike_spread", cal_days=7, pos_window_days=180)
+    hspd_pos_lbl, hspd_pos_cls = _pos_pill_from_pct(hspd_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
+    hspd_d = hspd_s["delta"] if hspd_s["delta"] is not None else 0.0
+    hspd_d_str, _ = _arrow_str("5日", hspd_d, lambda x: f"{x:+.2f}%", 0.005)
+    if hspd_d >= 0.03:
+        hspd_d_cls, hspd_imp_lbl, hspd_imp_cls, hspd_sgn = "neg", "轉鷹·利空", "imp-bear", -1
+    elif hspd_d <= -0.03:
+        hspd_d_cls, hspd_imp_lbl, hspd_imp_cls, hspd_sgn = "pos", "轉鴿·利多", "imp-bull", 1
+    else:
+        hspd_d_cls, hspd_imp_lbl, hspd_imp_cls, hspd_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_hspd = _build_causal_metric_item(
+        "2Y-FF", f"{hike_spd:+.2f}%", hspd_pos_lbl, hspd_pos_cls,
+        hspd_d_str, hspd_d_cls, hspd_imp_lbl, hspd_imp_cls, hspd_sgn,
+        f"2Y-FF {hspd_d:+.2f}%", abs(hspd_d) * 110.0,
+    )
+
+    y10_pos_lbl, y10_pos_cls = _pos_pill_from_pct(dgs10_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
+    y10_d_str, _ = _arrow_str("5日", y10_d, lambda x: f"{x:+.2f}%", 0.005)
+    if y10_d >= 0.04:
+        y10_d_cls, y10_imp_lbl, y10_imp_cls, y10_sgn = "neg", "劣化·利空", "imp-bear", -1
+    elif y10_d <= -0.04:
+        y10_d_cls, y10_imp_lbl, y10_imp_cls, y10_sgn = "pos", "緩和·利多", "imp-bull", 1
+    else:
+        y10_d_cls, y10_imp_lbl, y10_imp_cls, y10_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_y10 = _build_causal_metric_item(
+        "10Y名目", f"{tnx_10y:.2f}%", y10_pos_lbl, y10_pos_cls,
+        y10_d_str, y10_d_cls, y10_imp_lbl, y10_imp_cls, y10_sgn,
+        f"10Y {y10_d:+.2f}%", abs(y10_d) * 100.0,
+    )
+
+    r10_s = _extract_series_change_and_pos(st_df, "DFII10", cal_days=7, pos_window_days=180)
+    r10_pos_pct = r10_s["pos_pct"] if r10_s["pos_pct"] is not None else 50.0
+    r10_pos_lbl, r10_pos_cls = _pos_pill_from_pct(r10_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
+    r10_d = r10_s["delta"] if r10_s["delta"] is not None else 0.0
+    r10_d_str, _ = _arrow_str("5日", r10_d, lambda x: f"{x:+.2f}%", 0.005)
+    if r10_d >= 0.03:
+        r10_d_cls, r10_imp_lbl, r10_imp_cls, r10_sgn = "neg", "劣化·利空", "imp-bear", -1
+    elif r10_d <= -0.03:
+        r10_d_cls, r10_imp_lbl, r10_imp_cls, r10_sgn = "pos", "緩和·利多", "imp-bull", 1
+    elif r10_pos_pct >= 75.0:
+        r10_d_cls, r10_imp_lbl, r10_imp_cls, r10_sgn = "neu", "高檔僵持·偏空", "imp-warn", -1
+    else:
+        r10_d_cls, r10_imp_lbl, r10_imp_cls, r10_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_r10 = _build_causal_metric_item(
+        "10Y實質", f"{real10:.2f}%", r10_pos_lbl, r10_pos_cls,
+        r10_d_str, r10_d_cls, r10_imp_lbl, r10_imp_cls, r10_sgn,
+        f"10Y實質 {r10_d:+.2f}%", abs(r10_d) * 140.0 + (2.0 if r10_pos_pct >= 75.0 and abs(r10_d) < 0.03 else 0.0),
+    )
+
+    if fw_6m >= 0.5:
+        cme_pos_lbl, cme_pos_cls = "鷹派高位", "pos-hi"
+    elif fw_6m <= -0.5:
+        cme_pos_lbl, cme_pos_cls = "降息低位", "pos-lo"
+    else:
+        cme_pos_lbl, cme_pos_cls = "觀望中位", "pos-mid"
+    cme_d_bps = float(radar.fed_watch.five_d_chg_bps) if (radar.fed_watch is not None and radar.fed_watch.five_d_chg_bps is not None) else 0.0
+    if radar.fed_watch is not None and abs(cme_d_bps) >= 0.5:
+        cme_d_str = f"5日 {'▲' if cme_d_bps > 0 else '▼'}{cme_d_bps:+.1f}bps"
+    elif radar.fed_watch is not None:
+        cme_d_str = "5日 持平"
+    else:
+        cme_d_str = "無期貨報價"
+    if cme_d_bps >= 3.0:
+        cme_d_cls, cme_imp_lbl, cme_imp_cls, cme_sgn = "neg", "轉鷹·利空", "imp-bear", -1
+    elif cme_d_bps <= -3.0:
+        cme_d_cls, cme_imp_lbl, cme_imp_cls, cme_sgn = "pos", "轉鴿·利多", "imp-bull", 1
+    else:
+        cme_d_cls, cme_imp_lbl, cme_imp_cls, cme_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_cme = _build_causal_metric_item(
+        "CME半年", f"{fw_6m:+.1f}碼", cme_pos_lbl, cme_pos_cls,
+        cme_d_str, cme_d_cls, cme_imp_lbl, cme_imp_cls, cme_sgn,
+        f"CME {cme_d_bps:+.1f}bps", abs(cme_d_bps) * 0.6,
+    )
+    l3_items = [m_hspd, m_y10, m_r10, m_cme]
+
+    # Link 4 metrics: DXY, HY OAS, VIX
+    dxy_s = _extract_series_change_and_pos(st_df, "dxy", cal_days=7, pos_window_days=180)
+    dxy_pos_lbl, dxy_pos_cls = _pos_pill_from_pct(dxy_pos120 * 100.0, hi_cls="pos-hi", lo_cls="pos-lo")
+    dxy_d = dxy_s["delta"]
+    dxy_dp = dxy_s["delta_pct"] if dxy_s["delta_pct"] is not None else 0.0
+    if dxy_d is not None and abs(dxy_d) >= 0.05:
+        dxy_d_str = f"5日 {'▲' if dxy_d > 0 else '▼'}{dxy_d:+.2f}({dxy_dp:+.1f}%)"
+    else:
+        dxy_d_str = "5日 持平"
+    if dxy_dp >= 0.35:
+        dxy_d_cls, dxy_imp_lbl, dxy_imp_cls, dxy_sgn = "neg", "劣化·利空", "imp-bear", -1
+    elif dxy_dp <= -0.35:
+        dxy_d_cls, dxy_imp_lbl, dxy_imp_cls, dxy_sgn = "pos", "緩和·利多", "imp-bull", 1
+    else:
+        dxy_d_cls, dxy_imp_lbl, dxy_imp_cls, dxy_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_dxy = _build_causal_metric_item(
+        "美元DXY", f"{dxy:.1f}", dxy_pos_lbl, dxy_pos_cls,
+        dxy_d_str, dxy_d_cls, dxy_imp_lbl, dxy_imp_cls, dxy_sgn,
+        f"DXY {dxy_dp:+.1f}%", abs(dxy_dp) * 5.0,
+    )
+
+    hy_s = _extract_series_change_and_pos(st_df, "BAMLH0A0HYM2", cal_days=7, pos_window_days=180)
+    hy_pos_lbl, hy_pos_cls = _pos_pill_from_pct(hy_s["pos_pct"], hi_cls="pos-hi", lo_cls="pos-lo")
+    hy_d = hy_s["delta"] if hy_s["delta"] is not None else 0.0
+    hy_d_str, _ = _arrow_str("5日", hy_d, lambda x: f"{x:+.2f}%", 0.005)
+    if hy_d >= 0.06:
+        hy_d_cls, hy_imp_lbl, hy_imp_cls, hy_sgn = "neg", "劣化·利空", "imp-bear", -1
+    elif hy_d <= -0.06:
+        hy_d_cls, hy_imp_lbl, hy_imp_cls, hy_sgn = "pos", "緩和·利多", "imp-bull", 1
+    else:
+        hy_d_cls, hy_imp_lbl, hy_imp_cls, hy_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_hy = _build_causal_metric_item(
+        "HY利差", f"{hy_oas:.2f}%", hy_pos_lbl, hy_pos_cls,
+        hy_d_str, hy_d_cls, hy_imp_lbl, hy_imp_cls, hy_sgn,
+        f"HY利差 {hy_d:+.2f}%", abs(hy_d) * 45.0,
+    )
+
+    vix_pos_pct = float(getattr(vix_snap, "pos120", 0.5)) * 100.0 if vix_snap is not None else 50.0
+    if vix_close >= 24.0 or vix_pos_pct >= 70.0:
+        vix_pos_lbl, vix_pos_cls = f"高位 {vix_pos_pct:.0f}%", "pos-hi"
+    elif vix_close < 18.0 and vix_pos_pct <= 35.0:
+        vix_pos_lbl, vix_pos_cls = f"低位 {vix_pos_pct:.0f}%", "pos-lo"
+    else:
+        vix_pos_lbl, vix_pos_cls = f"中位 {vix_pos_pct:.0f}%", "pos-mid"
+    vix_prev5 = float(getattr(vix_snap, "prev5_close", 0.0)) if vix_snap is not None else 0.0
+    vix_roc5 = float(getattr(vix_snap, "roc5_pct", 0.0)) if vix_snap is not None else 0.0
+    vix_d = (vix_close - vix_prev5) if (vix_snap is not None and vix_prev5 > 0.0) else 0.0
+    if vix_snap is not None and (abs(vix_d) >= 0.05 or abs(vix_roc5) >= 0.5):
+        vix_d_str = f"5日 {'▲' if vix_d > 0 else '▼'}{vix_d:+.1f}({vix_roc5:+.1f}%)"
+    else:
+        vix_d_str = "5日 持平"
+    if vix_roc5 >= 6.0 or vix_d >= 1.2:
+        vix_d_cls, vix_imp_lbl, vix_imp_cls, vix_sgn = "neg", "升溫·利空", "imp-bear", -1
+    elif vix_roc5 <= -6.0 or vix_d <= -1.2:
+        vix_d_cls, vix_imp_lbl, vix_imp_cls, vix_sgn = "pos", "回落·利多", "imp-bull", 1
+    else:
+        vix_d_cls, vix_imp_lbl, vix_imp_cls, vix_sgn = "muted", "持平·中性", "imp-flat", 0
+    m_vix = _build_causal_metric_item(
+        "恐慌VIX", f"{vix_close:.1f}", vix_pos_lbl, vix_pos_cls,
+        vix_d_str, vix_d_cls, vix_imp_lbl, vix_imp_cls, vix_sgn,
+        f"VIX {vix_roc5:+.1f}%", abs(vix_roc5) * 0.6,
+    )
+    l4_items = [m_dxy, m_hy, m_vix]
+
+    # Link 5 metrics: BTC, NQ=F, Gold
+    btc_s = _extract_series_change_and_pos(st_df, "close", cal_days=5, pos_window_days=120)
+    btc_pos_lbl, btc_pos_cls = _pos_pill_from_pct(btc_pos120 * 100.0, hi_cls="pos-warn", lo_cls="pos-lo")
+    btc_dp = btc_s["delta_pct"] if btc_s["delta_pct"] is not None else 0.0
+    if btc_s["delta"] is not None and abs(btc_dp) >= 0.15:
+        btc_d_str = f"5日 {'▲' if btc_dp > 0 else '▼'}{btc_dp:+.1f}%"
+    else:
+        btc_d_str = "5日 持平"
+    if btc_dp >= 2.5:
+        btc_d_cls, btc_imp_lbl, btc_imp_cls, btc_sgn = "pos", ("築底反彈·偏多" if btc_pos120 <= 0.35 else "轉強·偏多"), "imp-bull", 1
+    elif btc_dp <= -2.5:
+        btc_d_cls, btc_imp_lbl, btc_imp_cls, btc_sgn = "neg", "走弱·偏空", "imp-bear", -1
+    else:
+        btc_d_cls, btc_imp_lbl, btc_imp_cls, btc_sgn = "muted", "震盪·觀望", "imp-flat", 0
+    m_btc = _build_causal_metric_item(
+        "BTC", f"${btc_close:,.0f}", btc_pos_lbl, btc_pos_cls,
+        btc_d_str, btc_d_cls, btc_imp_lbl, btc_imp_cls, btc_sgn,
+        f"BTC {btc_dp:+.1f}%", abs(btc_dp) * 0.9,
+    )
+    l5_items = [m_btc]
+
+    nq_s = _extract_series_change_and_pos(st_df, "nq_close", cal_days=7, pos_window_days=180)
+    nq_val = nq_s["curr"]
+    if nq_val is None and isinstance(comps, dict) and comps.get("NQ=F", {}).get("close") is not None:
+        nq_val = float(comps["NQ=F"]["close"])
+    if nq_val is not None:
+        nq_pos_lbl, nq_pos_cls = _pos_pill_from_pct(nq_s["pos_pct"], hi_cls="pos-warn", lo_cls="pos-lo")
+        nq_dp = nq_s["delta_pct"] if nq_s["delta_pct"] is not None else 0.0
+        if nq_s["delta"] is not None and abs(nq_dp) >= 0.15:
+            nq_d_str = f"5日 {'▲' if nq_dp > 0 else '▼'}{nq_dp:+.1f}%"
+        else:
+            nq_d_str = "5日 持平"
+        if nq_dp >= 1.2:
+            nq_d_cls, nq_imp_lbl, nq_imp_cls, nq_sgn = "pos", "轉強·利多", "imp-bull", 1
+        elif nq_dp <= -1.2:
+            nq_d_cls, nq_imp_lbl, nq_imp_cls, nq_sgn = "neg", "走弱·利空", "imp-bear", -1
+        else:
+            nq_d_cls, nq_imp_lbl, nq_imp_cls, nq_sgn = "muted", "盤整·中性", "imp-flat", 0
+        l5_items.append(
+            _build_causal_metric_item(
+                "納指NQ", f"{nq_val:,.0f}", nq_pos_lbl, nq_pos_cls,
+                nq_d_str, nq_d_cls, nq_imp_lbl, nq_imp_cls, nq_sgn,
+                f"NQ {nq_dp:+.1f}%", abs(nq_dp) * 1.4,
+            )
+        )
+
+    if gold_radar is not None:
+        gc_val = float(gold_radar.gold_close_lag1)
+        g_df = gold_radar.daily_df
+        gc_s = _extract_series_change_and_pos(g_df, "gc_lag1", cal_days=7, pos_window_days=120)
+        gc_pos_lbl, gc_pos_cls = _pos_pill_from_pct(gold_pos120 * 100.0, hi_cls="pos-warn", lo_cls="pos-lo")
+        gc_dp = gc_s["delta_pct"] if gc_s["delta_pct"] is not None else 0.0
+        if gc_s["delta"] is not None and abs(gc_dp) >= 0.15:
+            gc_d_str = f"5日 {'▲' if gc_dp > 0 else '▼'}{gc_dp:+.1f}%"
+        else:
+            gc_d_str = "5日 持平"
+        if gc_dp >= 1.5:
+            gc_d_cls, gc_imp_lbl, gc_imp_cls, gc_sgn = "pos", "走強·偏多", "imp-bull", 1
+        elif gc_dp <= -1.5:
+            gc_d_cls, gc_imp_lbl, gc_imp_cls, gc_sgn = "neg", "承壓·偏空", "imp-bear", -1
+        else:
+            gc_d_cls, gc_imp_lbl, gc_imp_cls, gc_sgn = "muted", "盤整·中性", "imp-flat", 0
+        l5_items.append(
+            _build_causal_metric_item(
+                "黃金", f"${gc_val:,.0f}", gc_pos_lbl, gc_pos_cls,
+                gc_d_str, gc_d_cls, gc_imp_lbl, gc_imp_cls, gc_sgn,
+                f"黃金 {gc_dp:+.1f}%", abs(gc_dp) * 1.1,
+            )
+        )
+
+    def _mk_link(step_title: str, badge_cls: str, status_zh: str, items: List[Dict[str, Any]], ded_zh: str) -> Dict[str, Any]:
+        t_lbl, t_cls, tone_cls, b_n, r_n, f_n = _summarize_causal_link_margin(items)
+        if b_n > 0 and r_n == 0:
+            imp_tail = "【近況】多數指標緩和，短期偏利多。"
+        elif r_n > 0 and b_n == 0:
+            imp_tail = "【近況】指標邊際劣化，短期偏利空。"
+        elif b_n > 0 and r_n > 0:
+            imp_tail = f"【近況】{b_n}項緩和 vs {r_n}項劣化，多空拉鋸。"
+        else:
+            imp_tail = "【近況】指標多數持平，影響中性。"
+        return {
+            "step": step_title,
+            "badge_cls": badge_cls,
+            "status_zh": status_zh,
+            "trend_badge_zh": t_lbl,
+            "trend_badge_cls": t_cls,
+            "step_tone_cls": tone_cls,
+            "metrics_html": f'<div class="cs-m-list">{"".join(it["html"] for it in items)}</div>',
+            "deduction_zh": f"{ded_zh} {imp_tail}",
+        }
+
     links = [
-        {
-            "step": "① 源頭物價 → 預判CPI",
-            "badge_cls": l1_cls,
-            "status_zh": l1_st,
-            "metrics_html": f"WTI <b>${wti_oil:.1f}</b> ({oil_from_hi60:+.0f}%距60高)<br>CPI <b>{cpi_yoy:.2f}%</b> · T5Y <b>{t5yie:.2f}%</b>",
-            "deduction_zh": l1_ded,
-        },
-        {
-            "step": "② 就業景氣 → Fed空間",
-            "badge_cls": l2_cls,
-            "status_zh": l2_st,
-            "metrics_html": f"非農3均 <b>{nfp_3m:+.0f}k</b> · 失業 <b>{unrate:.1f}%</b><br>10Y-2Y曲線 <b>{t10y2y:+.2f}%</b>",
-            "deduction_zh": l2_ded,
-        },
-        {
-            "step": "③ 美債收益率 → 估值錨",
-            "badge_cls": l3_cls,
-            "status_zh": l3_st,
-            "metrics_html": f"2Y-FF <b>{hike_spd:+.2f}%</b> · 10Y <b>{tnx_10y:.2f}%</b><br><b>10Y實質 {real10:.2f}%</b> · CME {fw_6m:+.1f}碼",
-            "deduction_zh": l3_ded,
-        },
-        {
-            "step": "④ 美元×信用VIX → 流動性",
-            "badge_cls": l4_cls,
-            "status_zh": l4_st,
-            "metrics_html": f"<b>DXY {dxy:.1f}</b> ({dxy_pos120*100:.0f}%位階)<br>HY <b>{hy_oas:.2f}%</b> · VIX <b>{vix_close:.1f}</b>",
-            "deduction_zh": l4_ded,
-        },
-        {
-            "step": "⑤ 資產位階 → 大局戰略",
-            "badge_cls": l5_cls,
-            "status_zh": l5_st,
-            "metrics_html": f"BTC <b>${btc_close:,.0f}</b> ({btc_pos120*100:.0f}%位階)<br>黃金120日位階 <b>{gold_pos120*100:.0f}%</b>",
-            "deduction_zh": l5_ded,
-        },
+        _mk_link("① 源頭物價 → 預判CPI", l1_cls, l1_st, l1_items, l1_ded),
+        _mk_link("② 就業景氣 → Fed空間", l2_cls, l2_st, l2_items, l2_ded),
+        _mk_link("③ 美債收益率 → 估值錨", l3_cls, l3_st, l3_items, l3_ded),
+        _mk_link("④ 美元×信用VIX → 流動性", l4_cls, l4_st, l4_items, l4_ded),
+        _mk_link("⑤ 資產位階 → 大局戰略", l5_cls, l5_st, l5_items, l5_ded),
     ]
+
+    all_items = l1_items + l2_items + l3_items + l4_items + l5_items
+    tot_bull = sum(1 for it in all_items if it["impact_sign"] > 0)
+    tot_bear = sum(1 for it in all_items if it["impact_sign"] < 0)
+    tot_flat = sum(1 for it in all_items if it["impact_sign"] == 0)
+
+    if tot_bull - tot_bear >= 2:
+        ov_cls, ov_txt = "badge-green", "🟢 近幾日邊際緩和・偏利多"
+    elif tot_bear - tot_bull >= 2:
+        ov_cls, ov_txt = "badge-red", "🔴 近幾日邊際劣化・偏利空"
+    else:
+        ov_cls, ov_txt = "badge-amber", "🟡 近幾日多空拉鋸・結構分化"
+
+    bull_movers = sorted(
+        [it for it in all_items if it["impact_sign"] > 0],
+        key=lambda x: x["mover_weight"],
+        reverse=True,
+    )[:3]
+    bear_movers = sorted(
+        [it for it in all_items if it["impact_sign"] < 0],
+        key=lambda x: x["mover_weight"],
+        reverse=True,
+    )[:3]
+
+    bull_chips = " · ".join(f'<span class="cdb-chip is-bull">{html.escape(it["mover_summary"])}</span>' for it in bull_movers)
+    bear_chips = " · ".join(f'<span class="cdb-chip is-bear">{html.escape(it["mover_summary"])}</span>' for it in bear_movers)
+
+    mover_parts: List[str] = []
+    if bull_chips:
+        mover_parts.append(f'<span class="cdb-grp"><b class="pos">利多變化：</b>{bull_chips}</span>')
+    if bear_chips:
+        mover_parts.append(f'<span class="cdb-grp"><b class="neg">利空變化：</b>{bear_chips}</span>')
+    movers_html = f'<div class="cdb-movers">{" ".join(mover_parts)}</div>' if mover_parts else ""
+
+    delta_overview_html = (
+        f'<div class="chain-delta-bar">'
+        f'<div class="cdb-top">'
+        f'<span class="badge {ov_cls}" style="font-size:0.71rem;padding:2px 8px;">{ov_txt}</span>'
+        f'<span class="cdb-counts">'
+        f'<span class="pos">🟢 緩和/優化 <b>{tot_bull}</b> 項</span>'
+        f'<span class="muted">｜</span>'
+        f'<span class="neg">🔴 劣化/偏空 <b>{tot_bear}</b> 項</span>'
+        f'<span class="muted">｜</span>'
+        f'<span class="muted">⚪ 持平 <b>{tot_flat}</b> 項</span>'
+        f'</span>'
+        f'<span class="muted cdb-ref">對比基準：日頻近5交易日・月頻對比前月</span>'
+        f'</div>'
+        f'{movers_html}'
+        f'</div>'
+    )
 
     return {
         "stage_code": stage_code,
@@ -4102,6 +4653,7 @@ def compute_macro_causal_cycle_forecast(
         "puzzle_title_zh": puzzle_title_zh,
         "puzzle_pills": puzzle_pills,
         "front_run_note_zh": front_run_note_zh,
+        "delta_overview_html": delta_overview_html,
     }
 
 
@@ -5972,10 +6524,13 @@ def render_top_macro_diff_card_html(
     )
     chain_steps_html = "".join(
         f"""
-        <div class="chain-step">
+        <div class="chain-step {html.escape(lk.get('step_tone_cls', ''))}">
           <div class="cs-top">
             <span class="cs-title">{html.escape(lk['step'])}</span>
-            <span class="badge {lk['badge_cls']}" style="font-size:0.64rem;padding:1px 6px;">{html.escape(lk['status_zh'])}</span>
+            <div class="cs-badges">
+              <span class="badge {lk['badge_cls']}" style="font-size:0.62rem;padding:1px 6px;">{html.escape(lk['status_zh'])}</span>
+              {f'<span class="badge {lk["trend_badge_cls"]}" style="font-size:0.61rem;padding:1px 5px;">{html.escape(lk["trend_badge_zh"])}</span>' if lk.get('trend_badge_zh') else ''}
+            </div>
           </div>
           <div class="cs-metrics">{lk['metrics_html']}</div>
           <div class="cs-ded">{html.escape(lk['deduction_zh'])}</div>
@@ -6047,6 +6602,7 @@ def render_top_macro_diff_card_html(
           </div>
           <span class="muted" style="font-size:0.72rem;">源頭先行 → 債市定價 → 流動性 → 位階</span>
         </div>
+        {chain.get('delta_overview_html', '')}
         <div class="chain-5-grid">{chain_steps_html}</div>
         <div class="fwd-body" style="margin-top:7px;">{html.escape(chain['narrative_zh'])}</div>
         <div class="chain-puzzle-row">
