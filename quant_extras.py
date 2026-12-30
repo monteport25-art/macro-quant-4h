@@ -4037,27 +4037,32 @@ def _extract_series_change_and_pos(
     }
 
 
-def _render_mini_sparkline_svg(vals: Optional[List[float]], color: str, width: int = 46, height: int = 14) -> str:
-    """Render an ultra-compact inline SVG sparkline with an end-point marker dot."""
+def _render_mini_sparkline_svg(vals: Optional[List[float]], color: str, width: int = 120, height: int = 26) -> str:
+    """Render a clean responsive area sparkline SVG with start and end markers."""
     clean = [float(v) for v in (vals or []) if v is not None and math.isfinite(float(v))]
     if len(clean) < 2:
         return ""
     lo, hi = min(clean), max(clean)
     span = hi - lo
-    px_pad, py_pad = 2.5, 2.5
+    px_pad, py_top, py_bot = 3.0, 3.5, 3.0
     iw = width - 2 * px_pad
-    ih = height - 2 * py_pad
+    ih = height - py_top - py_bot
+    base_y = height - py_bot
     pts: List[str] = []
     n = len(clean)
     for i, v in enumerate(clean):
         x = px_pad + (i / (n - 1)) * iw
-        y = (py_pad + ih / 2.0) if span <= 1e-9 else (py_pad + (1.0 - (v - lo) / span) * ih)
+        y = (py_top + ih / 2.0) if span <= 1e-9 else (py_top + (1.0 - (v - lo) / span) * ih)
         pts.append(f"{x:.1f},{y:.1f}")
+    fx, fy = pts[0].split(",")
     lx, ly = pts[-1].split(",")
+    area_pts = f"{fx},{base_y:.1f} " + " ".join(pts) + f" {lx},{base_y:.1f}"
     return (
-        f'<svg class="cs-spark" width="{width}" height="{height}" viewBox="0 0 {width} {height}" aria-hidden="true">'
-        f'<polyline fill="none" stroke="{color}" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="{" ".join(pts)}" />'
-        f'<circle cx="{lx}" cy="{ly}" r="1.9" fill="{color}" />'
+        f'<svg class="cs-spark" viewBox="0 0 {width} {height}" preserveAspectRatio="none" aria-hidden="true">'
+        f'<polygon fill="{color}" fill-opacity="0.14" points="{area_pts}" />'
+        f'<polyline fill="none" stroke="{color}" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="{" ".join(pts)}" />'
+        f'<circle cx="{fx}" cy="{fy}" r="1.6" fill="{color}" fill-opacity="0.55" />'
+        f'<circle cx="{lx}" cy="{ly}" r="2.8" fill="{color}" stroke="#080c14" stroke-width="0.8" />'
         f'</svg>'
     )
 
@@ -4073,6 +4078,27 @@ def _fmt_trail_chain(vals: List[float], fmt_fn, max_pts: int = 4) -> str:
         idxs = sorted({round(i * (len(clean) - 1) / (max_pts - 1)) for i in range(max_pts)})
         picked = [clean[i] for i in idxs]
     return "→".join(fmt_fn(v) for v in picked)
+
+
+def _short_delta_label(delta_str: str) -> str:
+    """Compact delta text (e.g. '5日 ▲+7.5(+9.4%)' -> '▲+9.4%')."""
+    s = (delta_str or "").strip()
+    if s.startswith("5日 "):
+        s = s[3:].strip()
+    elif s.startswith("前月 "):
+        s = s[3:].strip()
+    m_pct = re.search(r"([▲▼])\s*[+\-]?\d+(?:\.\d+)?\(([+\-]?\d+(?:\.\d+)?%)\)", s)
+    if m_pct:
+        return f"{m_pct.group(1)}{m_pct.group(2)}"
+    return s.replace("bps", "bp")
+
+
+def _extract_pos_pct(pos_label: str) -> Optional[int]:
+    """Extract clamped 0..100 integer percentile from pos_label if present."""
+    m = re.search(r"(\d+)\s*%", pos_label or "")
+    if not m:
+        return None
+    return max(0, min(100, int(m.group(1))))
 
 
 def _build_causal_metric_item(
@@ -4092,7 +4118,7 @@ def _build_causal_metric_item(
     spark_vals: Optional[List[float]] = None,
     daily_row: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Render one compact 3-line metric telemetry block (value, delta/impact, multi-day trail + sparkline)."""
+    """Render one clean 2-row visual telemetry tile (value + unified change pill, sparkline + position bar)."""
     tone_map = {
         "imp-bull": "is-bull",
         "imp-bear": "is-bear",
@@ -4106,27 +4132,41 @@ def _build_causal_metric_item(
         "imp-flat": "#94a3b8",
     }
     tone_cls = tone_map.get(imp_cls, "is-flat")
+    short_delta = _short_delta_label(delta_str)
+    pos_pct = _extract_pos_pct(pos_label)
     spark_svg = _render_mini_sparkline_svg(spark_vals, spark_col_map.get(imp_cls, "#94a3b8")) if spark_vals else ""
-    trail_html = ""
-    if trail_str or spark_svg:
-        trail_html = (
-            f'<div class="cs-m-trail">'
-            f'<span class="cs-trail-txt" title="{html.escape(trail_str)}">{html.escape(trail_str)}</span>'
-            f'{spark_svg}'
+
+    tooltip_parts = [f"{name} {val_str}", delta_str, pos_label, state_imp_label]
+    if trail_str:
+        tooltip_parts.append(f"軌跡 {trail_str}")
+    full_tip = " · ".join(p for p in tooltip_parts if p)
+
+    if pos_pct is not None:
+        meter_html = (
+            f'<div class="cs-m-meter">'
+            f'<div class="cs-meter-track"><div class="cs-meter-fill {pos_cls}" style="width:{max(4, pos_pct)}%"></div></div>'
+            f'<span class="cs-meter-lbl {pos_cls}">{html.escape(pos_label)}</span>'
             f'</div>'
         )
+    else:
+        meter_html = (
+            f'<div class="cs-m-meter">'
+            f'<span class="cs-meter-tag {pos_cls}">{html.escape(pos_label)}</span>'
+            f'<span class="cs-meter-hint">{html.escape(state_imp_label)}</span>'
+            f'</div>'
+        )
+
+    vis_html = f'<div class="cs-m-vis">{spark_svg}{meter_html}</div>'
     item_html = (
-        f'<div class="cs-m-item {tone_cls}">'
-        f'<div class="cs-m-top">'
-        f'<span class="cs-m-nv"><span class="cs-m-name">{html.escape(name)}</span> '
-        f'<b class="cs-m-val">{html.escape(val_str)}</b></span>'
-        f'<span class="cs-pos-pill {pos_cls}">{html.escape(pos_label)}</span>'
+        f'<div class="cs-m-item {tone_cls}" title="{html.escape(full_tip)}">'
+        f'<div class="cs-m-head">'
+        f'<div class="cs-m-id">'
+        f'<span class="cs-m-name">{html.escape(name)}</span>'
+        f'<b class="cs-m-val">{html.escape(val_str)}</b>'
         f'</div>'
-        f'<div class="cs-m-bot">'
-        f'<span class="cs-delta {delta_cls}">{html.escape(delta_str)}</span>'
-        f'<span class="cs-imp {imp_cls}">{html.escape(state_imp_label)}</span>'
+        f'<span class="cs-chg-pill {imp_cls}" title="{html.escape(delta_str + " · " + state_imp_label)}">{html.escape(short_delta)}</span>'
         f'</div>'
-        f'{trail_html}'
+        f'{vis_html}'
         f'</div>'
     )
     return {
@@ -4865,24 +4905,28 @@ def compute_macro_causal_cycle_forecast(
         }
 
     links = [
-        _mk_link("① 源頭物價 → 預判CPI", l1_cls, l1_st, l1_items, l1_ded),
-        _mk_link("② 就業景氣 → Fed空間", l2_cls, l2_st, l2_items, l2_ded),
-        _mk_link("③ 美債收益率 → 估值錨", l3_cls, l3_st, l3_items, l3_ded),
-        _mk_link("④ 美元×信用VIX → 流動性", l4_cls, l4_st, l4_items, l4_ded),
-        _mk_link("⑤ 資產位階 → 大局戰略", l5_cls, l5_st, l5_items, l5_ded),
+        _mk_link("① 源頭物價", l1_cls, l1_st, l1_items, l1_ded),
+        _mk_link("② 就業景氣", l2_cls, l2_st, l2_items, l2_ded),
+        _mk_link("③ 美債利率", l3_cls, l3_st, l3_items, l3_ded),
+        _mk_link("④ 美元流動性", l4_cls, l4_st, l4_items, l4_ded),
+        _mk_link("⑤ 資產位階", l5_cls, l5_st, l5_items, l5_ded),
     ]
 
     all_items = l1_items + l2_items + l3_items + l4_items + l5_items
     tot_bull = sum(1 for it in all_items if it["impact_sign"] > 0)
     tot_bear = sum(1 for it in all_items if it["impact_sign"] < 0)
     tot_flat = sum(1 for it in all_items if it["impact_sign"] == 0)
+    tot_n = max(1, tot_bull + tot_bear + tot_flat)
+    bull_w = tot_bull / tot_n * 100.0
+    flat_w = tot_flat / tot_n * 100.0
+    bear_w = max(0.0, 100.0 - bull_w - flat_w)
 
     if tot_bull - tot_bear >= 2:
-        ov_cls, ov_txt = "badge-green", "🟢 近幾日邊際緩和・偏利多"
+        ov_cls, ov_txt = "badge-green", "🟢 邊際緩和・偏利多"
     elif tot_bear - tot_bull >= 2:
-        ov_cls, ov_txt = "badge-red", "🔴 近幾日邊際劣化・偏利空"
+        ov_cls, ov_txt = "badge-red", "🔴 邊際劣化・偏利空"
     else:
-        ov_cls, ov_txt = "badge-amber", "🟡 近幾日多空拉鋸・結構分化"
+        ov_cls, ov_txt = "badge-amber", "🟡 多空拉鋸・分化"
 
     bull_movers = sorted(
         [it for it in all_items if it["impact_sign"] > 0],
@@ -4895,28 +4939,32 @@ def compute_macro_causal_cycle_forecast(
         reverse=True,
     )[:3]
 
-    bull_chips = " · ".join(f'<span class="cdb-chip is-bull">{html.escape(it["mover_summary"])}</span>' for it in bull_movers)
-    bear_chips = " · ".join(f'<span class="cdb-chip is-bear">{html.escape(it["mover_summary"])}</span>' for it in bear_movers)
+    bull_chips = " ".join(f'<span class="cdb-chip is-bull">{html.escape(it["mover_summary"])}</span>' for it in bull_movers)
+    bear_chips = " ".join(f'<span class="cdb-chip is-bear">{html.escape(it["mover_summary"])}</span>' for it in bear_movers)
 
     mover_parts: List[str] = []
     if bull_chips:
-        mover_parts.append(f'<span class="cdb-grp"><b class="pos">利多變化：</b>{bull_chips}</span>')
+        mover_parts.append(f'<span class="cdb-grp"><b class="pos">緩和</b> {bull_chips}</span>')
     if bear_chips:
-        mover_parts.append(f'<span class="cdb-grp"><b class="neg">利空變化：</b>{bear_chips}</span>')
+        mover_parts.append(f'<span class="cdb-grp"><b class="neg">劣化</b> {bear_chips}</span>')
     movers_html = f'<div class="cdb-movers">{" ".join(mover_parts)}</div>' if mover_parts else ""
 
     delta_overview_html = (
         f'<div class="chain-delta-bar">'
         f'<div class="cdb-top">'
         f'<span class="badge {ov_cls}" style="font-size:0.71rem;padding:2px 8px;">{ov_txt}</span>'
+        f'<div class="cdb-split-bar" title="緩和 {tot_bull} / 持平 {tot_flat} / 劣化 {tot_bear}">'
+        f'<span class="cdb-seg-bull" style="width:{bull_w:.1f}%"></span>'
+        f'<span class="cdb-seg-flat" style="width:{flat_w:.1f}%"></span>'
+        f'<span class="cdb-seg-bear" style="width:{bear_w:.1f}%"></span>'
+        f'</div>'
         f'<span class="cdb-counts">'
-        f'<span class="pos">🟢 緩和/優化 <b>{tot_bull}</b> 項</span>'
-        f'<span class="muted">｜</span>'
-        f'<span class="neg">🔴 劣化/偏空 <b>{tot_bear}</b> 項</span>'
-        f'<span class="muted">｜</span>'
-        f'<span class="muted">⚪ 持平 <b>{tot_flat}</b> 項</span>'
+        f'<span class="pos">🟢 緩和 <b>{tot_bull}</b></span>'
+        f'<span class="muted">·</span>'
+        f'<span class="neg">🔴 劣化 <b>{tot_bear}</b></span>'
+        f'<span class="muted">·</span>'
+        f'<span class="muted">⚪ 持平 <b>{tot_flat}</b></span>'
         f'</span>'
-        f'<span class="muted cdb-ref">對比基準：日頻近5交易日・月頻對比前月</span>'
         f'</div>'
         f'{movers_html}'
         f'</div>'
@@ -4949,8 +4997,8 @@ def compute_macro_causal_cycle_forecast(
             f'</tr>'
         )
     daily_table_html = (
-        f'<details class="chain-daily-drawer" open>'
-        f'<summary>📅 近 5 交易日核心數據逐日變化明細（對比前幾天・漲跌・高位/低位・利多/利空）</summary>'
+        f'<details class="chain-daily-drawer">'
+        f'<summary>📅 展開 {len(dt_rows_html)} 項指標近 5 日完整數字對照表（點擊展開明細）</summary>'
         f'<div class="chain-daily-table-wrap">'
         f'<table class="chain-daily-table">'
         f'<thead><tr>'
@@ -6853,15 +6901,15 @@ def render_top_macro_diff_card_html(
         <div class="chain-step {html.escape(lk.get('step_tone_cls', ''))}">
           <div class="cs-top">
             <span class="cs-title">{html.escape(lk['step'])}</span>
-            <div class="cs-badges">
-              <span class="badge {lk['badge_cls']}" style="font-size:0.62rem;padding:1px 6px;">{html.escape(lk['status_zh'])}</span>
-              {f'<span class="badge {lk["trend_badge_cls"]}" style="font-size:0.61rem;padding:1px 5px;">{html.escape(lk["trend_badge_zh"])}</span>' if lk.get('trend_badge_zh') else ''}
-            </div>
+            <span class="badge {lk['badge_cls']}" style="font-size:0.62rem;padding:1px 6px;">{html.escape(lk['status_zh'])}</span>
           </div>
           <div class="cs-metrics">{lk['metrics_html']}</div>
-          <div class="cs-ded">{html.escape(lk['deduction_zh'])}</div>
         </div>
         """
+        for lk in chain["links"]
+    )
+    chain_ded_detail_html = "".join(
+        f'<div><b>{html.escape(lk["step"])}：</b>{html.escape(lk["deduction_zh"])}</div>'
         for lk in chain["links"]
     )
     puzzle_pills_html = "".join(
@@ -6923,22 +6971,26 @@ def render_top_macro_diff_card_html(
       <div class="macro-causal-chain-box" id="macro-causal-chain-box">
         <div class="fwd-head">
           <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            <strong>🧭 幣圈・美股 5 步大局因果推演（1~3 個月宏觀週期預測）</strong>
+            <strong>🧭 幣圈・美股 5 步大局因果推演</strong>
             <span class="badge {chain['stage_badge_cls']}" style="font-size:0.73rem;padding:2px 9px;">{html.escape(chain['stage_label_zh'])}</span>
           </div>
-          <span class="muted" style="font-size:0.72rem;">源頭先行 → 債市定價 → 流動性 → 位階</span>
+          <span class="muted" style="font-size:0.71rem;">綠＝利多緩和 ｜ 紅＝利空劣化 ｜ 灰＝持平（曲線＝近5日走勢）</span>
         </div>
         {chain.get('delta_overview_html', '')}
         <div class="chain-5-grid">{chain_steps_html}</div>
-        {chain.get('daily_table_html', '')}
-        <div class="fwd-body" style="margin-top:7px;">{html.escape(chain['narrative_zh'])}</div>
+        <div class="fwd-body" style="margin-top:8px;">{html.escape(chain['narrative_zh'])}</div>
         <div class="chain-puzzle-row">
           <span class="muted" style="font-size:0.73rem;font-weight:700;">🧩 {html.escape(chain['puzzle_title_zh'])}：</span>
           {puzzle_pills_html}
         </div>
+        {chain.get('daily_table_html', '')}
         <details class="chain-guide">
-          <summary>📖 白話秒懂：油價 ➔ CPI ➔ 非農 ➔ 美債收益率 ➔ 美元 DXY ➔ HY利差/VIX 怎麼環環相扣？</summary>
+          <summary>📖 展開：本次 5 步詳細文字推演 ＆ 因果鏈白話說明</summary>
           <div class="guide-body" style="margin-top:6px;">
+            <div style="padding:7px 9px;border-radius:7px;background:rgba(15,23,42,0.72);border:1px solid rgba(148,163,184,0.18);display:flex;flex-direction:column;gap:4px;margin-bottom:4px;">
+              <b style="color:#f8fafc;">📌 本次 5 步數據推演摘要</b>
+              {chain_ded_detail_html}
+            </div>
             <div><b>① 油價 ➔ 未來 1~2 月 CPI：</b>原油是運費與製造業總成本，漲價通常領先官方通膨 CPI 約 1~2 個月；油價大跌時 CPI 則會晚一步才退潮。</div>
             <div><b>② 非農／失業率 ➔ Fed 敢不敢升息：</b>就業強（失業率低）代表經濟扛得住高利率，Fed 才敢放手抗通膨升息；一旦就業惡化，Fed 就得被迫轉鴿降息救經濟。</div>
             <div><b>③ 美債收益率（2Y / 10Y / 10Y實質利率）：</b><b>2Y</b> 是華爾街提前押注 Fed 未來半年會升還是降的雷達（看 2Y−基準利率）；<b>10Y 實質利率</b>（扣除通膨後的真實報酬）是全球資產地心引力——越飆高，把錢存美債領無風險利息越香，沒配息的 <b>BTC 與黃金</b> 就越被壓著打。</div>

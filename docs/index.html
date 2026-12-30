@@ -615,11 +615,11 @@
       background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
       padding: 4px 9px; font-size: 0.73rem; color: #e2e8f0; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
     }
-    /* Upgraded 5-Link Causal Chain Metric Telemetry & Marginal Delta Bar */
+    /* Visual-First 5-Step Macro Causal Chain Dashboard */
     #macro-causal-chain-box .chain-5-grid {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 7px;
+      gap: 9px;
     }
     @media (max-width: 1100px) {
       #macro-causal-chain-box .chain-5-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -633,32 +633,41 @@
     .chain-delta-bar {
       display: flex;
       flex-direction: column;
-      gap: 5px;
-      margin: 6px 0 8px;
-      padding: 7px 10px;
-      border-radius: 8px;
+      gap: 7px;
+      margin: 8px 0 10px;
+      padding: 9px 11px;
+      border-radius: 10px;
       background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(56, 189, 248, 0.25);
+      border: 1px solid rgba(56, 189, 248, 0.24);
     }
     .cdb-top {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px 10px;
+      gap: 8px 12px;
       font-size: 0.72rem;
+    }
+    .cdb-split-bar {
+      width: 180px;
+      height: 8px;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      background: rgba(148, 163, 184, 0.14);
+      flex-shrink: 0;
+    }
+    .cdb-seg-bull { background: #10b981; height: 100%; }
+    .cdb-seg-flat { background: #475569; height: 100%; }
+    .cdb-seg-bear { background: #ef4444; height: 100%; }
+    @media (max-width: 680px) {
+      .cdb-split-bar { width: 100%; order: 3; }
     }
     .cdb-counts {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
       flex-wrap: wrap;
-    }
-    .cdb-ref {
-      margin-left: auto;
-      font-size: 0.67rem;
-    }
-    @media (max-width: 740px) {
-      .cdb-ref { margin-left: 0; width: 100%; }
+      font-variant-numeric: tabular-nums;
     }
     .cdb-movers {
       display: flex;
@@ -666,7 +675,7 @@
       gap: 6px 14px;
       font-size: 0.70rem;
       line-height: 1.45;
-      padding-top: 4px;
+      padding-top: 6px;
       border-top: 1px dashed rgba(148, 163, 184, 0.18);
     }
     .cdb-grp {
@@ -676,11 +685,12 @@
       gap: 4px;
     }
     .cdb-chip {
-      padding: 1px 6px;
-      border-radius: 5px;
+      padding: 2px 7px;
+      border-radius: 999px;
       font-weight: 700;
       font-size: 0.67rem;
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
     .cdb-chip.is-bull {
       background: rgba(16, 185, 129, 0.14);
@@ -692,51 +702,162 @@
       color: #fca5a5;
       border: 1px solid rgba(239, 68, 68, 0.32);
     }
-    .chain-step.step-bull { border-top: 2px solid var(--green); }
-    .chain-step.step-bear { border-top: 2px solid var(--red); }
-    .chain-step.step-mix { border-top: 2px solid var(--amber); }
-    .chain-step.step-flat { border-top: 2px solid #475569; }
-    .cs-badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      align-items: center;
+    #macro-causal-chain-box .chain-step {
+      padding: 10px;
+      border-radius: 10px;
+      gap: 7px;
+      background: rgba(16, 23, 37, 0.90);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      min-width: 0;
     }
+    #macro-causal-chain-box .cs-top {
+      display: flex;
+      flex-direction: row;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding-bottom: 5px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    #macro-causal-chain-box .cs-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+    .chain-step.step-bull { border-top: 3px solid var(--green) !important; }
+    .chain-step.step-bear { border-top: 3px solid var(--red) !important; }
+    .chain-step.step-mix { border-top: 3px solid var(--amber) !important; }
+    .chain-step.step-flat { border-top: 3px solid #475569 !important; }
     .cs-m-list {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      margin: 2px 0;
+      gap: 6px;
+      margin: 0;
     }
     .cs-m-item {
-      background: rgba(8, 12, 20, 0.62);
+      background: rgba(8, 12, 20, 0.72);
       border: 1px solid rgba(148, 163, 184, 0.14);
-      border-left: 2px solid #475569;
-      border-radius: 6px;
-      padding: 4px 6px;
+      border-left: 3px solid #475569;
+      border-radius: 8px;
+      padding: 8px 9px;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 5px;
+      min-width: 0;
     }
     .cs-m-item.is-bull { border-left-color: var(--green); background: rgba(16, 185, 129, 0.055); }
     .cs-m-item.is-bear { border-left-color: var(--red); background: rgba(239, 68, 68, 0.055); }
     .cs-m-item.is-warn { border-left-color: var(--amber); background: rgba(245, 158, 11, 0.055); }
     .cs-m-item.is-flat { border-left-color: #64748b; }
-    .cs-m-top {
+    .cs-m-head {
       display: flex;
       justify-content: space-between;
-      align-items: center;
-      gap: 4px;
-      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 6px;
+      min-width: 0;
     }
-    .cs-m-nv {
-      font-size: 0.70rem;
-      line-height: 1.25;
-      color: #cbd5e1;
+    .cs-m-id {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 1px;
+    }
+    .cs-m-name {
+      color: #94a3b8;
+      font-weight: 600;
+      font-size: 0.69rem;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cs-m-val {
+      color: #f8fafc;
+      font-weight: 800;
+      font-size: 0.96rem;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
-    .cs-m-name { color: #94a3b8; font-weight: 600; font-size: 0.66rem; }
-    .cs-m-val { color: #f8fafc; font-weight: 800; font-size: 0.72rem; }
+    .cs-chg-pill {
+      font-size: 0.68rem;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 6px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+      line-height: 1.35;
+    }
+    .cs-chg-pill.imp-bull { color: #34d399; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.34); }
+    .cs-chg-pill.imp-bear { color: #f87171; background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.34); }
+    .cs-chg-pill.imp-warn { color: #fbbf24; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.34); }
+    .cs-chg-pill.imp-flat { color: #cbd5e1; background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.22); }
+    .cs-m-vis {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .cs-spark {
+      width: 100%;
+      height: 26px;
+      display: block;
+      overflow: visible;
+    }
+    .cs-m-meter {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+    .cs-meter-track {
+      flex: 1;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.18);
+      overflow: hidden;
+      min-width: 0;
+    }
+    .cs-meter-fill {
+      height: 100%;
+      border-radius: 999px;
+    }
+    .cs-meter-fill.pos-hi { background: #ef4444; }
+    .cs-meter-fill.pos-lo { background: #10b981; }
+    .cs-meter-fill.pos-warn { background: #f59e0b; }
+    .cs-meter-fill.pos-mid { background: #38bdf8; }
+    .cs-meter-lbl {
+      font-size: 0.63rem;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .cs-meter-lbl.pos-hi { color: #fca5a5; }
+    .cs-meter-lbl.pos-lo { color: #6ee7b7; }
+    .cs-meter-lbl.pos-warn { color: #fde68a; }
+    .cs-meter-lbl.pos-mid { color: #cbd5e1; }
+    .cs-meter-tag {
+      font-size: 0.60rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .cs-meter-tag.pos-hi { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+    .cs-meter-tag.pos-lo { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; }
+    .cs-meter-tag.pos-warn { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+    .cs-meter-tag.pos-mid { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; }
+    .cs-meter-hint {
+      font-size: 0.61rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .cs-pos-pill {
       font-size: 0.58rem;
       font-weight: 700;
@@ -749,16 +870,6 @@
     .cs-pos-pill.pos-lo { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.32); }
     .cs-pos-pill.pos-mid { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.24); }
     .cs-pos-pill.pos-warn { background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.34); }
-    .cs-m-bot {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 4px;
-      flex-wrap: wrap;
-      font-size: 0.62rem;
-      line-height: 1.3;
-    }
-    .cs-delta { font-weight: 700; white-space: nowrap; }
     .cs-imp {
       font-size: 0.59rem;
       font-weight: 700;
@@ -770,32 +881,12 @@
     .cs-imp.imp-bear { color: #f87171; background: rgba(239, 68, 68, 0.13); }
     .cs-imp.imp-warn { color: #fbbf24; background: rgba(245, 158, 11, 0.13); }
     .cs-imp.imp-flat { color: #94a3b8; background: rgba(148, 163, 184, 0.10); }
-    .cs-m-trail {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 4px;
-      margin-top: 2px;
-      padding-top: 2px;
-      border-top: 1px dashed rgba(148, 163, 184, 0.16);
-      font-size: 0.58rem;
-      font-variant-numeric: tabular-nums;
-      line-height: 1.25;
-    }
-    .cs-trail-txt {
-      color: #94a3b8;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      min-width: 0;
-    }
-    .cs-spark { flex-shrink: 0; display: block; }
     .chain-daily-drawer {
       margin-top: 8px;
       background: rgba(8, 12, 20, 0.72);
       border: 1px solid rgba(56, 189, 248, 0.24);
       border-radius: 8px;
-      padding: 6px 10px;
+      padding: 7px 10px;
       font-size: 0.74rem;
       color: var(--cyan);
     }
@@ -812,7 +903,6 @@
     }
     .chain-daily-table {
       width: 100%;
-      min-width: 720px;
       border-collapse: collapse;
       font-size: 0.71rem;
       color: #e2e8f0;
@@ -824,14 +914,12 @@
       font-weight: 700;
       padding: 5px 7px;
       text-align: left;
-      white-space: nowrap;
       border-bottom: 1px solid var(--border);
     }
     .chain-daily-table td {
       padding: 4px 7px;
       border-bottom: 1px solid rgba(148, 163, 184, 0.12);
       vertical-align: middle;
-      white-space: nowrap;
     }
     .chain-daily-table tr:last-child td { border-bottom: none; }
     .chain-daily-table tr.is-bull td:first-child { border-left: 2px solid var(--green); }
@@ -1216,7 +1304,7 @@
       <div class="head-pills">
         <span class="pill" id="live-feed-pill"><span class="live-dot" id="live-dot"></span><strong id="live-feed-status">即時報價連線中...</strong></span>
         <span class="pill">下次 4H 收盤 <strong id="next-4h-countdown" class="cyan">--:--:--</strong></span>
-        <span class="pill">15m 確認基準 <strong>2026-12-30 20:45 UTC+8</strong></span>
+        <span class="pill">15m 確認基準 <strong>2026-12-30 21:00 UTC+8</strong></span>
         <span class="pill" style="cursor:pointer;border-color:rgba(56,189,248,0.45);color:var(--cyan);" onclick="switchTab('guide', true)">📖 新手／指標白話百科 ›</span>
       </div>
     </header>
@@ -1240,15 +1328,15 @@
           <div class="entry-slot-top">
             <div class="entry-sym-line">
               <span class="entry-sym">₿ BTC</span>
-              <span class="entry-live-px" data-live-px="BTC">$48,722.4</span>
+              <span class="entry-live-px" data-live-px="BTC">$48,576.8</span>
               <span class="live-chg muted" data-live-chg="BTC">15m 收盤</span>
             </div>
             <span class="entry-action-pill pill-wait">⏸ 目前不開單</span>
           </div>
           
             <div class="entry-cond-list">
-              <div class="entry-cond-row"><span class="entry-cond-lbl">① 目前模式與位置</span>動態箱體 <b>Box #23</b>（$47,676 ～ $50,705，寬 6.4%）｜目前在箱內 <strong class="cyan">34%</strong> 處｜前瞻鎖：<b class="neg num-nw">只做空</b></div>
-              <div class="entry-cond-row"><span class="entry-cond-lbl">② 什麼時候才開單？（觸發門檻）</span><span class="neg"><b>做空門檻</b></span>：價格進入上緣 35%（<b>$49,645 ～ $50,705</b>）｜還需漲 <b>+$922 (+1.9%)</b>｜箱外止損預估 $50,958（已封鎖做多）</div>
+              <div class="entry-cond-row"><span class="entry-cond-lbl">① 目前模式與位置</span>動態箱體 <b>Box #23</b>（$47,676 ～ $50,705，寬 6.4%）｜目前在箱內 <strong class="cyan">33%</strong> 處｜前瞻鎖：<b class="neg num-nw">只做空</b></div>
+              <div class="entry-cond-row"><span class="entry-cond-lbl">② 什麼時候才開單？（觸發門檻）</span><span class="neg"><b>做空門檻</b></span>：價格進入上緣 35%（<b>$49,645 ～ $50,705</b>）｜還需漲 <b>+$1,068 (+2.2%)</b>｜箱外止損預估 $50,958（已封鎖做多）</div>
               
                 <div class="entry-cond-row">
                   <span class="entry-cond-lbl">③ 48 小時訊號進度（偏鎖中：緊貼 15m 背離或雙重確認皆可）</span>
@@ -1261,7 +1349,7 @@
           <div class="entry-slot-top">
             <div class="entry-sym-line">
               <span class="entry-sym">Ξ ETH</span>
-              <span class="entry-live-px" data-live-px="ETH">$1,579.28</span>
+              <span class="entry-live-px" data-live-px="ETH">$1,574.55</span>
               <span class="live-chg muted" data-live-chg="ETH">15m 收盤</span>
             </div>
             <span class="entry-action-pill pill-wait">⏸ 目前不開單</span>
@@ -1286,113 +1374,106 @@
       <div class="sec-head" style="margin-bottom:8px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <h2>📊 總經變動快報（對比上根 4H 收盤）</h2>
-          <span class="pill" style="font-size:0.72rem;padding:2px 9px;">對比：<strong>上根 4H (12-30 20:30)</strong></span>
-          <span class="badge badge-amber" style="font-size:0.72rem;padding:2px 8px;">➡️ 與上根 4H (12-30 20:30)持平（維持偏空）</span>
+          <span class="pill" style="font-size:0.72rem;padding:2px 9px;">對比：<strong>上根 4H (12-30 20:00)</strong></span>
+          <span class="badge badge-red" style="font-size:0.72rem;padding:2px 8px;">⬇️ 比上根 4H (12-30 20:00)更空（壓力擴大）</span>
         </div>
         <button type="button" class="btn" onclick="switchTab('macro', true)">看完整總經與泡泡圖 ›</button>
       </div>
       <div class="grid-3 macro-mini-grid">
         <div class="macro-mini-tile" style="border-top-color:var(--red);">
           <div class="mm-head"><span>🌐 幣圈／美股總經</span><span class="badge badge-cyan" style="font-size:0.65rem;padding:1px 6px;">🐟 震盪收割檔</span></div>
-          <div class="mm-main"><span class="badge badge-red" style="font-size:0.76rem;padding:2px 8px;">🔴 偏空</span> <span class="muted" style="font-size:0.86rem;">-6.62</span> <span class="muted">→</span> <strong class="neg" style="font-size:1.18rem;">-6.62</strong> <span class="muted" style="font-size:0.78rem;font-weight:700;">(+0.00)</span></div>
+          <div class="mm-main"><span class="badge badge-red" style="font-size:0.76rem;padding:2px 8px;">🔴 偏空</span> <span class="muted" style="font-size:0.86rem;">-5.21</span> <span class="muted">→</span> <strong class="neg" style="font-size:1.18rem;">-6.62</strong> <span class="neg" style="font-size:0.78rem;font-weight:700;">(-1.41)</span></div>
           <div class="mm-sub">總經評分 <b>-2.0/±8</b>（禁追多・美股抱現金）· VIX <b>15.6</b> · 2026-12-29</div>
         </div>
         <div class="macro-mini-tile" style="border-top-color:var(--red);">
           <div class="mm-head"><span>🛢️ WTI 原油（油價先行錨）</span><span class="score-pill neg" style="font-size:0.65rem;padding:1px 6px;">貢獻 +1.0分</span></div>
-          <div class="mm-main"><strong class="neg" style="font-size:1.30rem;">$86.64</strong> <span class="muted" style="font-size:0.75rem;">4H 持平 · 近5日 <b class="pos">-3.7%</b></span></div>
+          <div class="mm-main"><strong class="neg" style="font-size:1.30rem;">$86.64</strong> <span class="neg" style="font-size:0.76rem;font-weight:700;">上根 $78.93 → +7.71</span></div>
           <div class="mm-sub"><b class="neg">高油價推升通膨・偏空</b> · 年內位階 <b>40%</b></div>
         </div>
         
         <div class="macro-mini-tile" style="border-top-color:#eab308;">
           <div class="mm-head"><span>🥇 黃金專屬總經</span><span class="badge badge-amber" style="font-size:0.65rem;padding:1px 6px;">⚖️ 多大魚 / 空0.48R</span></div>
-          <div class="mm-main"><span class="badge badge-amber" style="font-size:0.76rem;padding:2px 8px;">黃金中性雙向（含預期鈍化）</span> <strong>-1.00</strong><span class="muted" style="font-size:0.73rem;">/±8</span></div>
+          <div class="mm-main"><span class="badge badge-amber" style="font-size:0.76rem;padding:2px 8px;">黃金中性雙向（含預期鈍化）</span> <strong>-1.00</strong><span class="muted" style="font-size:0.73rem;">/±8</span> <span class="pos" style="font-size:0.75rem;font-weight:700;">(-2.5 → -1.0)</span></div>
           <div class="mm-sub">10Y實質 <b>2.87%</b> · DXY <b>106.8</b> · 位階 <b>4%</b></div>
         </div>
         
       </div>
-      <div class="diff-flat-note">✅ 本根 4H 各項核心總經指標與 上根 4H (12-30 20:30) 持平（無新增突發變動）</div>
-      <div class="diff-unchanged-line"><span class="muted">無變動：</span><span>WTI 原油（油價） <b>$86.64</b></span> · <span>CPI 通膨年增率 <b>3.73%</b></span> · <span>10Y 實質利率 <b>2.87%</b></span> · <span>CME 加息機率 <b>84%</b></span> · <span>高收益債 HY 利差 <b>3.52%</b></span> · <span>美元指數 DXY <b>106.81</b></span> · <span>VIX 恐慌指數 <b>15.55</b></span> · <span>Fed 官員語氣 <b>2.00</b></span> · <span>黃金總經分數 <b>-1.00分</b></span></div>
+      
+        <div class="table-wrap" style="margin-top:10px;">
+          <table class="compact-diff-table">
+            <thead>
+              <tr><th>本根 4H 有變動的指標</th><th>上根 4H (12-30 20:00)</th><th>本次 4H</th><th>變化</th><th>市場解讀</th></tr>
+            </thead>
+            <tbody><tr><td class="span-2" data-label="有變動的指標"><strong>🛢️ WTI 原油（油價）</strong></td><td class="muted" data-label="上根 4H (12-30 20:00)">$78.93</td><td data-label="本次 4H"><strong>$86.64</strong></td><td data-label="變化"><strong class="neg">+7.71</strong></td><td class="neg span-2" data-label="市場解讀" style="font-size:0.76rem;">🔴 更空（通膨成本升溫）</td></tr><tr><td class="span-2" data-label="有變動的指標"><strong>CPI 通膨年增率</strong></td><td class="muted" data-label="上根 4H (12-30 20:00)">3.00%</td><td data-label="本次 4H"><strong>3.73%</strong></td><td data-label="變化"><strong class="neg">+0.73%</strong></td><td class="neg span-2" data-label="市場解讀" style="font-size:0.76rem;">🔴 更空（通膨壓力上升）</td></tr><tr><td class="span-2" data-label="有變動的指標"><strong>10Y 實質利率</strong></td><td class="muted" data-label="上根 4H (12-30 20:00)">2.81%</td><td data-label="本次 4H"><strong>2.87%</strong></td><td data-label="變化"><strong class="neg">+0.06%</strong></td><td class="neg span-2" data-label="市場解讀" style="font-size:0.76rem;">🔴 更空（壓抑風險資產與黃金）</td></tr><tr><td class="span-2" data-label="有變動的指標"><strong>CME 加息機率</strong></td><td class="muted" data-label="上根 4H (12-30 20:00)">100%</td><td data-label="本次 4H"><strong>84%</strong></td><td data-label="變化"><strong class="pos">-16%</strong></td><td class="pos span-2" data-label="市場解讀" style="font-size:0.76rem;">🟢 緩和（加息壓力緩和）</td></tr><tr><td class="span-2" data-label="有變動的指標"><strong>高收益債 HY 利差</strong></td><td class="muted" data-label="上根 4H (12-30 20:00)">3.25%</td><td data-label="本次 4H"><strong>3.52%</strong></td><td data-label="變化"><strong class="neg">+0.27%</strong></td><td class="neg span-2" data-label="市場解讀" style="font-size:0.76rem;">🔴 更空（信用避險升溫）</td></tr><tr><td class="span-2" data-label="有變動的指標"><strong>🥇 黃金總經分數</strong></td><td class="muted" data-label="上根 4H (12-30 20:00)">-2.50分</td><td data-label="本次 4H"><strong>-1.00分</strong></td><td data-label="變化"><strong class="pos">+1.50分</strong></td><td class="pos span-2" data-label="市場解讀" style="font-size:0.76rem;">🟢 緩和（黃金環境轉強）</td></tr></tbody>
+          </table>
+        </div>
+        
+      <div class="diff-unchanged-line"><span class="muted">無變動：</span><span>美元指數 DXY <b>106.81</b></span> · <span>VIX 恐慌指數 <b>15.55</b></span> · <span>Fed 官員語氣 <b>2.00</b></span></div>
       
       
       <div class="macro-causal-chain-box" id="macro-causal-chain-box">
         <div class="fwd-head">
           <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            <strong>🧭 幣圈・美股 5 步大局因果推演（1~3 個月宏觀週期預測）</strong>
+            <strong>🧭 幣圈・美股 5 步大局因果推演</strong>
             <span class="badge badge-amber" style="font-size:0.73rem;padding:2px 9px;">🟧 劇本：緊縮主跌末段・源頭已先降溫</span>
           </div>
-          <span class="muted" style="font-size:0.72rem;">源頭先行 → 債市定價 → 流動性 → 位階</span>
+          <span class="muted" style="font-size:0.71rem;">綠＝利多緩和 ｜ 紅＝利空劣化 ｜ 灰＝持平（曲線＝近5日走勢）</span>
         </div>
-        <div class="chain-delta-bar"><div class="cdb-top"><span class="badge badge-red" style="font-size:0.71rem;padding:2px 8px;">🔴 近幾日邊際劣化・偏利空</span><span class="cdb-counts"><span class="pos">🟢 緩和/優化 <b>3</b> 項</span><span class="muted">｜</span><span class="neg">🔴 劣化/偏空 <b>8</b> 項</span><span class="muted">｜</span><span class="muted">⚪ 持平 <b>5</b> 項</span></span><span class="muted cdb-ref">對比基準：日頻近5交易日・月頻對比前月</span></div><div class="cdb-movers"><span class="cdb-grp"><b class="pos">利多變化：</b><span class="cdb-chip is-bull">HY利差 -0.19%</span> · <span class="cdb-chip is-bull">非農 -64k</span> · <span class="cdb-chip is-bull">VIX -8.5%</span></span> <span class="cdb-grp"><b class="neg">利空變化：</b><span class="cdb-chip is-bear">2Y-FF +0.14%</span> · <span class="cdb-chip is-bear">10Y +0.14%</span> · <span class="cdb-chip is-bear">WTI +9.4%</span></span></div></div>
+        <div class="chain-delta-bar"><div class="cdb-top"><span class="badge badge-red" style="font-size:0.71rem;padding:2px 8px;">🔴 邊際劣化・偏利空</span><div class="cdb-split-bar" title="緩和 3 / 持平 5 / 劣化 8"><span class="cdb-seg-bull" style="width:18.8%"></span><span class="cdb-seg-flat" style="width:31.2%"></span><span class="cdb-seg-bear" style="width:50.0%"></span></div><span class="cdb-counts"><span class="pos">🟢 緩和 <b>3</b></span><span class="muted">·</span><span class="neg">🔴 劣化 <b>8</b></span><span class="muted">·</span><span class="muted">⚪ 持平 <b>5</b></span></span></div><div class="cdb-movers"><span class="cdb-grp"><b class="pos">緩和</b> <span class="cdb-chip is-bull">HY利差 -0.19%</span> <span class="cdb-chip is-bull">非農 -64k</span> <span class="cdb-chip is-bull">VIX -8.5%</span></span> <span class="cdb-grp"><b class="neg">劣化</b> <span class="cdb-chip is-bear">2Y-FF +0.14%</span> <span class="cdb-chip is-bear">10Y +0.14%</span> <span class="cdb-chip is-bear">WTI +9.4%</span></span></div></div>
         <div class="chain-5-grid">
         <div class="chain-step step-bear">
           <div class="cs-top">
-            <span class="cs-title">① 源頭物價 → 預判CPI</span>
-            <div class="cs-badges">
-              <span class="badge badge-green" style="font-size:0.62rem;padding:1px 6px;">🟢 源頭已降溫</span>
-              <span class="badge badge-red" style="font-size:0.61rem;padding:1px 5px;">🔴 邊際劣化·利空</span>
-            </div>
+            <span class="cs-title">① 源頭物價</span>
+            <span class="badge badge-green" style="font-size:0.62rem;padding:1px 6px;">🟢 源頭已降溫</span>
           </div>
-          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-bear"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">WTI原油</span> <b class="cs-m-val">$86.6</b></span><span class="cs-pos-pill pos-mid">中位 40%</span></div><div class="cs-m-bot"><span class="cs-delta neg">5日 ▲+7.5(+9.4%)</span><span class="cs-imp imp-bear">劣化·利空</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="83.8→77.7→83.7→86.6">83.8→77.7→83.7→86.6</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#f87171" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,5.4 9.3,10.0 16.2,11.5 23.0,9.1 29.8,5.5 36.7,4.7 43.5,2.5" /><circle cx="43.5" cy="2.5" r="1.9" fill="#f87171" /></svg></div></div><div class="cs-m-item is-flat"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">CPI年增</span> <b class="cs-m-val">3.73%</b></span><span class="cs-pos-pill pos-hi">高位</span></div><div class="cs-m-bot"><span class="cs-delta muted">前月 ▲+0.02%</span><span class="cs-imp imp-flat">持平·中性</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="3.72%→3.72%→3.73%">3.72%→3.72%→3.73%</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#94a3b8" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,11.5 23.0,11.5 43.5,2.5" /><circle cx="43.5" cy="2.5" r="1.9" fill="#94a3b8" /></svg></div></div><div class="cs-m-item is-bear"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">5Y通膨</span> <b class="cs-m-val">2.16%</b></span><span class="cs-pos-pill pos-lo">低位 28%</span></div><div class="cs-m-bot"><span class="cs-delta neg">5日 ▲+0.03%</span><span class="cs-imp imp-bear">劣化·利空</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="2.11→2.16→2.16→2.16">2.11→2.16→2.16→2.16</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#f87171" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,11.5 9.3,8.9 16.2,5.1 23.0,2.5 29.8,5.1 36.7,3.8 43.5,5.1" /><circle cx="43.5" cy="5.1" r="1.9" fill="#f87171" /></svg></div></div></div></div>
-          <div class="cs-ded">WTI 自60日高點跌 -19.4% 至 $86.6、5Y通膨壓回 2.16%，預告未來 1~2 月 CPI 退潮 【近況】指標邊際劣化，短期偏利空。</div>
+          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-bear" title="WTI原油 $86.6 · 5日 ▲+7.5(+9.4%) · 中位 40% · 劣化·利空 · 軌跡 83.8→77.7→83.7→86.6"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">WTI原油</span><b class="cs-m-val">$86.6</b></div><span class="cs-chg-pill imp-bear" title="5日 ▲+7.5(+9.4%) · 劣化·利空">▲+9.4%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#f87171" fill-opacity="0.14" points="3.0,23.0 3.0,9.8 22.0,19.8 41.0,23.0 60.0,17.8 79.0,10.0 98.0,8.2 117.0,3.5 117.0,23.0" /><polyline fill="none" stroke="#f87171" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,9.8 22.0,19.8 41.0,23.0 60.0,17.8 79.0,10.0 98.0,8.2 117.0,3.5" /><circle cx="3.0" cy="9.8" r="1.6" fill="#f87171" fill-opacity="0.55" /><circle cx="117.0" cy="3.5" r="2.8" fill="#f87171" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-mid" style="width:40%"></div></div><span class="cs-meter-lbl pos-mid">中位 40%</span></div></div></div><div class="cs-m-item is-flat" title="CPI年增 3.73% · 前月 ▲+0.02% · 高位 · 持平·中性 · 軌跡 3.72%→3.72%→3.73%"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">CPI年增</span><b class="cs-m-val">3.73%</b></div><span class="cs-chg-pill imp-flat" title="前月 ▲+0.02% · 持平·中性">▲+0.02%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#94a3b8" fill-opacity="0.14" points="3.0,23.0 3.0,23.0 60.0,23.0 117.0,3.5 117.0,23.0" /><polyline fill="none" stroke="#94a3b8" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,23.0 60.0,23.0 117.0,3.5" /><circle cx="3.0" cy="23.0" r="1.6" fill="#94a3b8" fill-opacity="0.55" /><circle cx="117.0" cy="3.5" r="2.8" fill="#94a3b8" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><span class="cs-meter-tag pos-hi">高位</span><span class="cs-meter-hint">持平·中性</span></div></div></div><div class="cs-m-item is-bear" title="5Y通膨 2.16% · 5日 ▲+0.03% · 低位 28% · 劣化·利空 · 軌跡 2.11→2.16→2.16→2.16"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">5Y通膨</span><b class="cs-m-val">2.16%</b></div><span class="cs-chg-pill imp-bear" title="5日 ▲+0.03% · 劣化·利空">▲+0.03%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#f87171" fill-opacity="0.14" points="3.0,23.0 3.0,23.0 22.0,17.4 41.0,9.1 60.0,3.5 79.0,9.1 98.0,6.3 117.0,9.1 117.0,23.0" /><polyline fill="none" stroke="#f87171" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,23.0 22.0,17.4 41.0,9.1 60.0,3.5 79.0,9.1 98.0,6.3 117.0,9.1" /><circle cx="3.0" cy="23.0" r="1.6" fill="#f87171" fill-opacity="0.55" /><circle cx="117.0" cy="9.1" r="2.8" fill="#f87171" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-lo" style="width:28%"></div></div><span class="cs-meter-lbl pos-lo">低位 28%</span></div></div></div></div></div>
         </div>
         
         <div class="chain-step step-mix">
           <div class="cs-top">
-            <span class="cs-title">② 就業景氣 → Fed空間</span>
-            <div class="cs-badges">
-              <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 6px;">🟡 降溫但仍穩</span>
-              <span class="badge badge-amber" style="font-size:0.61rem;padding:1px 5px;">🟡 多空拉鋸·分化</span>
-            </div>
+            <span class="cs-title">② 就業景氣</span>
+            <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 6px;">🟡 降溫但仍穩</span>
           </div>
-          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-bull"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">非農3均</span> <b class="cs-m-val">+47k</b></span><span class="cs-pos-pill pos-lo">偏低降溫</span></div><div class="cs-m-bot"><span class="cs-delta pos">前月 ▼-64k</span><span class="cs-imp imp-bull">降溫·利多</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="+60k→+111k→+47k">+60k→+111k→+47k</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#34d399" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,9.7 23.0,2.5 43.5,11.5" /><circle cx="43.5" cy="11.5" r="1.9" fill="#34d399" /></svg></div></div><div class="cs-m-item is-bear"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">失業率</span> <b class="cs-m-val">4.0%</b></span><span class="cs-pos-pill pos-hi">低位緊俏</span></div><div class="cs-m-bot"><span class="cs-delta neg">前月 ▼-0.1%</span><span class="cs-imp imp-bear">轉緊·利空</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="4.2%→4.1%→4.0%">4.2%→4.1%→4.0%</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#f87171" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,2.5 23.0,7.0 43.5,11.5" /><circle cx="43.5" cy="11.5" r="1.9" fill="#f87171" /></svg></div></div><div class="cs-m-item is-bear"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">10Y-2Y</span> <b class="cs-m-val">+0.22%</b></span><span class="cs-pos-pill pos-hi">低位 21%</span></div><div class="cs-m-bot"><span class="cs-delta neg">5日 ▲+0.06%</span><span class="cs-imp imp-bear">熊陡·偏空</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="+0.18→+0.17→+0.19→+0.22">+0.18→+0.17→+0.19→+0.22</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#f87171" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,8.5 9.3,11.5 16.2,10.0 23.0,10.0 29.8,7.0 36.7,7.0 43.5,2.5" /><circle cx="43.5" cy="2.5" r="1.9" fill="#f87171" /></svg></div></div></div></div>
-          <div class="cs-ded">非農 +47k（已離過熱）、失業率 4.0% 穩健，暫無衰退迫降壓力 【近況】1項緩和 vs 2項劣化，多空拉鋸。</div>
+          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-bull" title="非農3均 +47k · 前月 ▼-64k · 偏低降溫 · 降溫·利多 · 軌跡 +60k→+111k→+47k"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">非農3均</span><b class="cs-m-val">+47k</b></div><span class="cs-chg-pill imp-bull" title="前月 ▼-64k · 降溫·利多">▼-64k</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#34d399" fill-opacity="0.14" points="3.0,23.0 3.0,19.1 60.0,3.5 117.0,23.0 117.0,23.0" /><polyline fill="none" stroke="#34d399" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,19.1 60.0,3.5 117.0,23.0" /><circle cx="3.0" cy="19.1" r="1.6" fill="#34d399" fill-opacity="0.55" /><circle cx="117.0" cy="23.0" r="2.8" fill="#34d399" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><span class="cs-meter-tag pos-lo">偏低降溫</span><span class="cs-meter-hint">降溫·利多</span></div></div></div><div class="cs-m-item is-bear" title="失業率 4.0% · 前月 ▼-0.1% · 低位緊俏 · 轉緊·利空 · 軌跡 4.2%→4.1%→4.0%"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">失業率</span><b class="cs-m-val">4.0%</b></div><span class="cs-chg-pill imp-bear" title="前月 ▼-0.1% · 轉緊·利空">▼-0.1%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#f87171" fill-opacity="0.14" points="3.0,23.0 3.0,3.5 60.0,13.3 117.0,23.0 117.0,23.0" /><polyline fill="none" stroke="#f87171" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,3.5 60.0,13.3 117.0,23.0" /><circle cx="3.0" cy="3.5" r="1.6" fill="#f87171" fill-opacity="0.55" /><circle cx="117.0" cy="23.0" r="2.8" fill="#f87171" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><span class="cs-meter-tag pos-hi">低位緊俏</span><span class="cs-meter-hint">轉緊·利空</span></div></div></div><div class="cs-m-item is-bear" title="10Y-2Y +0.22% · 5日 ▲+0.06% · 低位 21% · 熊陡·偏空 · 軌跡 +0.18→+0.17→+0.19→+0.22"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">10Y-2Y</span><b class="cs-m-val">+0.22%</b></div><span class="cs-chg-pill imp-bear" title="5日 ▲+0.06% · 熊陡·偏空">▲+0.06%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#f87171" fill-opacity="0.14" points="3.0,23.0 3.0,16.5 22.0,23.0 41.0,19.7 60.0,19.7 79.0,13.2 98.0,13.2 117.0,3.5 117.0,23.0" /><polyline fill="none" stroke="#f87171" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,16.5 22.0,23.0 41.0,19.7 60.0,19.7 79.0,13.2 98.0,13.2 117.0,3.5" /><circle cx="3.0" cy="16.5" r="1.6" fill="#f87171" fill-opacity="0.55" /><circle cx="117.0" cy="3.5" r="2.8" fill="#f87171" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-hi" style="width:21%"></div></div><span class="cs-meter-lbl pos-hi">低位 21%</span></div></div></div></div></div>
         </div>
         
         <div class="chain-step step-bear">
           <div class="cs-top">
-            <span class="cs-title">③ 美債收益率 → 估值錨</span>
-            <div class="cs-badges">
-              <span class="badge badge-red" style="font-size:0.62rem;padding:1px 6px;">🔴 高息壓估值</span>
-              <span class="badge badge-red" style="font-size:0.61rem;padding:1px 5px;">🔴 邊際劣化·利空</span>
-            </div>
+            <span class="cs-title">③ 美債利率</span>
+            <span class="badge badge-red" style="font-size:0.62rem;padding:1px 6px;">🔴 高息壓估值</span>
           </div>
-          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-bear"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">2Y-FF</span> <b class="cs-m-val">+0.71%</b></span><span class="cs-pos-pill pos-mid">中位 40%</span></div><div class="cs-m-bot"><span class="cs-delta neg">5日 ▲+0.14%</span><span class="cs-imp imp-bear">轉鷹·利空</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="+0.53→+0.67→+0.71→+0.71">+0.53→+0.67→+0.71→+0.71</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#f87171" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,11.5 9.3,9.6 16.2,4.9 23.0,2.5 29.8,3.0 36.7,2.5 43.5,3.0" /><circle cx="43.5" cy="3.0" r="1.9" fill="#f87171" /></svg></div></div><div class="cs-m-item is-bear"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">10Y名目</span> <b class="cs-m-val">5.06%</b></span><span class="cs-pos-pill pos-hi">高位 71%</span></div><div class="cs-m-bot"><span class="cs-delta neg">5日 ▲+0.14%</span><span class="cs-imp imp-bear">劣化·利空</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="4.84→4.99→5.02→5.04">4.84→4.99→5.02→5.04</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#f87171" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,11.5 9.3,8.8 16.2,4.7 23.0,3.4 29.8,3.4 36.7,2.9 43.5,2.5" /><circle cx="43.5" cy="2.5" r="1.9" fill="#f87171" /></svg></div></div><div class="cs-m-item is-bear"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">10Y實質</span> <b class="cs-m-val">2.87%</b></span><span class="cs-pos-pill pos-hi">高位 90%</span></div><div class="cs-m-bot"><span class="cs-delta neg">5日 ▲+0.06%</span><span class="cs-imp imp-bear">劣化·利空</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="2.77→2.86→2.86→2.87">2.77→2.86→2.86→2.87</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#f87171" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,11.5 9.3,7.9 16.2,3.4 23.0,2.5 29.8,3.4 36.7,3.4 43.5,2.5" /><circle cx="43.5" cy="2.5" r="1.9" fill="#f87171" /></svg></div></div><div class="cs-m-item is-flat"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">CME半年</span> <b class="cs-m-val">+2.2碼</b></span><span class="cs-pos-pill pos-hi">鷹派高位</span></div><div class="cs-m-bot"><span class="cs-delta muted">5日 ▲+0.5bps</span><span class="cs-imp imp-flat">持平·中性</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="+2.20→+2.22碼">+2.20→+2.22碼</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#94a3b8" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,11.5 43.5,2.5" /><circle cx="43.5" cy="2.5" r="1.9" fill="#94a3b8" /></svg></div></div></div></div>
-          <div class="cs-ded">10Y實質 2.87%＋2Y-FF +0.71% 高企，大幅墊高無息資產（BTC/黃金）持有成本 【近況】指標邊際劣化，短期偏利空。</div>
+          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-bear" title="2Y-FF +0.71% · 5日 ▲+0.14% · 中位 40% · 轉鷹·利空 · 軌跡 +0.53→+0.67→+0.71→+0.71"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">2Y-FF</span><b class="cs-m-val">+0.71%</b></div><span class="cs-chg-pill imp-bear" title="5日 ▲+0.14% · 轉鷹·利空">▲+0.14%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#f87171" fill-opacity="0.14" points="3.0,23.0 3.0,23.0 22.0,18.9 41.0,8.6 60.0,3.5 79.0,4.5 98.0,3.5 117.0,4.5 117.0,23.0" /><polyline fill="none" stroke="#f87171" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,23.0 22.0,18.9 41.0,8.6 60.0,3.5 79.0,4.5 98.0,3.5 117.0,4.5" /><circle cx="3.0" cy="23.0" r="1.6" fill="#f87171" fill-opacity="0.55" /><circle cx="117.0" cy="4.5" r="2.8" fill="#f87171" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-mid" style="width:40%"></div></div><span class="cs-meter-lbl pos-mid">中位 40%</span></div></div></div><div class="cs-m-item is-bear" title="10Y名目 5.06% · 5日 ▲+0.14% · 高位 71% · 劣化·利空 · 軌跡 4.84→4.99→5.02→5.04"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">10Y名目</span><b class="cs-m-val">5.06%</b></div><span class="cs-chg-pill imp-bear" title="5日 ▲+0.14% · 劣化·利空">▲+0.14%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#f87171" fill-opacity="0.14" points="3.0,23.0 3.0,23.0 22.0,17.1 41.0,8.4 60.0,5.5 79.0,5.5 98.0,4.5 117.0,3.5 117.0,23.0" /><polyline fill="none" stroke="#f87171" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,23.0 22.0,17.1 41.0,8.4 60.0,5.5 79.0,5.5 98.0,4.5 117.0,3.5" /><circle cx="3.0" cy="23.0" r="1.6" fill="#f87171" fill-opacity="0.55" /><circle cx="117.0" cy="3.5" r="2.8" fill="#f87171" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-hi" style="width:71%"></div></div><span class="cs-meter-lbl pos-hi">高位 71%</span></div></div></div><div class="cs-m-item is-bear" title="10Y實質 2.87% · 5日 ▲+0.06% · 高位 90% · 劣化·利空 · 軌跡 2.77→2.86→2.86→2.87"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">10Y實質</span><b class="cs-m-val">2.87%</b></div><span class="cs-chg-pill imp-bear" title="5日 ▲+0.06% · 劣化·利空">▲+0.06%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#f87171" fill-opacity="0.14" points="3.0,23.0 3.0,23.0 22.0,15.2 41.0,5.5 60.0,3.5 79.0,5.5 98.0,5.5 117.0,3.5 117.0,23.0" /><polyline fill="none" stroke="#f87171" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,23.0 22.0,15.2 41.0,5.5 60.0,3.5 79.0,5.5 98.0,5.5 117.0,3.5" /><circle cx="3.0" cy="23.0" r="1.6" fill="#f87171" fill-opacity="0.55" /><circle cx="117.0" cy="3.5" r="2.8" fill="#f87171" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-hi" style="width:90%"></div></div><span class="cs-meter-lbl pos-hi">高位 90%</span></div></div></div><div class="cs-m-item is-flat" title="CME半年 +2.2碼 · 5日 ▲+0.5bps · 鷹派高位 · 持平·中性 · 軌跡 +2.20→+2.22碼"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">CME半年</span><b class="cs-m-val">+2.2碼</b></div><span class="cs-chg-pill imp-flat" title="5日 ▲+0.5bps · 持平·中性">▲+0.5bp</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#94a3b8" fill-opacity="0.14" points="3.0,23.0 3.0,23.0 117.0,3.5 117.0,23.0" /><polyline fill="none" stroke="#94a3b8" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,23.0 117.0,3.5" /><circle cx="3.0" cy="23.0" r="1.6" fill="#94a3b8" fill-opacity="0.55" /><circle cx="117.0" cy="3.5" r="2.8" fill="#94a3b8" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><span class="cs-meter-tag pos-hi">鷹派高位</span><span class="cs-meter-hint">持平·中性</span></div></div></div></div></div>
         </div>
         
         <div class="chain-step step-mix">
           <div class="cs-top">
-            <span class="cs-title">④ 美元×信用VIX → 流動性</span>
-            <div class="cs-badges">
-              <span class="badge badge-red" style="font-size:0.62rem;padding:1px 6px;">🔴 強美元吸血</span>
-              <span class="badge badge-amber" style="font-size:0.61rem;padding:1px 5px;">🟡 多空拉鋸·分化</span>
-            </div>
+            <span class="cs-title">④ 美元流動性</span>
+            <span class="badge badge-red" style="font-size:0.62rem;padding:1px 6px;">🔴 強美元吸血</span>
           </div>
-          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-bear"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">美元DXY</span> <b class="cs-m-val">106.8</b></span><span class="cs-pos-pill pos-hi">高位 100%</span></div><div class="cs-m-bot"><span class="cs-delta neg">5日 ▲+0.65(+0.6%)</span><span class="cs-imp imp-bear">劣化·利空</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="106.1→106.1→106.1→106.8">106.1→106.1→106.1→106.8</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#f87171" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,11.5 9.3,10.2 16.2,10.8 23.0,7.7 29.8,11.4 36.7,7.4 43.5,2.5" /><circle cx="43.5" cy="2.5" r="1.9" fill="#f87171" /></svg></div></div><div class="cs-m-item is-bull"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">HY利差</span> <b class="cs-m-val">3.52%</b></span><span class="cs-pos-pill pos-hi">高位 70%</span></div><div class="cs-m-bot"><span class="cs-delta pos">5日 ▼-0.19%</span><span class="cs-imp imp-bull">緩和·利多</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="3.89→3.57→3.55→3.52">3.89→3.57→3.55→3.52</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#34d399" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,2.5 9.3,6.9 16.2,10.3 23.0,10.0 29.8,10.8 36.7,11.3 43.5,11.5" /><circle cx="43.5" cy="11.5" r="1.9" fill="#34d399" /></svg></div></div><div class="cs-m-item is-bull"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">恐慌VIX</span> <b class="cs-m-val">15.6</b></span><span class="cs-pos-pill pos-lo">低位 6%</span></div><div class="cs-m-bot"><span class="cs-delta pos">5日 ▼-1.4(-8.5%)</span><span class="cs-imp imp-bull">回落·利多</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="17.4→17.4→14.8→15.6">17.4→17.4→14.8→15.6</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#34d399" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,2.5 9.3,3.9 16.2,2.6 23.0,8.5 29.8,11.5 36.7,9.4 43.5,8.9" /><circle cx="43.5" cy="8.9" r="1.9" fill="#34d399" /></svg></div></div></div></div>
-          <div class="cs-ded">高美債利差吸金推升 DXY (106.8)，疊加 HY 利差 3.52% 偏緊，壓抑風險資產反彈 【近況】2項緩和 vs 1項劣化，多空拉鋸。</div>
+          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-bear" title="美元DXY 106.8 · 5日 ▲+0.65(+0.6%) · 高位 100% · 劣化·利空 · 軌跡 106.1→106.1→106.1→106.8"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">美元DXY</span><b class="cs-m-val">106.8</b></div><span class="cs-chg-pill imp-bear" title="5日 ▲+0.65(+0.6%) · 劣化·利空">▲+0.6%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#f87171" fill-opacity="0.14" points="3.0,23.0 3.0,23.0 22.0,20.2 41.0,21.5 60.0,14.8 79.0,22.7 98.0,14.0 117.0,3.5 117.0,23.0" /><polyline fill="none" stroke="#f87171" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,23.0 22.0,20.2 41.0,21.5 60.0,14.8 79.0,22.7 98.0,14.0 117.0,3.5" /><circle cx="3.0" cy="23.0" r="1.6" fill="#f87171" fill-opacity="0.55" /><circle cx="117.0" cy="3.5" r="2.8" fill="#f87171" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-hi" style="width:100%"></div></div><span class="cs-meter-lbl pos-hi">高位 100%</span></div></div></div><div class="cs-m-item is-bull" title="HY利差 3.52% · 5日 ▼-0.19% · 高位 70% · 緩和·利多 · 軌跡 3.89→3.57→3.55→3.52"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">HY利差</span><b class="cs-m-val">3.52%</b></div><span class="cs-chg-pill imp-bull" title="5日 ▼-0.19% · 緩和·利多">▼-0.19%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#34d399" fill-opacity="0.14" points="3.0,23.0 3.0,3.5 22.0,13.0 41.0,20.4 60.0,19.8 79.0,21.4 98.0,22.5 117.0,23.0 117.0,23.0" /><polyline fill="none" stroke="#34d399" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,3.5 22.0,13.0 41.0,20.4 60.0,19.8 79.0,21.4 98.0,22.5 117.0,23.0" /><circle cx="3.0" cy="3.5" r="1.6" fill="#34d399" fill-opacity="0.55" /><circle cx="117.0" cy="23.0" r="2.8" fill="#34d399" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-hi" style="width:70%"></div></div><span class="cs-meter-lbl pos-hi">高位 70%</span></div></div></div><div class="cs-m-item is-bull" title="恐慌VIX 15.6 · 5日 ▼-1.4(-8.5%) · 低位 6% · 回落·利多 · 軌跡 17.4→17.4→14.8→15.6"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">恐慌VIX</span><b class="cs-m-val">15.6</b></div><span class="cs-chg-pill imp-bull" title="5日 ▼-1.4(-8.5%) · 回落·利多">▼-8.5%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#34d399" fill-opacity="0.14" points="3.0,23.0 3.0,3.5 22.0,6.5 41.0,3.8 60.0,16.5 79.0,23.0 98.0,18.4 117.0,17.5 117.0,23.0" /><polyline fill="none" stroke="#34d399" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,3.5 22.0,6.5 41.0,3.8 60.0,16.5 79.0,23.0 98.0,18.4 117.0,17.5" /><circle cx="3.0" cy="3.5" r="1.6" fill="#34d399" fill-opacity="0.55" /><circle cx="117.0" cy="17.5" r="2.8" fill="#34d399" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-lo" style="width:6%"></div></div><span class="cs-meter-lbl pos-lo">低位 6%</span></div></div></div></div></div>
         </div>
         
         <div class="chain-step step-flat">
           <div class="cs-top">
-            <span class="cs-title">⑤ 資產位階 → 大局戰略</span>
-            <div class="cs-badges">
-              <span class="badge badge-cyan" style="font-size:0.62rem;padding:1px 6px;">🟠 地板待反轉</span>
-              <span class="badge badge-slate" style="font-size:0.61rem;padding:1px 5px;">⚪ 近期持平</span>
-            </div>
+            <span class="cs-title">⑤ 資產位階</span>
+            <span class="badge badge-cyan" style="font-size:0.62rem;padding:1px 6px;">🟠 地板待反轉</span>
           </div>
-          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-flat"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">BTC</span> <b class="cs-m-val">$48,257</b></span><span class="cs-pos-pill pos-lo">低位 16%</span></div><div class="cs-m-bot"><span class="cs-delta muted">5日 ▼-2.2%</span><span class="cs-imp imp-flat">震盪·觀望</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="46.7k→49.4k→49.9k→48.3k">46.7k→49.4k→49.9k→48.3k</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#94a3b8" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,11.5 9.3,4.1 16.2,3.8 23.0,4.1 29.8,2.5 36.7,6.3 43.5,7.1" /><circle cx="43.5" cy="7.1" r="1.9" fill="#94a3b8" /></svg></div></div><div class="cs-m-item is-flat"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">納指NQ</span> <b class="cs-m-val">28,021</b></span><span class="cs-pos-pill pos-mid">中位 46%</span></div><div class="cs-m-bot"><span class="cs-delta muted">5日 ▼-0.6%</span><span class="cs-imp imp-flat">盤整·中性</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="27.4k→27.8k→28.3k→28.0k">27.4k→27.8k→28.3k→28.0k</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#94a3b8" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,11.5 9.3,3.5 16.2,7.1 23.0,3.8 29.8,2.5 36.7,3.4 43.5,5.1" /><circle cx="43.5" cy="5.1" r="1.9" fill="#94a3b8" /></svg></div></div><div class="cs-m-item is-flat"><div class="cs-m-top"><span class="cs-m-nv"><span class="cs-m-name">黃金</span> <b class="cs-m-val">$3,564</b></span><span class="cs-pos-pill pos-lo">低位 4%</span></div><div class="cs-m-bot"><span class="cs-delta muted">5日 ▼-1.2%</span><span class="cs-imp imp-flat">盤整·中性</span></div><div class="cs-m-trail"><span class="cs-trail-txt" title="3,636→3,619→3,647→3,564">3,636→3,619→3,647→3,564</span><svg class="cs-spark" width="46" height="14" viewBox="0 0 46 14" aria-hidden="true"><polyline fill="none" stroke="#94a3b8" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" points="2.5,3.7 9.3,6.8 16.2,5.6 23.0,2.5 29.8,2.5 36.7,7.3 43.5,11.5" /><circle cx="43.5" cy="11.5" r="1.9" fill="#94a3b8" /></svg></div></div></div></div>
-          <div class="cs-ded">BTC 已宣洩至地板區 (16%、20日 -4.5%)；債市仍在反映舊通膨，先盯反轉拼圖 【近況】指標多數持平，影響中性。</div>
+          <div class="cs-metrics"><div class="cs-m-list"><div class="cs-m-item is-flat" title="BTC $48,257 · 5日 ▼-2.2% · 低位 16% · 震盪·觀望 · 軌跡 46.7k→49.4k→49.9k→48.3k"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">BTC</span><b class="cs-m-val">$48,257</b></div><span class="cs-chg-pill imp-flat" title="5日 ▼-2.2% · 震盪·觀望">▼-2.2%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#94a3b8" fill-opacity="0.14" points="3.0,23.0 3.0,23.0 22.0,6.9 41.0,6.4 60.0,6.9 79.0,3.5 98.0,11.8 117.0,13.4 117.0,23.0" /><polyline fill="none" stroke="#94a3b8" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,23.0 22.0,6.9 41.0,6.4 60.0,6.9 79.0,3.5 98.0,11.8 117.0,13.4" /><circle cx="3.0" cy="23.0" r="1.6" fill="#94a3b8" fill-opacity="0.55" /><circle cx="117.0" cy="13.4" r="2.8" fill="#94a3b8" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-lo" style="width:16%"></div></div><span class="cs-meter-lbl pos-lo">低位 16%</span></div></div></div><div class="cs-m-item is-flat" title="納指NQ 28,021 · 5日 ▼-0.6% · 中位 46% · 盤整·中性 · 軌跡 27.4k→27.8k→28.3k→28.0k"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">納指NQ</span><b class="cs-m-val">28,021</b></div><span class="cs-chg-pill imp-flat" title="5日 ▼-0.6% · 盤整·中性">▼-0.6%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#94a3b8" fill-opacity="0.14" points="3.0,23.0 3.0,23.0 22.0,5.6 41.0,13.6 60.0,6.4 79.0,3.5 98.0,5.4 117.0,9.0 117.0,23.0" /><polyline fill="none" stroke="#94a3b8" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,23.0 22.0,5.6 41.0,13.6 60.0,6.4 79.0,3.5 98.0,5.4 117.0,9.0" /><circle cx="3.0" cy="23.0" r="1.6" fill="#94a3b8" fill-opacity="0.55" /><circle cx="117.0" cy="9.0" r="2.8" fill="#94a3b8" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-mid" style="width:46%"></div></div><span class="cs-meter-lbl pos-mid">中位 46%</span></div></div></div><div class="cs-m-item is-flat" title="黃金 $3,564 · 5日 ▼-1.2% · 低位 4% · 盤整·中性 · 軌跡 3,636→3,619→3,647→3,564"><div class="cs-m-head"><div class="cs-m-id"><span class="cs-m-name">黃金</span><b class="cs-m-val">$3,564</b></div><span class="cs-chg-pill imp-flat" title="5日 ▼-1.2% · 盤整·中性">▼-1.2%</span></div><div class="cs-m-vis"><svg class="cs-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><polygon fill="#94a3b8" fill-opacity="0.14" points="3.0,23.0 3.0,6.1 22.0,12.8 41.0,10.1 60.0,3.5 79.0,3.5 98.0,13.8 117.0,23.0 117.0,23.0" /><polyline fill="none" stroke="#94a3b8" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="3.0,6.1 22.0,12.8 41.0,10.1 60.0,3.5 79.0,3.5 98.0,13.8 117.0,23.0" /><circle cx="3.0" cy="6.1" r="1.6" fill="#94a3b8" fill-opacity="0.55" /><circle cx="117.0" cy="23.0" r="2.8" fill="#94a3b8" stroke="#080c14" stroke-width="0.8" /></svg><div class="cs-m-meter"><div class="cs-meter-track"><div class="cs-meter-fill pos-lo" style="width:4%"></div></div><span class="cs-meter-lbl pos-lo">低位 4%</span></div></div></div></div></div>
         </div>
         </div>
-        <details class="chain-daily-drawer" open><summary>📅 近 5 交易日核心數據逐日變化明細（對比前幾天・漲跌・高位/低位・利多/利空）</summary><div class="chain-daily-table-wrap"><table class="chain-daily-table"><thead><tr><th>環節 / 指標</th><th>5日前 / 2月前</th><th>2~3日前 / 前月</th><th>前1日</th><th>最新 (日期)</th><th>近幾日漲跌</th><th>位階</th><th>狀態與影響 (利多/利空)</th></tr></thead><tbody><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">①</span>WTI原油(FRED)</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">$79.19</span><span class="cdt-dt">12/15</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">$83.67</span><span class="cdt-dt">12/18</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">$84.47</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">$86.64</span><span class="cdt-dt">12/23</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+7.5(+9.4%)</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-mid">中位 40%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span><div class="cdt-note">最新期貨 CL=F $78.9 (5日 -3.7%)</div></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">①</span>CPI年增(月)</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">3.72%</span><span class="cdt-dt">10/13</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">3.72%</span><span class="cdt-dt">11/06</span></td><td class="cdt-cp muted" data-label="前1日">—</td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">3.73%</span><span class="cdt-dt">12/13</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">前月 ▲+0.02%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">持平·中性</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">①</span>5Y通膨預期</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">2.13%</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">2.16%</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">2.17%</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">2.16%</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.03%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">低位 28%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span></td></tr><tr class="is-bull"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">②</span>非農3月均(月)</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">+60k</span><span class="cdt-dt">10/13</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">+111k</span><span class="cdt-dt">11/13</span></td><td class="cdt-cp muted" data-label="前1日">—</td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">+47k</span><span class="cdt-dt">12/13</span></td><td class="cdt-delta pos" data-label="近幾日漲跌">前月 ▼-64k</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">偏低降溫</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bull">降溫·利多</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">②</span>失業率(月)</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">4.2%</span><span class="cdt-dt">10/13</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">4.1%</span><span class="cdt-dt">11/13</span></td><td class="cdt-cp muted" data-label="前1日">—</td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">4.0%</span><span class="cdt-dt">12/13</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">前月 ▼-0.1%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">低位緊俏</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">轉緊·利空</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">②</span>10Y-2Y利差</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">+0.16%</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">+0.19%</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">+0.19%</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">+0.22%</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.06%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">低位 21%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">熊陡·偏空</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">③</span>2Y-FF利差</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">+0.57%</span><span class="cdt-dt">12/17</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">+0.71%</span><span class="cdt-dt">12/23</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">+0.72%</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">+0.71%</span><span class="cdt-dt">12/25</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.14%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-mid">中位 40%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">轉鷹·利空</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">③</span>10Y名目利率</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">4.90%</span><span class="cdt-dt">12/17</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">5.02%</span><span class="cdt-dt">12/23</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">5.03%</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">5.04%</span><span class="cdt-dt">12/25</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.14%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位 71%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">③</span>10Y實質利率</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">2.81%</span><span class="cdt-dt">12/17</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">2.86%</span><span class="cdt-dt">12/23</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">2.86%</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">2.87%</span><span class="cdt-dt">12/25</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.06%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位 90%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">③</span>CME半年定價</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">+2.20碼</span><span class="cdt-dt">5日前</span></td><td class="cdt-cp muted" data-label="2~3日前 / 前月">—</td><td class="cdt-cp muted" data-label="前1日">—</td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">+2.22碼</span><span class="cdt-dt">即時</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">5日 ▲+0.5bps</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">鷹派高位</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">持平·中性</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">④</span>美元指數 DXY</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">106.16</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">106.06</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">106.40</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">106.81</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.65(+0.6%)</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位 100%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span></td></tr><tr class="is-bull"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">④</span>HY信用利差</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">3.71%</span><span class="cdt-dt">12/18</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">3.55%</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">3.53%</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">3.52%</span><span class="cdt-dt">12/29</span></td><td class="cdt-delta pos" data-label="近幾日漲跌">5日 ▼-0.19%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位 70%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bull">緩和·利多</span></td></tr><tr class="is-bull"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">④</span>恐慌指數 VIX</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">17.00</span><span class="cdt-dt">12/21</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">14.82</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">15.43</span><span class="cdt-dt">12/28</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">15.55</span><span class="cdt-dt">12/29</span></td><td class="cdt-delta pos" data-label="近幾日漲跌">5日 ▼-1.4(-8.5%)</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">低位 6%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bull">回落·利多</span></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">⑤</span>BTC現價</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">$49,350</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">$49,918</span><span class="cdt-dt">12/28</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">$48,532</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">$48,257</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">5日 ▼-2.2%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">低位 16%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">震盪·觀望</span></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">⑤</span>納指 NQ=F</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">28,178</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">28,272</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">28,185</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">28,021</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">5日 ▼-0.6%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-mid">中位 46%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">盤整·中性</span></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">⑤</span>黃金 GC=F</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">$3,607</span><span class="cdt-dt">12/23</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">$3,647</span><span class="cdt-dt">12/28</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">$3,603</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">$3,564</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">5日 ▼-1.2%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">低位 4%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">盤整·中性</span></td></tr></tbody></table></div></details>
-        <div class="fwd-body" style="margin-top:7px;">源頭油價已自 60 日高點大跌 -19.4% 至 $86.6（預告未來 1~2 月通膨降溫），但美債 10Y 實質利率 (2.87%) 與強美元 DXY (106.8) 仍在滯後收水。此時在地板區追空勝率遞減，重點盯緊下面 3 塊「反轉大底拼圖」何時湊齊！</div>
+        <div class="fwd-body" style="margin-top:8px;">源頭油價已自 60 日高點大跌 -19.4% 至 $86.6（預告未來 1~2 月通膨降溫），但美債 10Y 實質利率 (2.87%) 與強美元 DXY (106.8) 仍在滯後收水。此時在地板區追空勝率遞減，重點盯緊下面 3 塊「反轉大底拼圖」何時湊齊！</div>
         <div class="chain-puzzle-row">
           <span class="muted" style="font-size:0.73rem;font-weight:700;">🧩 下一輪大底反轉 3 塊拼圖進度：</span>
           <span class="badge badge-green" style="font-size:0.71rem;padding:2px 8px;">✅ 1. 源頭已降溫（WTI 距高點 -19% · T5Y 2.16%）</span><span class="badge badge-amber" style="font-size:0.71rem;padding:2px 8px;">🟡 2. 就業臨界（非農 +47k · 看失業率 &gt;4.2%）</span><span class="badge badge-slate" style="font-size:0.71rem;padding:2px 8px;">⏳ 3. 等債市與美元放手（10Y實質 &lt;2.50% · 2Y-FF &lt;+0.35% · DXY &lt;103.9）</span>
         </div>
+        <details class="chain-daily-drawer"><summary>📅 展開 16 項指標近 5 日完整數字對照表（點擊展開明細）</summary><div class="chain-daily-table-wrap"><table class="chain-daily-table"><thead><tr><th>環節 / 指標</th><th>5日前 / 2月前</th><th>2~3日前 / 前月</th><th>前1日</th><th>最新 (日期)</th><th>近幾日漲跌</th><th>位階</th><th>狀態與影響 (利多/利空)</th></tr></thead><tbody><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">①</span>WTI原油(FRED)</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">$79.19</span><span class="cdt-dt">12/15</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">$83.67</span><span class="cdt-dt">12/18</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">$84.47</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">$86.64</span><span class="cdt-dt">12/23</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+7.5(+9.4%)</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-mid">中位 40%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span><div class="cdt-note">最新期貨 CL=F $78.9 (5日 -3.7%)</div></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">①</span>CPI年增(月)</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">3.72%</span><span class="cdt-dt">10/13</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">3.72%</span><span class="cdt-dt">11/06</span></td><td class="cdt-cp muted" data-label="前1日">—</td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">3.73%</span><span class="cdt-dt">12/13</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">前月 ▲+0.02%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">持平·中性</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">①</span>5Y通膨預期</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">2.13%</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">2.16%</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">2.17%</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">2.16%</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.03%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">低位 28%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span></td></tr><tr class="is-bull"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">②</span>非農3月均(月)</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">+60k</span><span class="cdt-dt">10/13</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">+111k</span><span class="cdt-dt">11/13</span></td><td class="cdt-cp muted" data-label="前1日">—</td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">+47k</span><span class="cdt-dt">12/13</span></td><td class="cdt-delta pos" data-label="近幾日漲跌">前月 ▼-64k</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">偏低降溫</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bull">降溫·利多</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">②</span>失業率(月)</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">4.2%</span><span class="cdt-dt">10/13</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">4.1%</span><span class="cdt-dt">11/13</span></td><td class="cdt-cp muted" data-label="前1日">—</td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">4.0%</span><span class="cdt-dt">12/13</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">前月 ▼-0.1%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">低位緊俏</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">轉緊·利空</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">②</span>10Y-2Y利差</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">+0.16%</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">+0.19%</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">+0.19%</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">+0.22%</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.06%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">低位 21%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">熊陡·偏空</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">③</span>2Y-FF利差</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">+0.57%</span><span class="cdt-dt">12/17</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">+0.71%</span><span class="cdt-dt">12/23</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">+0.72%</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">+0.71%</span><span class="cdt-dt">12/25</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.14%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-mid">中位 40%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">轉鷹·利空</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">③</span>10Y名目利率</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">4.90%</span><span class="cdt-dt">12/17</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">5.02%</span><span class="cdt-dt">12/23</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">5.03%</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">5.04%</span><span class="cdt-dt">12/25</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.14%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位 71%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">③</span>10Y實質利率</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">2.81%</span><span class="cdt-dt">12/17</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">2.86%</span><span class="cdt-dt">12/23</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">2.86%</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">2.87%</span><span class="cdt-dt">12/25</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.06%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位 90%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">③</span>CME半年定價</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">+2.20碼</span><span class="cdt-dt">5日前</span></td><td class="cdt-cp muted" data-label="2~3日前 / 前月">—</td><td class="cdt-cp muted" data-label="前1日">—</td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">+2.22碼</span><span class="cdt-dt">即時</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">5日 ▲+0.5bps</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">鷹派高位</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">持平·中性</span></td></tr><tr class="is-bear"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">④</span>美元指數 DXY</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">106.16</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">106.06</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">106.40</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">106.81</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta neg" data-label="近幾日漲跌">5日 ▲+0.65(+0.6%)</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位 100%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bear">劣化·利空</span></td></tr><tr class="is-bull"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">④</span>HY信用利差</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">3.71%</span><span class="cdt-dt">12/18</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">3.55%</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">3.53%</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">3.52%</span><span class="cdt-dt">12/29</span></td><td class="cdt-delta pos" data-label="近幾日漲跌">5日 ▼-0.19%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-hi">高位 70%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bull">緩和·利多</span></td></tr><tr class="is-bull"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">④</span>恐慌指數 VIX</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">17.00</span><span class="cdt-dt">12/21</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">14.82</span><span class="cdt-dt">12/24</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">15.43</span><span class="cdt-dt">12/28</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">15.55</span><span class="cdt-dt">12/29</span></td><td class="cdt-delta pos" data-label="近幾日漲跌">5日 ▼-1.4(-8.5%)</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">低位 6%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-bull">回落·利多</span></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">⑤</span>BTC現價</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">$49,350</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">$49,918</span><span class="cdt-dt">12/28</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">$48,532</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">$48,257</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">5日 ▼-2.2%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">低位 16%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">震盪·觀望</span></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">⑤</span>納指 NQ=F</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">28,178</span><span class="cdt-dt">12/22</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">28,272</span><span class="cdt-dt">12/25</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">28,185</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">28,021</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">5日 ▼-0.6%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-mid">中位 46%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">盤整·中性</span></td></tr><tr class="is-flat"><td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">⑤</span>黃金 GC=F</td><td class="cdt-cp" data-label="5日前 / 2月前"><span class="cdt-val">$3,607</span><span class="cdt-dt">12/23</span></td><td class="cdt-cp" data-label="2~3日前 / 前月"><span class="cdt-val">$3,647</span><span class="cdt-dt">12/28</span></td><td class="cdt-cp" data-label="前1日"><span class="cdt-val">$3,603</span><span class="cdt-dt">12/29</span></td><td class="cdt-cp" data-label="最新 (日期)"><span class="cdt-val">$3,564</span><span class="cdt-dt">12/30</span></td><td class="cdt-delta muted" data-label="近幾日漲跌">5日 ▼-1.2%</td><td class="cdt-pos" data-label="位階"><span class="cs-pos-pill pos-lo">低位 4%</span></td><td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp imp-flat">盤整·中性</span></td></tr></tbody></table></div></details>
         <details class="chain-guide">
-          <summary>📖 白話秒懂：油價 ➔ CPI ➔ 非農 ➔ 美債收益率 ➔ 美元 DXY ➔ HY利差/VIX 怎麼環環相扣？</summary>
+          <summary>📖 展開：本次 5 步詳細文字推演 ＆ 因果鏈白話說明</summary>
           <div class="guide-body" style="margin-top:6px;">
+            <div style="padding:7px 9px;border-radius:7px;background:rgba(15,23,42,0.72);border:1px solid rgba(148,163,184,0.18);display:flex;flex-direction:column;gap:4px;margin-bottom:4px;">
+              <b style="color:#f8fafc;">📌 本次 5 步數據推演摘要</b>
+              <div><b>① 源頭物價：</b>WTI 自60日高點跌 -19.4% 至 $86.6、5Y通膨壓回 2.16%，預告未來 1~2 月 CPI 退潮 【近況】指標邊際劣化，短期偏利空。</div><div><b>② 就業景氣：</b>非農 +47k（已離過熱）、失業率 4.0% 穩健，暫無衰退迫降壓力 【近況】1項緩和 vs 2項劣化，多空拉鋸。</div><div><b>③ 美債利率：</b>10Y實質 2.87%＋2Y-FF +0.71% 高企，大幅墊高無息資產（BTC/黃金）持有成本 【近況】指標邊際劣化，短期偏利空。</div><div><b>④ 美元流動性：</b>高美債利差吸金推升 DXY (106.8)，疊加 HY 利差 3.52% 偏緊，壓抑風險資產反彈 【近況】2項緩和 vs 1項劣化，多空拉鋸。</div><div><b>⑤ 資產位階：</b>BTC 已宣洩至地板區 (16%、20日 -4.5%)；債市仍在反映舊通膨，先盯反轉拼圖 【近況】指標多數持平，影響中性。</div>
+            </div>
             <div><b>① 油價 ➔ 未來 1~2 月 CPI：</b>原油是運費與製造業總成本，漲價通常領先官方通膨 CPI 約 1~2 個月；油價大跌時 CPI 則會晚一步才退潮。</div>
             <div><b>② 非農／失業率 ➔ Fed 敢不敢升息：</b>就業強（失業率低）代表經濟扛得住高利率，Fed 才敢放手抗通膨升息；一旦就業惡化，Fed 就得被迫轉鴿降息救經濟。</div>
             <div><b>③ 美債收益率（2Y / 10Y / 10Y實質利率）：</b><b>2Y</b> 是華爾街提前押注 Fed 未來半年會升還是降的雷達（看 2Y−基準利率）；<b>10Y 實質利率</b>（扣除通膨後的真實報酬）是全球資產地心引力——越飆高，把錢存美債領無風險利息越香，沒配息的 <b>BTC 與黃金</b> 就越被壓著打。</div>
@@ -1487,7 +1568,7 @@
       <div class="ne-event-bar">
         <div class="ne-event-title-wrap">
           <div class="ne-title">聯準會 FOMC 會議紀要公布</div>
-          <div class="ne-time">週四 2026-12-31 03:00 UTC+8 ｜ 倒數 <strong id="next-event-countdown" class="amber-txt" data-target-ms="1798657200000">6小時 14分</strong></div>
+          <div class="ne-time">週四 2026-12-31 03:00 UTC+8 ｜ 倒數 <strong id="next-event-countdown" class="amber-txt" data-target-ms="1798657200000">5小時 50分</strong></div>
           <div class="muted" style="font-size:0.75rem;margin-top:4px;">📌 揭露三週前利率決策會議內部委員們的多空辯論細節與政策傾向。</div>
         </div>
         <div class="ne-nums">
@@ -1525,14 +1606,14 @@
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <span class="badge badge-amber">震盪燈（只在動態箱體成型時做）</span>
-          <span class="macro-price" id="live-px-BTC" style="margin:0;font-size:1.25rem;">$48,722.4</span>
+          <span class="macro-price" id="live-px-BTC" style="margin:0;font-size:1.25rem;">$48,576.8</span>
           <span class="live-chg muted" id="live-chg-BTC">15m 收盤</span>
         </div>
       </div>
       <div class="macro-meta" style="margin-top:6px;flex-wrap:wrap;gap:12px;">
         <span>日線 20 日均線：<b>$48,738</b> <strong class="neg">(跌破 EMA20（防接飛刀，禁開 BF_LONG）)</strong></span>
-        <span>日線 14 日波動 (ATR)：<b>$2,515</b> (5.16%)</span>
-        <span>子帳本淨值：<b>$150.00</b> ｜ 最新 15m：<b>2026-12-30 20:45 UTC+8</b></span>
+        <span>日線 14 日波動 (ATR)：<b>$2,515</b> (5.17%)</span>
+        <span>子帳本淨值：<b>$150.00</b> ｜ 最新 15m：<b>2026-12-30 21:00 UTC+8</b></span>
       </div>
       
       <div class="exp-bias-panel bias-bear" id="btc-expectation-bias-panel">
@@ -1551,16 +1632,16 @@
         <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
             <strong>✅ 動態平移箱體成型中（Box #23）</strong>
-            <span class="badge badge-green">寬度 6.4% ｜ 箱內 34% 處</span>
+            <span class="badge badge-green">寬度 6.4% ｜ 箱內 33% 處</span>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:0.84rem;margin:8px 0 4px;">
             <span>下緣 <b>$47,676.3</b></span>
             <span>上緣 <b>$50,704.7</b></span>
           </div>
-          <div class="gauge-wrap" style="margin:6px 0;"><div class="gauge-pin" style="left:34.4%;background:var(--cyan);"></div></div>
+          <div class="gauge-wrap" style="margin:6px 0;"><div class="gauge-pin" style="left:33.2%;background:var(--cyan);"></div></div>
           <div class="muted" style="font-size:0.74rem;">日線收盤若突破 <b>$51,110.3</b> 或跌破 <b>$47,294.9</b>，舊箱體立刻作廢重畫。</div>
         </div>
-      <div style="margin-top:8px;"><div class="cat-inline"><div class="cat-news-row"><span class="badge badge-red" style="font-size:0.63rem;padding:1px 5px;">🚨 安全/監管風險</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMinAFBVV95cUxNZ1hnM3JMdGV6QnFXLTBFVFlOSjVEM0RQcDZWZnZ2VjlzbU5CWUx3MWdkcXlNblRmTmh4VlhBUmx2LW8zQ3hSUndoYzJ3MFZRSzJhTkU2Q1FhaVd5cFQ1RUh6T2pJNHBINVBVWXEteWl4T3NUSHZGekVwR24yMFplbGdSRnRSUVI0MV9ZdVJGQTM3TlFXb0JTazVSSG4?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Brasil Bitcoin Hack: $6.7M Flagged, Platform Suspended</a><span class="muted" style="font-size:0.68rem;"> · 12-30 09:35</span></div><div class="cat-memo muted">📌 總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置</div></div></div>
+      <div style="margin-top:8px;"><div class="cat-inline"><div class="cat-news-row"><span class="badge badge-red" style="font-size:0.63rem;padding:1px 5px;">📉 ETF資金流出</span> <span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span><a href="https://news.google.com/rss/articles/CBMinwFBVV95cUxOcTh3RW8wNUJiaU12OGtZRzlRdk9aUkJRLV9qY05rX0RSUlA0b0FlZXpkU0J2WEJTWDUxLUg1TUkwa3JQRFkyNC1KSi1QM1ZRODdXN2IxRnViZEgzWEw0Q0czdVQ4Y1RBWlpiSUtKOWgzNHBrOTRFNXVRYXZlUkpVNHB2dHJDcm8wZGZKMUZlbV90UGFxSFB2aldGRXlKUmM?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Bitcoin slips as Treasury yields top 5%, ETF outflows return</a><span class="muted" style="font-size:0.68rem;"> · 12-30 15:13</span></div><div class="cat-memo muted">📌 總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置</div></div></div>
       <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
         <div class="table-wrap">
           <div class="muted" style="font-size:0.78rem;margin-bottom:6px;padding:8px 10px 0;"><strong>最近 6 個動態平移箱體紀錄</strong></div>
@@ -1589,14 +1670,14 @@
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <span class="badge badge-amber">共用 BTC：震盪燈（只在動態箱體成型時做）</span>
-          <span class="macro-price" id="live-px-ETH" style="margin:0;font-size:1.25rem;">$1,579.28</span>
+          <span class="macro-price" id="live-px-ETH" style="margin:0;font-size:1.25rem;">$1,574.55</span>
           <span class="live-chg muted" id="live-chg-ETH">15m 收盤</span>
         </div>
       </div>
       <div class="macro-meta" style="margin-top:6px;flex-wrap:wrap;gap:12px;">
         <span>ETH 日線 20 日均線：<b>$1,539.4</b> <strong class="neg">(跌破 EMA20（防接飛刀，禁開 BF_LONG）)</strong></span>
         <span>ETH 日線 14 日波動 (ATR)：<b>$86.3</b> (5.47%)</span>
-        <span>子帳本淨值：<b>$150.00</b> ｜ 最新 15m：<b>2026-12-30 20:45 UTC+8</b></span>
+        <span>子帳本淨值：<b>$150.00</b> ｜ 最新 15m：<b>2026-12-30 21:00 UTC+8</b></span>
       </div>
       
       <div class="exp-bias-panel bias-bear" id="eth-expectation-bias-panel">
@@ -1817,11 +1898,11 @@
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;padding:9px 12px;border-radius:10px;background:rgba(239, 68, 68, 0.10);border:1px solid rgba(239, 68, 68, 0.45);">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="badge badge-red" style="font-size:0.86rem;padding:4px 10px;">🔴 偏空（利空主導）</span>
-          <span class="badge badge-amber" style="font-size:0.78rem;padding:3px 9px;">➡️ 與上根 4H (12-30 20:30)持平（維持偏空）</span>
+          <span class="badge badge-red" style="font-size:0.78rem;padding:3px 9px;">⬇️ 比上根 4H (12-30 20:00)更空（壓力擴大）</span>
           <span style="font-size:0.78rem;color:#e2e8f0;">綜合力道 <b class="cyan">-6.6</b> <span class="muted">/ ±10</span></span>
         </div>
         <div style="font-size:0.74rem;color:#cbd5e1;">
-          變動追蹤：WTI原油 <b>$86.64</b> (5日 <b class="pos">-3.7%</b>) ｜ CME 5日 <b class="neg">+0.5bps</b> ｜ 2Y利差 15日 <b class="neg">+0.13%</b>
+          變動追蹤：WTI 原油（油價） <b class="neg">+7.71</b> ｜ CPI 通膨年增率 <b class="neg">+0.73%</b> ｜ 10Y 實質利率 <b class="neg">+0.06%</b> ｜ CME 加息機率 <b class="pos">-16%</b> ｜ 高收益債 HY 利差 <b class="neg">+0.27%</b> ｜ 黃金總經分數 <b class="pos">+1.50分</b>
         </div>
       </div>
 
@@ -1914,7 +1995,7 @@
 
     <script>
     (function initAllMacroCausalBubbleMaps() {
-      const LIVE = {"cpi": 3.73, "coreCpi": 2.93, "cpiCooling": false, "fedSpeakScore": 2.0, "fedSpeakLabel": "🦅 聯準會明顯偏鷹（緊縮施壓）", "fedSpeakSummary": "近 7 日偵測 14 則聯準會動態（偏鷹 8 / 偏鴿 0），焦點：FOMC 委員會（12-30 16:46 UTC+8）「US FOMC Minutes Today: Bitcoin Faces Final Fed Test of 2026 as Rate 」", "fwNextHikeProb": 84.0, "fwNextCutProb": 0.0, "fwSixMHikes": 2.22, "fwFiveDChgBps": 0.5, "fwCurve": "27-02: 4.35% → 27-04: 4.54% → 27-06: 4.70%", "fwCurrentFfr": 4.14, "oilUsd": 86.6, "oilRoc5": -3.67, "nfp3m": 47.0, "unrate": 4.0, "hikeSpread": 0.71, "hikeChg15": 0.13, "hikePeakDelta": -0.23, "t5yie": 2.16, "t5yieChg20": 0.02, "real10": 2.87, "tnx": 5.06, "tnxRoc5": 1.08, "dxy": 106.81, "dxyPos120": 100.0, "hyOas": 3.52, "hyVsMa60": -0.04, "vix": 15.55, "vixRoc5": -8.53, "nqScore": 1.0, "nqRoc5": -0.56, "btcPos120": 16.1, "btcRet20": -4.5, "btcShortLbl": "低位 16%", "macroScore": -2.0, "bearPts": 3.6, "bullPts": 0.0, "gearCode": "CHOP_HARVEST", "gearLabel": "🐟 震盪收割檔（非大魚時空・0.80R 有賺先收／不放到虧損）", "verdict": "四維交叉制衡＋預期斜率判讀為非單邊大魚期（空頭壓力 3.6 分 vs 多頭推力 0.0 分｜⚖️ 靜態利率仍偏鷹，但預期已自25日高點回落 -0.23%（邊際鈍化）｜BTC 120日位階 16%）｜🛡️ 制衡煞車生效：強美元(DXY 106.8·100%位階)或信用利差擴大(HY 3.52%)一票否決多頭大魚 ➔ 預設執行【震盪收割檔】：0.80R 自動減半鎖定整筆必賺（同步提供 0.65R 快收價）＋衝高橫盤 6 根自動平倉。", "shortExhausted": false, "longExhausted": false, "vetoLong": true, "vetoShort": false, "hawkRollover": false, "doveRollover": false, "nodeDeltas": {"cpi": "＝持平", "fedspeak": "＝持平", "rate_exp": "＝持平", "real10": "＝持平", "dxy": "＝持平", "credit": "＝持平", "nq": "＝持平"}};
+      const LIVE = {"cpi": 3.73, "coreCpi": 2.93, "cpiCooling": false, "fedSpeakScore": 2.0, "fedSpeakLabel": "🦅 聯準會明顯偏鷹（緊縮施壓）", "fedSpeakSummary": "近 7 日偵測 14 則聯準會動態（偏鷹 8 / 偏鴿 0），焦點：FOMC 委員會（12-30 16:46 UTC+8）「US FOMC Minutes Today: Bitcoin Faces Final Fed Test of 2026 as Rate 」", "fwNextHikeProb": 84.0, "fwNextCutProb": 0.0, "fwSixMHikes": 2.22, "fwFiveDChgBps": 0.5, "fwCurve": "27-02: 4.35% → 27-04: 4.54% → 27-06: 4.70%", "fwCurrentFfr": 4.14, "oilUsd": 86.6, "oilRoc5": -3.67, "nfp3m": 47.0, "unrate": 4.0, "hikeSpread": 0.71, "hikeChg15": 0.13, "hikePeakDelta": -0.23, "t5yie": 2.16, "t5yieChg20": 0.02, "real10": 2.87, "tnx": 5.06, "tnxRoc5": 1.08, "dxy": 106.81, "dxyPos120": 100.0, "hyOas": 3.52, "hyVsMa60": -0.04, "vix": 15.55, "vixRoc5": -8.53, "nqScore": 1.0, "nqRoc5": -0.56, "btcPos120": 16.1, "btcRet20": -4.5, "btcShortLbl": "低位 16%", "macroScore": -2.0, "bearPts": 3.6, "bullPts": 0.0, "gearCode": "CHOP_HARVEST", "gearLabel": "🐟 震盪收割檔（非大魚時空・0.80R 有賺先收／不放到虧損）", "verdict": "四維交叉制衡＋預期斜率判讀為非單邊大魚期（空頭壓力 3.6 分 vs 多頭推力 0.0 分｜⚖️ 靜態利率仍偏鷹，但預期已自25日高點回落 -0.23%（邊際鈍化）｜BTC 120日位階 16%）｜🛡️ 制衡煞車生效：強美元(DXY 106.8·100%位階)或信用利差擴大(HY 3.52%)一票否決多頭大魚 ➔ 預設執行【震盪收割檔】：0.80R 自動減半鎖定整筆必賺（同步提供 0.65R 快收價）＋衝高橫盤 6 根自動平倉。", "shortExhausted": false, "longExhausted": false, "vetoLong": true, "vetoShort": false, "hawkRollover": false, "doveRollover": false, "nodeDeltas": {"cpi": "▲更空", "fedspeak": "＝持平", "rate_exp": "↘緩和", "real10": "▲更空", "dxy": "＝持平", "credit": "＝持平", "nq": "＝持平"}};
       document.querySelectorAll('.mq-causal-widget').forEach((root) => {
         if (root.dataset.mqInit === '1') return;
         root.dataset.mqInit = '1';
@@ -2434,7 +2515,7 @@
     <div class="sec-head">
       <div>
         <h2>🪙 個別幣催化劑與代幣事件雷達（回購 / 銷毀 / 解鎖 / 升級 / 安全風險）</h2>
-        <div class="muted">涵蓋 11 檔追蹤幣種（BTC/ETH/SOL + 擴充 8 幣）｜資料來源：即時 RSS（Google News RSS 14 日滾動）｜更新：2026-12-30 20:45 UTC+8</div>
+        <div class="muted">涵蓋 11 檔追蹤幣種（BTC/ETH/SOL + 擴充 8 幣）｜資料來源：即時 RSS（Google News RSS 14 日滾動）｜更新：2026-12-30 21:09 UTC+8</div>
       </div>
     </div>
     <div class="kpi-row">
@@ -2457,7 +2538,7 @@
           </div>
           
           <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置</div>
-          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 09:35 · shattered.io</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMinAFBVV95cUxNZ1hnM3JMdGV6QnFXLTBFVFlOSjVEM0RQcDZWZnZ2VjlzbU5CWUx3MWdkcXlNblRmTmh4VlhBUmx2LW8zQ3hSUndoYzJ3MFZRSzJhTkU2Q1FhaVd5cFQ1RUh6T2pJNHBINVBVWXEteWl4T3NUSHZGekVwR24yMFplbGdSRnRSUVI0MV9ZdVJGQTM3TlFXb0JTazVSSG4?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Brasil Bitcoin Hack: $6.7M Flagged, Platform Suspended</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 08:43 · The Defiant</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMinwFBVV95cUxPR3RFUlB1cDlDS1YyMjBwcENYYkZoRUplR0trSFQ0MFhxVGxmemJWM2h5Z1B5YXRwRDlDOTlaVXRpZmU3eEkzT25MNU1rQ1RidW9DdUtHMnR5RGFCRVdkREhiSzhOcGFxNXh2T1hCSGJRZEFYdTVYZjlLb3o5eGpNc0JFMDNRdG01TGlXUlE0Y1RqeDFhYlpSSGVSeC0xNkU?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">BlackRock’s Bitcoin ETF Options Rival Four Crypto Exchanges</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 05:54 · ETF Database</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMinwFBVV95cUxPOTFvUUVGUlhZbDRVR3ZmY1VQRlhJZUE4NDBDVXB4b1NWRzhVdGxBdVdmd1p5cGtGU2NOZHU0LVJtX0FFeERPMkEtUkx0ZTBfR2dFMjB1QzNCdzlNVUlKdDVkbWJqVFdkT0xwbVFnOXhBNUVvelJNaFNIQThJcmFXRkhFeTgzV3A0c3NPbXpOdjMwcTRlSVZXMmo2Njkwams?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Banks Top Hedge Funds in Bitcoin ETFs, But Will They Stay?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 05:00 · Money Crashers</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiYEFVX3lxTE9Rams2QjNVNEoxTnFjT1gyX2p0eVRzcGtYZF9IUmVwb0ozSW0zQnVYTGx5Z3VDQ1JpS3MwdDN3QlZycElPLThibllMUkZ0ejlFZWhGR2taeFdPbFRRQlM5Nw?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Where to Buy Bitcoin – Pick an Exchange or ETF, and Skip Bitcoin ATMs</a></div></div></div>
+          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">📉 ETF資金流出</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 15:13 · Yahoo Finance</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMinwFBVV95cUxOcTh3RW8wNUJiaU12OGtZRzlRdk9aUkJRLV9qY05rX0RSUlA0b0FlZXpkU0J2WEJTWDUxLUg1TUkwa3JQRFkyNC1KSi1QM1ZRODdXN2IxRnViZEgzWEw0Q0czdVQ4Y1RBWlpiSUtKOWgzNHBrOTRFNXVRYXZlUkpVNHB2dHJDcm8wZGZKMUZlbV90UGFxSFB2aldGRXlKUmM?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Bitcoin slips as Treasury yields top 5%, ETF outflows return</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-red" style="font-size:0.62rem;padding:1px 5px;">🚨 安全/監管風險</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 09:35 · shattered.io</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMinAFBVV95cUxNZ1hnM3JMdGV6QnFXLTBFVFlOSjVEM0RQcDZWZnZ2VjlzbU5CWUx3MWdkcXlNblRmTmh4VlhBUmx2LW8zQ3hSUndoYzJ3MFZRSzJhTkU2Q1FhaVd5cFQ1RUh6T2pJNHBINVBVWXEteWl4T3NUSHZGekVwR24yMFplbGdSRnRSUVI0MV9ZdVJGQTM3TlFXb0JTazVSSG4?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Brasil Bitcoin Hack: $6.7M Flagged, Platform Suspended</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 08:43 · The Defiant</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMinwFBVV95cUxPR3RFUlB1cDlDS1YyMjBwcENYYkZoRUplR0trSFQ0MFhxVGxmemJWM2h5Z1B5YXRwRDlDOTlaVXRpZmU3eEkzT25MNU1rQ1RidW9DdUtHMnR5RGFCRVdkREhiSzhOcGFxNXh2T1hCSGJRZEFYdTVYZjlLb3o5eGpNc0JFMDNRdG01TGlXUlE0Y1RqeDFhYlpSSGVSeC0xNkU?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">BlackRock’s Bitcoin ETF Options Rival Four Crypto Exchanges</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 05:54 · ETF Database</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMinwFBVV95cUxPOTFvUUVGUlhZbDRVR3ZmY1VQRlhJZUE4NDBDVXB4b1NWRzhVdGxBdVdmd1p5cGtGU2NOZHU0LVJtX0FFeERPMkEtUkx0ZTBfR2dFMjB1QzNCdzlNVUlKdDVkbWJqVFdkT0xwbVFnOXhBNUVvelJNaFNIQThJcmFXRkhFeTgzV3A0c3NPbXpOdjMwcTRlSVZXMmo2Njkwams?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Banks Top Hedge Funds in Bitcoin ETFs, But Will They Stay?</a></div></div></div>
         </div>
         
         <div class="card" style="border-color:rgba(56,189,248,0.38);">
@@ -2523,11 +2604,11 @@
               <span class="muted" style="font-size:0.76rem;margin-left:4px;">瑞波 XRP</span>
               
             </div>
-            <span class="badge badge-green" style="font-size:0.69rem;padding:2px 7px;">🔥 近期偏多催化</span>
+            <span class="badge badge-slate" style="font-size:0.69rem;padding:2px 7px;">⚪ 近期平靜</span>
           </div>
           
           <div class="cat-memo-box">📌 <b>代幣經濟基準：</b>每月固定託管解鎖（多數重新鎖回）+ 轉帳微量銷毀｜核心催化：託管釋出變化、監管訴訟、ETF 進度</div>
-          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;">🗳️ 治理/焦點動態</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 20:00 · TradingView</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMi-gFBVV95cUxNLXh2NE0xTFk3cmV0d09sSWdlS1pUcEpoSDlFbE5Kb3YxN3RuUlRLcFV2RnFnSHdRbWR3SkdJUUNTVDBnYlp1TjlNeWdacl8yanNMWEpKV1Axcm56a2NBS3AwNzN3c1p2aGxPamxramtvdkhHR2ZJaVUtOTVDdUVJUnd0X2xncUt0V3J5d0VXSkxQeHBGVDUxMWh6X1l0LW10WXJGM2pPTjVHMDN6N1d0VHB5UVR6WG9EaGlqbXdJLTBTZUt3M2wzMldPZllna0dlSWVFZkxoOE5OLW5zVEFUTGlDeFBTYUVERjBvVFhRUjRnWnJES0wySXN3?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Key facts: XRP cleanup fix could activate Dec. 31; lending upgrade awaits vote; confidential transfers at 60%</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 18:45 · FinanceFeeds</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMilAFBVV95cUxQTGJQcFNNdnh2VGxZQUVlRWN5OFRyemdvdnJkZ0xnSlhpX2Z5V2E1ODVOYUhXbS1IOFdqajhLNUc1UHJWbkhNUzVRb1d6VVhnZkVYc0x2bEFuOUpYd0V2VnRqOU1wQXlHVEhGdGwyWTFMMGlILVR2czRhM0VmOFFOZndhMDhnU3J4TVhwcWhlVHlpMWJX?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP Price Slips Below $0.75 Ahead of Thursday’s XRP Ledger Upgrade</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-28 23:24 · Webull</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMiWEFVX3lxTE9yWFZvejlrcXBWdUlIRmh0b1dnRDVWeEJiWnJscDNsRHQtVG1TbTNXTk8taVJhODd5eDhmNTdCa2UxZHJfR1ktUEJwLWx0ZUFnb1RpQ1ZmQjc?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Can Bitcoin, Ethereum or XRP ETF Holders Redeem Their Shares for Coins?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-green" style="font-size:0.62rem;padding:1px 5px;">🔥 回購/銷毀/通縮</span><span class="muted" style="font-size:0.69rem;">12-26 23:16 · 24/7 Wall St.</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMikwJBVV95cUxONmZxbjFSNnViaTZWQm90MjljSWQ5Mm1kNXZhQUVPUGd1OFVyVWJPampyelJya2MteEJsbFRfdjFIeFpiZFFBLXZNbzlQMEtHSXREOENYSG4yRHRNeklEa2tjTVB3VVFuZnVmWXFpaUtxRVRUVG1ITDR2ZjRVN2pEdDJybzF4dVJGeUp2RGVlVG1yaTZlcUo1X1huREw2cEkyNHJLSmxPazJHalZZRnNxQlJoZWpaNmdPdzhvTlJNaWhoT3BWTG5BT0trdjJOZFlPWjcyU3JhY3NJbTdtNW9xTDN3T1duSFcxS2J2a3pMY09ydmJIaDFBMm14Yl9vQ2tjLWlzRURRMWFFSTYxbGxoUTQ1OA?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">A New Proposal Wants to Burn Ripple&#x27;s Escrowed XRP. What Would Happen to XRP&#x27;s Price if the 30.8 Billion Escrowed XRP Were Burned?</a></div></div></div>
+          <div style="margin-top:6px;"><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;">🗳️ 治理/焦點動態</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 20:00 · TradingView</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMi-gFBVV95cUxNLXh2NE0xTFk3cmV0d09sSWdlS1pUcEpoSDlFbE5Kb3YxN3RuUlRLcFV2RnFnSHdRbWR3SkdJUUNTVDBnYlp1TjlNeWdacl8yanNMWEpKV1Axcm56a2NBS3AwNzN3c1p2aGxPamxramtvdkhHR2ZJaVUtOTVDdUVJUnd0X2xncUt0V3J5d0VXSkxQeHBGVDUxMWh6X1l0LW10WXJGM2pPTjVHMDN6N1d0VHB5UVR6WG9EaGlqbXdJLTBTZUt3M2wzMldPZllna0dlSWVFZkxoOE5OLW5zVEFUTGlDeFBTYUVERjBvVFhRUjRnWnJES0wySXN3?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Key facts: XRP cleanup fix could activate Dec. 31; lending upgrade awaits vote; confidential transfers at 60%</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">📰 個別幣焦點</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-30 18:45 · FinanceFeeds</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMilAFBVV95cUxQTGJQcFNNdnh2VGxZQUVlRWN5OFRyemdvdnJkZ0xnSlhpX2Z5V2E1ODVOYUhXbS1IOFdqajhLNUc1UHJWbkhNUzVRb1d6VVhnZkVYc0x2bEFuOUpYd0V2VnRqOU1wQXlHVEhGdGwyWTFMMGlILVR2czRhM0VmOFFOZndhMDhnU3J4TVhwcWhlVHlpMWJX?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP Price Slips Below $0.75 Ahead of Thursday’s XRP Ledger Upgrade</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;">🗳️ 治理/焦點動態</span><span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> <span class="muted" style="font-size:0.69rem;">12-28 14:28 · BeInCrypto</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMidkFVX3lxTFAxYXlLc1E1ZXpQaUJsbVNzaXBfamduX0JsNklqU0JzZ19obHdpWHZqQWw0VDVsNEpZQWQzUFR3NjZRVDZEYTAxc1lCbjZlVjNNaElZWGY2WjZSYTNod0tZRzdjV0Q1NG5zNEQ1X3pXeHlTeUZhMXc?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">Ripple Prepares Its Final XRP Unlock of 2026: How Will the Price React in December?</a></div></div><div class="cat-item"><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;"><span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;">🗳️ 治理/焦點動態</span><span class="muted" style="font-size:0.69rem;">12-26 16:11 · Yahoo Finance</span></div><div style="font-size:0.78rem;line-height:1.42;"><a href="https://news.google.com/rss/articles/CBMilwFBVV95cUxPcHZ6a0RJNGdKMlcxUWNiNnN2RG13T3lmM09abVUxd3JtdnV6aUpMMUVlZWRpZmtpZmVYYWFHbWU2aVd4cG1ubjM0TjdlVFZ0dHR4N0V4MW4xYWlyS25SNDBIM0kzaGoxR09LbU4yVzBXMm03R09wVXAtTGJJZUlKZHo5WUxLaS1BYWpPcFNZUDF0WEUtVmJN?oc=5" target="_blank" rel="noopener noreferrer" class="cat-link">XRP Ledger proposal would burn $25 billion of Ripple’s own escrowed XRP</a></div></div></div>
         </div>
         
         <div class="card" style="">
@@ -2725,7 +2806,7 @@
     </div>
 
     <footer>
-      戰報更新 2026-12-30 20:45 UTC+8 ｜ 華爾街總經 × BTC+ETH 雙引擎戰情室 v3 ｜ 50/50 獨立帳本：BTC 新箱體 (2%/6%) ＋ ETH 舊版 V1 (2%/3%) ｜ 數據源：Yahoo Finance・FRED・Binance Spot・TradingView 財經日曆
+      戰報更新 2026-12-30 21:09 UTC+8 ｜ 華爾街總經 × BTC+ETH 雙引擎戰情室 v3 ｜ 50/50 獨立帳本：BTC 新箱體 (2%/6%) ＋ ETH 舊版 V1 (2%/3%) ｜ 數據源：Yahoo Finance・FRED・Binance Spot・TradingView 財經日曆
     </footer>
   </div>
   <script>
@@ -2989,7 +3070,7 @@
     })();
 
     (function initLiveWarRoom() {
-      const ASSETS = [{"symbol": "BTC", "domKey": "BTC", "venue": "BINANCE_SPOT", "isPrimary": true, "instId": "BTCUSDT", "decimals": 1, "close4h": 48718.51, "holding": false}, {"symbol": "ETH", "domKey": "ETH", "venue": "BINANCE_SPOT", "isPrimary": true, "instId": "ETHUSDT", "decimals": 2, "close4h": 1579.29, "holding": false}];
+      const ASSETS = [{"symbol": "BTC", "domKey": "BTC", "venue": "BINANCE_SPOT", "isPrimary": true, "instId": "BTCUSDT", "decimals": 1, "close4h": 48681.55, "holding": false}, {"symbol": "ETH", "domKey": "ETH", "venue": "BINANCE_SPOT", "isPrimary": true, "instId": "ETHUSDT", "decimals": 2, "close4h": 1578.29, "holding": false}];
       const byInst = {};
       const okxInstIds = [];
       const binanceInstIds = [];
