@@ -1082,7 +1082,7 @@
   {
     "ts": "2026-12-31 00:00",
     "bar_close_tw": "2026-12-31 00:00 UTC+8",
-    "bias_score": -5.19,
+    "bias_score": -5.2,
     "macro_score": -2.0,
     "gold_score": -2.5,
     "wti_oil": 78.93,
