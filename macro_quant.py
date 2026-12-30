@@ -1350,6 +1350,7 @@ def main() -> int:
     pre_btc = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.SYMBOL, btc_alloc, btc_live_px)
     pre_eth = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.ETH_SYMBOL, eth_alloc, eth_live_px)
 
+    existing_ids = {r.get("signal_id", "") for r in ledger_rows if r.get("signal_id")}
     snap = bbe.evaluate_btc_state(
         df_15m=df_15m, df_4h=df_4h, df_1d=df_1d, active_15m=active_15m,
         radar_daily=radar_snap.daily_df, override_mode=radar_snap.override_mode,
@@ -1358,6 +1359,7 @@ def main() -> int:
         has_open_pos=pre_btc["open_pos"] is not None,
         open_pos_dir=pre_btc["open_pos"]["direction"] if pre_btc["open_pos"] else "",
         radar_snap=radar_snap,
+        existing_signal_ids=existing_ids,
     )
     eth_snap = bbe.evaluate_eth_v1_state(
         df_15m=eth_15m, df_4h=eth_4h, df_1d=eth_1d, active_15m=eth_active_15m,
@@ -1367,6 +1369,7 @@ def main() -> int:
         has_open_pos=pre_eth["open_pos"] is not None,
         open_pos_dir=pre_eth["open_pos"]["direction"] if pre_eth["open_pos"] else "",
         radar_snap=radar_snap,
+        existing_signal_ids=existing_ids,
     )
 
     ledger_rows, closed_btc = bbe.reconcile_btc_ledger(ledger_rows, df_15m, active_15m, snap, now_utc, target_symbol=bbe.SYMBOL)
@@ -1378,6 +1381,7 @@ def main() -> int:
             is_blackout=blackout.is_blackout, now_utc=now_utc,
             sizing_equity=post_btc["sizing_equity"], has_open_pos=False,
             radar_snap=radar_snap,
+            existing_signal_ids=existing_ids,
         )
 
     ledger_rows, closed_eth = bbe.reconcile_btc_ledger(ledger_rows, eth_15m, eth_active_15m, eth_snap, now_utc, target_symbol=bbe.ETH_SYMBOL)
@@ -1389,6 +1393,7 @@ def main() -> int:
             is_blackout=blackout.is_blackout, now_utc=now_utc,
             sizing_equity=post_eth["sizing_equity"], has_open_pos=False,
             radar_snap=radar_snap,
+            existing_signal_ids=existing_ids,
         )
 
     newly_closed = closed_btc + closed_eth

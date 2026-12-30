@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 import pandas as pd
@@ -84,6 +84,8 @@ EXP_BOX_EDGE_ZONE = 0.35    # top 35% (bearish) / bottom 35% (bullish) of dynami
 EXPECTATION_BIAS_OVERRIDE = os.getenv("EXPECTATION_BIAS_OVERRIDE", "AUTO").strip().upper()
 ARM_WINDOW_15M_BARS = 192   # 48h dual-confirmation window
 MAX_ENTRY_BAR_AGE_MIN = float(os.getenv("MAX_ENTRY_BAR_AGE_MIN", "45.0"))
+ENTRY_CATCHUP_BARS = max(1, int(os.getenv("ENTRY_CATCHUP_BARS", "3")))
+ENTRY_CATCHUP_MAX_ADVERSE_PCT = float(os.getenv("ENTRY_CATCHUP_MAX_ADVERSE_PCT", "0.005"))
 
 LEDGER_COLUMNS = [
     "signal_id",
@@ -957,6 +959,47 @@ def calc_position_size(equity: float, risk_pct: float, entry: float, sl: float, 
     return qty, notional, eff_lev, risk_usd
 
 
+def _check_catchup_eligible(
+    ev: SignalEvent,
+    t_last: int,
+    df_15m: pd.DataFrame,
+    active_15m: Optional[Dict[str, Any]],
+    live_price: float,
+    sl: float,
+    tp: Optional[float],
+    max_adverse_pct: float = ENTRY_CATCHUP_MAX_ADVERSE_PCT,
+) -> Tuple[bool, str, float]:
+    """Validate whether a missed signal from [t_last - ENTRY_CATCHUP_BARS + 1 .. t_last] is eligible for entry."""
+    if ev.bar_index == t_last:
+        return True, "", 0.0
+
+    d = ev.direction
+    for k in range(ev.bar_index + 1, t_last + 1):
+        bar_hi = float(df_15m["high"].iloc[k])
+        bar_lo = float(df_15m["low"].iloc[k])
+        if (d == 1 and bar_lo <= sl) or (d == -1 and bar_hi >= sl):
+            return False, "止損已觸發", 0.0
+        if tp is not None and ((d == 1 and bar_hi >= tp) or (d == -1 and bar_lo <= tp)):
+            return False, "止盈已達標", 0.0
+
+    if active_15m is not None:
+        a_hi = float(active_15m["high"])
+        a_lo = float(active_15m["low"])
+        if (d == 1 and a_lo <= sl) or (d == -1 and a_hi >= sl):
+            return False, "止損已觸發", 0.0
+        if tp is not None and ((d == 1 and a_hi >= tp) or (d == -1 and a_lo <= tp)):
+            return False, "止盈已達標", 0.0
+
+    if (d == 1 and live_price <= sl) or (d == -1 and live_price >= sl):
+        return False, "現價已破止損", 0.0
+
+    adverse_pct = d * (live_price - ev.entry_price) / ev.entry_price if ev.entry_price > 0.0 else 0.0
+    if adverse_pct > max_adverse_pct:
+        return False, f"價格已偏離 {adverse_pct*100:+.2f}% > {max_adverse_pct*100:.1f}%", adverse_pct
+
+    return True, "", adverse_pct
+
+
 def evaluate_btc_state(
     df_15m: pd.DataFrame,
     df_4h: pd.DataFrame,
@@ -970,6 +1013,7 @@ def evaluate_btc_state(
     has_open_pos: bool,
     open_pos_dir: str = "",
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
+    existing_signal_ids: Optional[Set[str]] = None,
 ) -> BTCStateSnapshot:
     idx15 = df_15m.index
     bfl15, bfs15 = align_radar_to_index(idx15, pd.Timedelta(minutes=15), radar_daily, override_mode)
@@ -1047,6 +1091,11 @@ def evaluate_btc_state(
     is_fresh_bar = bar_age_min <= MAX_ENTRY_BAR_AGE_MIN
     is_hol = is_us_holiday_thin_liquidity(now_utc)
 
+    used_ids: Set[str] = set(existing_signal_ids) if existing_signal_ids else set()
+    catchup_lo = max(0, t_last - ENTRY_CATCHUP_BARS + 1)
+    pending_sig_bar_idx: Optional[int] = None
+    catchup_reject_reasons: Dict[int, str] = {}
+
     pending: Optional[PendingEntry] = None
     action = "WAIT"
     reason = ""
@@ -1063,15 +1112,23 @@ def evaluate_btc_state(
     elif not is_fresh_bar:
         reason = f"最新已收盤 15m K 線距今 {bar_age_min:.0f} 分鐘（超過 {MAX_ENTRY_BAR_AGE_MIN:.0f} 分鐘新鮮度），僅供參考不追單。"
     elif in_bf:
-        latest_bf = next((e for e in reversed(bf_a12) if e.bar_index == t_last), None)
-        if latest_bf is not None:
-            d = latest_bf.direction
-            entry = latest_bf.entry_price * (1.0 + d * SLIPPAGE_PCT)
-            orig_sl = latest_bf.stop_loss
+        bf_cands = [e for e in bf_a12 if catchup_lo <= e.bar_index <= t_last]
+        for cand_bf in reversed(bf_cands):
+            d = cand_bf.direction
+            d_str = "LONG" if d == 1 else "SHORT"
+            is_catchup = cand_bf.bar_index < t_last
+            sig_ts_ms = int(idx15[cand_bf.bar_index].to_pydatetime().timestamp() * 1000)
+            sig_id = f"BTC_{sig_ts_ms}_BF_{d_str}"
+            if sig_id in used_ids:
+                if is_catchup:
+                    catchup_reject_reasons[cand_bf.bar_index] = "已進場過"
+                continue
+
+            orig_sl = cand_bf.stop_loss
             if cur_act and cur_hi is not None and cur_lo is not None:
                 box_sl = (cur_lo * (1.0 - BF_BOX_SL_PCT_BUF)) if d == 1 else (cur_hi * (1.0 + BF_BOX_SL_PCT_BUF))
                 sl = min(orig_sl, box_sl) if d == 1 else max(orig_sl, box_sl)
-                if abs(entry - sl) / entry > 0.08:
+                if abs(cand_bf.entry_price - sl) / cand_bf.entry_price > 0.08:
                     sl = orig_sl
                     sl_note = "15m 原始窄停損（箱體過寬安全保護）"
                     ebid = -1
@@ -1082,14 +1139,29 @@ def evaluate_btc_state(
                 sl = orig_sl
                 sl_note = "15m 原始窄停損（非箱體內）"
                 ebid = -1
+
+            ok, rej_rsn, adv_pct = _check_catchup_eligible(
+                cand_bf, t_last, df_15m, active_15m, live_price, sl, None
+            )
+            if not ok:
+                if is_catchup:
+                    catchup_reject_reasons[cand_bf.bar_index] = rej_rsn
+                continue
+
+            raw_px = live_price if is_catchup else cand_bf.entry_price
+            entry = raw_px * (1.0 + d * SLIPPAGE_PCT)
             qty, notional, eff_lev, risk_usd = calc_position_size(sizing_equity, BF_RISK_PCT, entry, sl)
             if qty > 0.0:
                 ts_ms = int(last_bar_open.timestamp() * 1000)
-                d_str = "LONG" if d == 1 else "SHORT"
+                cu_suffix = (
+                    f"（安全網補抓：距原訊號 {(t_last - cand_bf.bar_index) * 15}m，偏離 {adv_pct*100:+.2f}%）"
+                    if is_catchup else ""
+                )
                 action = d_str
-                reason = f"觸發大魚 {d_str} 訊號（4H 壓力/支撐＋15m 背離＋放量≥1.2x），100% 長抱不設止盈。"
+                reason = f"觸發大魚 {d_str} 訊號（4H 壓力/支撐＋15m 背離＋放量≥1.2x），100% 長抱不設止盈。{cu_suffix}"
+                pending_sig_bar_idx = cand_bf.bar_index
                 pending = PendingEntry(
-                    signal_id=f"BTC_{ts_ms}_BF_{d_str}",
+                    signal_id=sig_id,
                     entry_ts_ms=ts_ms,
                     entry_time_utc=last_bar_close,
                     gear="BIG_FISH",
@@ -1105,18 +1177,16 @@ def evaluate_btc_state(
                     leverage=eff_lev,
                     risk_usd=risk_usd,
                     rr_ratio=None,
-                    sl_note=sl_note,
+                    sl_note=f"{sl_note}{cu_suffix}",
                 )
-        else:
+                break
+        if pending is None:
             if bf_dir == 1 and not above_ema20:
                 reason = "大魚多燈亮起，但 BTC 日線收盤仍在 EMA20 下方（防接飛刀啟動，暫不開多）。"
             else:
                 reason = f"大魚 {'多' if bf_dir == 1 else '空'} 燈亮起，等待 4H 壓力/支撐位出現 15m MACD 背離＋放量進場。"
     elif cur_act and cur_hi is not None and cur_lo is not None:
         bw = cur_hi - cur_lo
-        m6_recent_dirs = {e.direction for e in chop_m6 if e.bar_index >= lookback}
-        htf_now = [e for e in chop_htf if e.bar_index == t_last]
-        m6_now = [e for e in chop_m6 if e.bar_index == t_last]
 
         if exp_bias in ("BEARISH", "BULLISH"):
             want_d = -1 if exp_bias == "BEARISH" else 1
@@ -1128,20 +1198,37 @@ def evaluate_btc_state(
             in_edge = box_pos_pct is not None and (edge_lo_pct <= box_pos_pct <= edge_hi_pct)
             exp_sl_ref = (cur_hi * (1.0 + BF_BOX_SL_PCT_BUF)) if want_d == -1 else (cur_lo * (1.0 - BF_BOX_SL_PCT_BUF))
 
-            cand_exp: Optional[SignalEvent] = None
-            if in_edge:
-                htf_same = [e for e in htf_now if e.direction == want_d]
-                m6_same = [e for e in m6_now if e.direction == want_d and (e.risk_dist / e.entry_price <= BF_MAX_RAW_SL_PCT)]
-                if htf_same and want_d in m6_recent_dirs:
+            for b in range(t_last, catchup_lo - 1, -1):
+                if b == t_last and not in_edge:
+                    continue
+                w_lo_b = max(0, b - ARM_WINDOW_15M_BARS)
+                m6_recent_dirs_b = {e.direction for e in chop_m6 if w_lo_b <= e.bar_index <= b}
+                htf_same = [e for e in chop_htf if e.bar_index == b and e.direction == want_d]
+                m6_same = [e for e in chop_m6 if e.bar_index == b and e.direction == want_d and (e.risk_dist / e.entry_price <= BF_MAX_RAW_SL_PCT)]
+
+                cand_exp: Optional[SignalEvent] = None
+                if htf_same and want_d in m6_recent_dirs_b:
                     cand_exp = next((e for e in htf_same if "2B" in e.signal_type), htf_same[0])
                 elif m6_same:
                     cand_exp = m6_same[-1]
 
-            if cand_exp is not None:
-                entry = cand_exp.entry_price * (1.0 + want_d * SLIPPAGE_PCT)
+                if cand_exp is None:
+                    continue
+                sig_pos_pct = (cand_exp.entry_price - cur_lo) / bw * 100.0
+                if not (edge_lo_pct <= sig_pos_pct <= edge_hi_pct):
+                    continue
+
+                is_catchup = b < t_last
+                sig_ts_ms = int(idx15[b].to_pydatetime().timestamp() * 1000)
+                sig_id = f"BTC_{sig_ts_ms}_EXP_{d_str}"
+                if sig_id in used_ids:
+                    if is_catchup:
+                        catchup_reject_reasons[b] = "已進場過"
+                    continue
+
                 orig_sl = cand_exp.stop_loss
                 sl = max(orig_sl, exp_sl_ref) if want_d == -1 else min(orig_sl, exp_sl_ref)
-                if abs(entry - sl) / entry > 0.08:
+                if abs(cand_exp.entry_price - sl) / cand_exp.entry_price > 0.08:
                     sl = orig_sl
                     sl_note = f"前瞻{'偏空箱頂做空' if want_d==-1 else '偏多箱底做多'}（箱體過寬，改用 15m 原始止損）"
                     ebid = -1
@@ -1151,17 +1238,33 @@ def evaluate_btc_state(
                         f"（Box #{cur_bid}，破箱後啟動 +2R 保本與 3.5x 日ATR 長抱）"
                     )
                     ebid = cur_bid
+
+                ok, rej_rsn, adv_pct = _check_catchup_eligible(
+                    cand_exp, t_last, df_15m, active_15m, live_price, sl, None
+                )
+                if not ok:
+                    if is_catchup:
+                        catchup_reject_reasons[b] = rej_rsn
+                    continue
+
+                raw_px = live_price if is_catchup else cand_exp.entry_price
+                entry = raw_px * (1.0 + want_d * SLIPPAGE_PCT)
                 qty, notional, eff_lev, risk_usd = calc_position_size(sizing_equity, EXP_RISK_PCT, entry, sl)
                 if qty > 0.0:
                     ts_ms = int(last_bar_open.timestamp() * 1000)
+                    cu_suffix = (
+                        f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
+                        if is_catchup else ""
+                    )
                     action = d_str
                     strat_code = "EXP_BEAR_BOX_TOP" if want_d == -1 else "EXP_BULL_BOX_BOT"
                     reason = (
                         f"前瞻預期鎖觸發 Box #{cur_bid} {'箱頂做空' if want_d==-1 else '箱底做多'} "
-                        f"({cand_exp.signal_type}，箱內 {box_pos_pct:.0f}% 處)，破箱轉不設止盈大魚長抱。"
+                        f"({cand_exp.signal_type}，箱內 {sig_pos_pct:.0f}% 處)，破箱轉不設止盈大魚長抱。{cu_suffix}"
                     )
+                    pending_sig_bar_idx = b
                     pending = PendingEntry(
-                        signal_id=f"BTC_{ts_ms}_EXP_{d_str}",
+                        signal_id=sig_id,
                         entry_ts_ms=ts_ms,
                         entry_time_utc=last_bar_close,
                         gear="EXP_RUNNER",
@@ -1177,9 +1280,11 @@ def evaluate_btc_state(
                         leverage=eff_lev,
                         risk_usd=risk_usd,
                         rr_ratio=None,
-                        sl_note=sl_note,
+                        sl_note=f"{sl_note}{cu_suffix}",
                     )
-            else:
+                    break
+
+            if pending is None:
                 mode_zh = "箱頂做空" if want_d == -1 else "箱底做多"
                 block_zh = "已封鎖箱底做多" if want_d == -1 else "已封鎖箱頂做空"
                 reason = (
@@ -1188,31 +1293,61 @@ def evaluate_btc_state(
                     f"箱外止損預計 ${exp_sl_ref:,.0f}。"
                 )
         else:
-            cand: Optional[SignalEvent] = None
-            if htf_now and len({e.direction for e in htf_now}) == 1:
-                e_h = next((e for e in htf_now if "2B" in e.signal_type), htf_now[0])
-                if e_h.direction in m6_recent_dirs:
-                    cand = e_h
-            elif m6_now and any(h.direction == m6_now[-1].direction for h in chop_htf if h.bar_index >= lookback):
-                cand = m6_now[-1]
+            last_chop_rr_skip: Optional[float] = None
+            for b in range(t_last, catchup_lo - 1, -1):
+                w_lo_b = max(0, b - ARM_WINDOW_15M_BARS)
+                m6_recent_dirs_b = {e.direction for e in chop_m6 if w_lo_b <= e.bar_index <= b}
+                htf_at_b = [e for e in chop_htf if e.bar_index == b]
+                m6_at_b = [e for e in chop_m6 if e.bar_index == b]
+                cand: Optional[SignalEvent] = None
+                if htf_at_b and len({e.direction for e in htf_at_b}) == 1:
+                    e_h = next((e for e in htf_at_b if "2B" in e.signal_type), htf_at_b[0])
+                    if e_h.direction in m6_recent_dirs_b:
+                        cand = e_h
+                elif m6_at_b and any(h.direction == m6_at_b[-1].direction for h in chop_htf if w_lo_b <= h.bar_index <= b):
+                    cand = m6_at_b[-1]
 
-            if cand is not None:
+                if cand is None:
+                    continue
+
                 d = cand.direction
-                entry = cand.entry_price * (1.0 + d * SLIPPAGE_PCT)
+                d_str = "LONG" if d == 1 else "SHORT"
+                is_catchup = b < t_last
+                sig_ts_ms = int(idx15[b].to_pydatetime().timestamp() * 1000)
+                sig_id = f"BTC_{sig_ts_ms}_BOX_{d_str}"
+                if sig_id in used_ids:
+                    if is_catchup:
+                        catchup_reject_reasons[b] = "已進場過"
+                    continue
+
                 buf = BOX_CHOP_SL_ATR_BUF * last_a1d
                 sl = (cur_lo - buf) if d == 1 else (cur_hi + buf)
                 tp = (cur_hi - BOX_CHOP_TP_INSET * bw) if d == 1 else (cur_lo + BOX_CHOP_TP_INSET * bw)
+                ok, rej_rsn, adv_pct = _check_catchup_eligible(
+                    cand, t_last, df_15m, active_15m, live_price, sl, tp
+                )
+                if not ok:
+                    if is_catchup:
+                        catchup_reject_reasons[b] = rej_rsn
+                    continue
+
+                raw_px = live_price if is_catchup else cand.entry_price
+                entry = raw_px * (1.0 + d * SLIPPAGE_PCT)
                 sd = abs(entry - sl)
                 rr = d * (tp - entry) / sd if (sd > 0.0 and ((d == 1 and sl < entry) or (d == -1 and sl > entry))) else 0.0
                 if rr >= BOX_CHOP_MIN_RR:
                     qty, notional, eff_lev, risk_usd = calc_position_size(sizing_equity, CHOP_RISK_PCT, entry, sl)
                     if qty > 0.0:
                         ts_ms = int(last_bar_open.timestamp() * 1000)
-                        d_str = "LONG" if d == 1 else "SHORT"
+                        cu_suffix = (
+                            f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
+                            if is_catchup else ""
+                        )
                         action = d_str
-                        reason = f"動態箱體 Box #{cur_bid} 觸發雙重確認 {d_str}（賺賠比 {rr:.2f}R ≥ 1.2R）。"
+                        reason = f"動態箱體 Box #{cur_bid} 觸發雙重確認 {d_str}（賺賠比 {rr:.2f}R ≥ 1.2R）。{cu_suffix}"
+                        pending_sig_bar_idx = b
                         pending = PendingEntry(
-                            signal_id=f"BTC_{ts_ms}_BOX_{d_str}",
+                            signal_id=sig_id,
                             entry_ts_ms=ts_ms,
                             entry_time_utc=last_bar_close,
                             gear="CHOP_BOX",
@@ -1228,12 +1363,20 @@ def evaluate_btc_state(
                             leverage=eff_lev,
                             risk_usd=risk_usd,
                             rr_ratio=rr,
-                            sl_note=f"箱體外 0.25×日ATR（Box #{cur_bid}）",
+                            sl_note=f"箱體外 0.25×日ATR（Box #{cur_bid}）{cu_suffix}",
                         )
+                        break
                 else:
-                    reason = f"箱體訊號賠率僅 {rr:.2f}R < 1.2R（進場位置太靠近箱子中間），自動跳過。"
-            else:
-                reason = f"動態箱體 Box #{cur_bid} 成型中，等待 48h 內同時出現 15m MACD 背離＋4H 2B/1-2-3 雙重確認。"
+                    if is_catchup:
+                        catchup_reject_reasons[b] = f"補單賠率 {rr:.2f}R < {BOX_CHOP_MIN_RR:.1f}R"
+                    else:
+                        last_chop_rr_skip = rr
+
+            if pending is None:
+                if last_chop_rr_skip is not None:
+                    reason = f"箱體訊號賠率僅 {last_chop_rr_skip:.2f}R < 1.2R（進場位置太靠近箱子中間），自動跳過。"
+                else:
+                    reason = f"動態箱體 Box #{cur_bid} 成型中，等待 48h 內同時出現 15m MACD 背離＋4H 2B/1-2-3 雙重確認。"
     else:
         if exp_bias == "BEARISH":
             reason = (
@@ -1262,9 +1405,12 @@ def evaluate_btc_state(
         status_txt = "未進場：等待條件確認"
         status_cls = "badge-slate"
 
-        if pending is not None and e.bar_index == t_last and d_str_e == pending.direction:
-            status_txt = "✅ 已觸發開單"
+        if pending is not None and pending_sig_bar_idx == e.bar_index and d_str_e == pending.direction:
+            status_txt = "✅ 已補抓開單" if pending_sig_bar_idx < t_last else "✅ 已觸發開單"
             status_cls = "badge-green"
+        elif e.bar_index in catchup_reject_reasons:
+            status_txt = f"未補單：{catchup_reject_reasons[e.bar_index]}"
+            status_cls = "badge-amber"
         elif has_open_pos:
             status_txt = "⏸ 已有持倉（未開新單）"
             status_cls = "badge-slate"
@@ -1428,6 +1574,7 @@ def evaluate_eth_v1_state(
     has_open_pos: bool,
     open_pos_dir: str = "",
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
+    existing_signal_ids: Optional[Set[str]] = None,
 ) -> BTCStateSnapshot:
     """ETHUSDT Old V1 Champion engine (exact parity with backtest: 2Y +412.9% / 5Y +671.5%).
 
@@ -1504,6 +1651,11 @@ def evaluate_eth_v1_state(
     is_fresh_bar = bar_age_min <= MAX_ENTRY_BAR_AGE_MIN
     is_hol = is_us_holiday_thin_liquidity(now_utc)
 
+    used_ids: Set[str] = set(existing_signal_ids) if existing_signal_ids else set()
+    catchup_lo = max(0, t_last - ENTRY_CATCHUP_BARS + 1)
+    pending_sig_bar_idx: Optional[int] = None
+    catchup_reject_reasons: Dict[int, str] = {}
+
     pending: Optional[PendingEntry] = None
     action = "WAIT"
     reason = ""
@@ -1520,19 +1672,41 @@ def evaluate_eth_v1_state(
     elif not is_fresh_bar:
         reason = f"最新已收盤 15m K 線距今 {bar_age_min:.0f} 分鐘（超過 {MAX_ENTRY_BAR_AGE_MIN:.0f} 分鐘新鮮度），僅供參考不追單。"
     elif in_bf:
-        latest_bf = next((e for e in reversed(bf_a12) if e.bar_index == t_last), None)
-        if latest_bf is not None:
-            d = latest_bf.direction
-            entry = latest_bf.entry_price * (1.0 + d * SLIPPAGE_PCT)
-            sl = latest_bf.stop_loss
+        bf_cands = [e for e in bf_a12 if catchup_lo <= e.bar_index <= t_last]
+        for cand_bf in reversed(bf_cands):
+            d = cand_bf.direction
+            d_str = "LONG" if d == 1 else "SHORT"
+            is_catchup = cand_bf.bar_index < t_last
+            sig_ts_ms = int(idx15[cand_bf.bar_index].to_pydatetime().timestamp() * 1000)
+            sig_id = f"ETH_{sig_ts_ms}_V1BF_{d_str}"
+            if sig_id in used_ids:
+                if is_catchup:
+                    catchup_reject_reasons[cand_bf.bar_index] = "已進場過"
+                continue
+
+            sl = cand_bf.stop_loss
+            ok, rej_rsn, adv_pct = _check_catchup_eligible(
+                cand_bf, t_last, df_15m, active_15m, live_price, sl, None
+            )
+            if not ok:
+                if is_catchup:
+                    catchup_reject_reasons[cand_bf.bar_index] = rej_rsn
+                continue
+
+            raw_px = live_price if is_catchup else cand_bf.entry_price
+            entry = raw_px * (1.0 + d * SLIPPAGE_PCT)
             qty, notional, eff_lev, risk_usd = calc_position_size(sizing_equity, ETH_BF_RISK_PCT, entry, sl)
             if qty > 0.0:
                 ts_ms = int(last_bar_open.timestamp() * 1000)
-                d_str = "LONG" if d == 1 else "SHORT"
+                cu_suffix = (
+                    f"（安全網補抓：距原訊號 {(t_last - cand_bf.bar_index) * 15}m，偏離 {adv_pct*100:+.2f}%）"
+                    if is_catchup else ""
+                )
                 action = d_str
-                reason = f"ETH V1 觸發大魚 {d_str}（緊貼 15m 壓力/支撐，停損 {abs(entry-sl)/entry*100:.2f}% ≤ 1.2%），100% 長抱不設止盈。"
+                reason = f"ETH V1 觸發大魚 {d_str}（緊貼 15m 壓力/支撐，停損 {abs(entry-sl)/entry*100:.2f}% ≤ 1.2%），100% 長抱不設止盈。{cu_suffix}"
+                pending_sig_bar_idx = cand_bf.bar_index
                 pending = PendingEntry(
-                    signal_id=f"ETH_{ts_ms}_V1BF_{d_str}",
+                    signal_id=sig_id,
                     entry_ts_ms=ts_ms,
                     entry_time_utc=last_bar_close,
                     gear="BIG_FISH",
@@ -1548,10 +1722,11 @@ def evaluate_eth_v1_state(
                     leverage=eff_lev,
                     risk_usd=risk_usd,
                     rr_ratio=None,
-                    sl_note="ETH V1 緊貼壓力/支撐窄停損（≤1.2%，+2R保本＋3.5x日ATR長抱）",
+                    sl_note=f"ETH V1 緊貼壓力/支撐窄停損（≤1.2%，+2R保本＋3.5x日ATR長抱）{cu_suffix}",
                     symbol=ETH_SYMBOL,
                 )
-        else:
+                break
+        if pending is None:
             if bf_dir == 1 and not above_ema20:
                 reason = "共用 BTC 大魚多燈亮起，但 ETH 日線收盤仍在 EMA20 下方（防接飛刀啟動，暫不開多）。"
             else:
@@ -1559,27 +1734,53 @@ def evaluate_eth_v1_state(
     elif exp_bias in ("BEARISH", "BULLISH"):
         want_d = -1 if exp_bias == "BEARISH" else 1
         d_str = "SHORT" if want_d == -1 else "LONG"
-        m6_recent_dirs = {e.direction for e in chop_m6 if e.bar_index >= lookback}
-        htf_same = [e for e in chop_htf if e.bar_index == t_last and e.direction == want_d]
-        m6_same = [e for e in chop_m6 if e.bar_index == t_last and e.direction == want_d and (e.risk_dist / e.entry_price <= BF_MAX_RAW_SL_PCT)]
+        for b in range(t_last, catchup_lo - 1, -1):
+            w_lo_b = max(0, b - ARM_WINDOW_15M_BARS)
+            m6_recent_dirs_b = {e.direction for e in chop_m6 if w_lo_b <= e.bar_index <= b}
+            htf_same = [e for e in chop_htf if e.bar_index == b and e.direction == want_d]
+            m6_same = [e for e in chop_m6 if e.bar_index == b and e.direction == want_d and (e.risk_dist / e.entry_price <= BF_MAX_RAW_SL_PCT)]
 
-        cand_exp: Optional[SignalEvent] = None
-        if htf_same and want_d in m6_recent_dirs:
-            cand_exp = next((e for e in htf_same if "2B" in e.signal_type), htf_same[0])
-        elif m6_same:
-            cand_exp = m6_same[-1]
+            cand_exp: Optional[SignalEvent] = None
+            if htf_same and want_d in m6_recent_dirs_b:
+                cand_exp = next((e for e in htf_same if "2B" in e.signal_type), htf_same[0])
+            elif m6_same:
+                cand_exp = m6_same[-1]
 
-        if cand_exp is not None:
-            entry = cand_exp.entry_price * (1.0 + want_d * SLIPPAGE_PCT)
+            if cand_exp is None:
+                continue
+
+            is_catchup = b < t_last
+            sig_ts_ms = int(idx15[b].to_pydatetime().timestamp() * 1000)
+            sig_id = f"ETH_{sig_ts_ms}_EXP_{d_str}"
+            if sig_id in used_ids:
+                if is_catchup:
+                    catchup_reject_reasons[b] = "已進場過"
+                continue
+
             sl = cand_exp.stop_loss
+            ok, rej_rsn, adv_pct = _check_catchup_eligible(
+                cand_exp, t_last, df_15m, active_15m, live_price, sl, None
+            )
+            if not ok:
+                if is_catchup:
+                    catchup_reject_reasons[b] = rej_rsn
+                continue
+
+            raw_px = live_price if is_catchup else cand_exp.entry_price
+            entry = raw_px * (1.0 + want_d * SLIPPAGE_PCT)
             qty, notional, eff_lev, risk_usd = calc_position_size(sizing_equity, ETH_EXP_RISK_PCT, entry, sl)
             if qty > 0.0:
                 ts_ms = int(last_bar_open.timestamp() * 1000)
+                cu_suffix = (
+                    f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
+                    if is_catchup else ""
+                )
                 action = d_str
                 strat_code = "ETH_EXP_BEAR_A12" if want_d == -1 else "ETH_EXP_BULL_A12"
-                reason = f"前瞻預期鎖觸發 ETH V1 {d_str}（{cand_exp.signal_type}，緊貼止損 {abs(entry-sl)/entry*100:.2f}%），不設止盈長抱。"
+                reason = f"前瞻預期鎖觸發 ETH V1 {d_str}（{cand_exp.signal_type}，緊貼止損 {abs(entry-sl)/entry*100:.2f}%），不設止盈長抱。{cu_suffix}"
+                pending_sig_bar_idx = b
                 pending = PendingEntry(
-                    signal_id=f"ETH_{ts_ms}_EXP_{d_str}",
+                    signal_id=sig_id,
                     entry_ts_ms=ts_ms,
                     entry_time_utc=last_bar_close,
                     gear="EXP_RUNNER",
@@ -1595,42 +1796,70 @@ def evaluate_eth_v1_state(
                     leverage=eff_lev,
                     risk_usd=risk_usd,
                     rr_ratio=None,
-                    sl_note="ETH 前瞻預期鎖緊貼窄停損（+2R保本＋3.5x日ATR長抱）",
+                    sl_note=f"ETH 前瞻預期鎖緊貼窄停損（+2R保本＋3.5x日ATR長抱）{cu_suffix}",
                     symbol=ETH_SYMBOL,
                 )
-        else:
+                break
+        if pending is None:
             block_zh = "已封鎖做多" if want_d == -1 else "已封鎖做空"
             reason = (
                 f"🎯 ETH 前瞻預期鎖【只准{'做空' if want_d==-1 else '做多'}】生效中（{block_zh}）｜"
                 f"等待 4H 壓力/支撐出現緊貼 15m MACD 背離（止損 ≤ 1.2%）或 48h 雙重確認（Method C）進場。"
             )
     else:
-        m6_recent_dirs = {e.direction for e in chop_m6 if e.bar_index >= lookback}
-        htf_now = [e for e in chop_htf if e.bar_index == t_last]
-        m6_now = [e for e in chop_m6 if e.bar_index == t_last]
-        cand: Optional[SignalEvent] = None
-        if htf_now and len({e.direction for e in htf_now}) == 1:
-            e_h = next((e for e in htf_now if "2B" in e.signal_type), htf_now[0])
-            if e_h.direction in m6_recent_dirs:
-                cand = e_h
-        elif m6_now and any(h.direction == m6_now[-1].direction for h in chop_htf if h.bar_index >= lookback):
-            cand = m6_now[-1]
+        for b in range(t_last, catchup_lo - 1, -1):
+            w_lo_b = max(0, b - ARM_WINDOW_15M_BARS)
+            m6_recent_dirs_b = {e.direction for e in chop_m6 if w_lo_b <= e.bar_index <= b}
+            htf_at_b = [e for e in chop_htf if e.bar_index == b]
+            m6_at_b = [e for e in chop_m6 if e.bar_index == b]
+            cand: Optional[SignalEvent] = None
+            if htf_at_b and len({e.direction for e in htf_at_b}) == 1:
+                e_h = next((e for e in htf_at_b if "2B" in e.signal_type), htf_at_b[0])
+                if e_h.direction in m6_recent_dirs_b:
+                    cand = e_h
+            elif m6_at_b and any(h.direction == m6_at_b[-1].direction for h in chop_htf if w_lo_b <= h.bar_index <= b):
+                cand = m6_at_b[-1]
 
-        if cand is not None:
+            if cand is None:
+                continue
+
             d = cand.direction
-            entry = cand.entry_price * (1.0 + d * SLIPPAGE_PCT)
+            d_str = "LONG" if d == 1 else "SHORT"
+            is_catchup = b < t_last
+            sig_ts_ms = int(idx15[b].to_pydatetime().timestamp() * 1000)
+            sig_id = f"ETH_{sig_ts_ms}_V1CHOP_{d_str}"
+            if sig_id in used_ids:
+                if is_catchup:
+                    catchup_reject_reasons[b] = "已進場過"
+                continue
+
             sl = cand.stop_loss
+            ref_tp = cand.entry_price + d * ETH_CHOP_TP_R * abs(cand.entry_price - sl)
+            ok, rej_rsn, adv_pct = _check_catchup_eligible(
+                cand, t_last, df_15m, active_15m, live_price, sl, ref_tp
+            )
+            if not ok:
+                if is_catchup:
+                    catchup_reject_reasons[b] = rej_rsn
+                continue
+
+            raw_px = live_price if is_catchup else cand.entry_price
+            entry = raw_px * (1.0 + d * SLIPPAGE_PCT)
             sd = abs(entry - sl)
             tp = entry + d * ETH_CHOP_TP_R * sd
             if sd > 0.0 and ((d == 1 and sl < entry) or (d == -1 and sl > entry)):
                 qty, notional, eff_lev, risk_usd = calc_position_size(sizing_equity, ETH_CHOP_RISK_PCT, entry, sl)
                 if qty > 0.0:
                     ts_ms = int(last_bar_open.timestamp() * 1000)
-                    d_str = "LONG" if d == 1 else "SHORT"
+                    cu_suffix = (
+                        f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
+                        if is_catchup else ""
+                    )
                     action = d_str
-                    reason = f"ETH V1 震盪觸發雙重確認 {d_str}（固定 3R 止盈 ${tp:,.2f}）。"
+                    reason = f"ETH V1 震盪觸發雙重確認 {d_str}（固定 3R 止盈 ${tp:,.2f}）。{cu_suffix}"
+                    pending_sig_bar_idx = b
                     pending = PendingEntry(
-                        signal_id=f"ETH_{ts_ms}_V1CHOP_{d_str}",
+                        signal_id=sig_id,
                         entry_ts_ms=ts_ms,
                         entry_time_utc=last_bar_close,
                         gear="ETH_V1_CHOP",
@@ -1646,10 +1875,11 @@ def evaluate_eth_v1_state(
                         leverage=eff_lev,
                         risk_usd=risk_usd,
                         rr_ratio=ETH_CHOP_TP_R,
-                        sl_note="ETH V1 緊貼原始停損・3R 限價止盈",
+                        sl_note=f"ETH V1 緊貼原始停損・3R 限價止盈{cu_suffix}",
                         symbol=ETH_SYMBOL,
                     )
-        else:
+                    break
+        if pending is None:
             reason = "ETH V1 震盪待機中，等待 48h 內同時出現 15m MACD 背離＋4H 2B/1-2-3 雙重確認（固定 3R）。"
 
     # Build display-only filter status for each raw ETH signal
@@ -1666,9 +1896,12 @@ def evaluate_eth_v1_state(
         status_txt = "未進場：等待條件確認"
         status_cls = "badge-slate"
 
-        if pending is not None and e.bar_index == t_last and d_str_e == pending.direction:
-            status_txt = "✅ 已觸發開單"
+        if pending is not None and pending_sig_bar_idx == e.bar_index and d_str_e == pending.direction:
+            status_txt = "✅ 已補抓開單" if pending_sig_bar_idx < t_last else "✅ 已觸發開單"
             status_cls = "badge-green"
+        elif e.bar_index in catchup_reject_reasons:
+            status_txt = f"未補單：{catchup_reject_reasons[e.bar_index]}"
+            status_cls = "badge-amber"
         elif has_open_pos:
             status_txt = "⏸ 已有持倉（未開新單）"
             status_cls = "badge-slate"
