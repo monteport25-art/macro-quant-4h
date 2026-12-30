@@ -781,6 +781,7 @@ class BTCStateSnapshot:
     expectation_signals: List[Dict[str, str]] = field(default_factory=list)
     symbol: str = SYMBOL
     engine_name: str = "BTC 動態平移箱體 × 大魚雷達"
+    entry_checklist: Dict[str, Any] = field(default_factory=dict)
 
 
 def compute_forward_expectation_bias(
@@ -1032,23 +1033,14 @@ def evaluate_btc_state(
     chop_m6 = [e for e in all_m6 if not bool(bfl15[e.bar_index] ^ bfs15[e.bar_index])]
     chop_htf = [e for e in (m2b + m123) if not bool(bfl15[e.bar_index] ^ bfs15[e.bar_index])]
 
-    # Recent 48h signals summary
+    # Recent 48h raw signals (status annotations added after entry decision below)
     lookback = max(0, t_last - ARM_WINDOW_15M_BARS)
-    recent_list: List[Dict[str, Any]] = []
-    for e in sorted(
+    recent_evs = sorted(
         [x for x in (bf_a12 + chop_m6 + chop_htf) if x.bar_index >= lookback],
         key=lambda x: x.bar_index,
         reverse=True,
-    )[:8]:
-        ts_c = idx15[e.bar_index].to_pydatetime() + timedelta(minutes=15)
-        recent_list.append({
-            "time_tw": fmt_tw(ts_c),
-            "type": e.signal_type,
-            "dir": "LONG" if e.direction == 1 else "SHORT",
-            "price": round(e.entry_price, 1),
-            "orig_sl": round(e.stop_loss, 1),
-            "sl_pct": round(e.risk_dist / e.entry_price * 100.0, 2),
-        })
+    )[:8]
+    recent_list: List[Dict[str, Any]] = []
 
     # Freshness gate: only fire actionable entries if latest settled 15m bar is within MAX_ENTRY_BAR_AGE_MIN
     bar_age_min = (now_utc - last_bar_close).total_seconds() / 60.0
@@ -1256,6 +1248,131 @@ def evaluate_btc_state(
         else:
             reason = "大魚雷達未亮燈，且目前沒有乾淨動態平移箱體（寬度 ≤ 10% 橫盤 ≥ 5 天），空手休息。"
 
+    # Build display-only filter status for each raw signal in recent_evs
+    m6_long_48h = any(e.direction == 1 for e in chop_m6 if e.bar_index >= lookback)
+    m6_short_48h = any(e.direction == -1 for e in chop_m6 if e.bar_index >= lookback)
+    htf_long_48h = any(e.direction == 1 for e in chop_htf if e.bar_index >= lookback)
+    htf_short_48h = any(e.direction == -1 for e in chop_htf if e.bar_index >= lookback)
+
+    for e in recent_evs:
+        ts_c = idx15[e.bar_index].to_pydatetime() + timedelta(minutes=15)
+        d_e = e.direction
+        d_str_e = "LONG" if d_e == 1 else "SHORT"
+        sl_pct_e = (e.risk_dist / e.entry_price * 100.0) if e.entry_price > 0 else 0.0
+        status_txt = "未進場：等待條件確認"
+        status_cls = "badge-slate"
+
+        if pending is not None and e.bar_index == t_last and d_str_e == pending.direction:
+            status_txt = "✅ 已觸發開單"
+            status_cls = "badge-green"
+        elif has_open_pos:
+            status_txt = "⏸ 已有持倉（未開新單）"
+            status_cls = "badge-slate"
+        elif in_bf:
+            reasons_e: List[str] = []
+            if d_e != bf_dir:
+                reasons_e.append("與大魚燈方向相反")
+            if d_e == 1 and not above_ema20:
+                reasons_e.append("EMA20 防接飛刀")
+            if e.risk_dist / max(e.entry_price, 1e-9) > BF_MAX_RAW_SL_PCT:
+                reasons_e.append("原始止損 > 1.2%")
+            if reasons_e:
+                status_txt = "未進場：" + "・".join(reasons_e)
+                status_cls = "badge-amber"
+            elif e.bar_index < t_last:
+                status_txt = "歷史訊號（非最新K線）"
+                status_cls = "badge-slate"
+        elif cur_act and cur_hi is not None and cur_lo is not None and cur_hi > cur_lo:
+            bw_e = cur_hi - cur_lo
+            if exp_bias in ("BEARISH", "BULLISH"):
+                want_d_e = -1 if exp_bias == "BEARISH" else 1
+                if d_e != want_d_e:
+                    status_txt = "未進場：前瞻鎖封鎖逆勢"
+                    status_cls = "badge-red"
+                else:
+                    pos_e = (e.entry_price - cur_lo) / bw_e * 100.0
+                    edge_lo_e = (1.0 - EXP_BOX_EDGE_ZONE) * 100.0 if want_d_e == -1 else 0.0
+                    edge_hi_e = 100.0 if want_d_e == -1 else EXP_BOX_EDGE_ZONE * 100.0
+                    if not (edge_lo_e <= pos_e <= edge_hi_e):
+                        status_txt = f"未進場：箱內 {pos_e:.0f}% 非{'上緣' if want_d_e==-1 else '下緣'}35%"
+                        status_cls = "badge-amber"
+                    elif e.signal_type == "MTF_15M_DIV" and (e.risk_dist / max(e.entry_price, 1e-9) > BF_MAX_RAW_SL_PCT):
+                        status_txt = "未進場：原始止損 > 1.2%"
+                        status_cls = "badge-amber"
+                    elif e.bar_index < t_last:
+                        status_txt = "歷史參考訊號（非最新K線）"
+                        status_cls = "badge-slate"
+            else:
+                reasons_e = []
+                w_lo = max(0, e.bar_index - ARM_WINDOW_15M_BARS)
+                if e.signal_type == "MTF_15M_DIV":
+                    has_pair = any(h.direction == d_e and w_lo <= h.bar_index <= e.bar_index for h in chop_htf)
+                    if not has_pair:
+                        reasons_e.append("缺4H確認")
+                else:
+                    has_pair = any(m.direction == d_e and w_lo <= m.bar_index <= e.bar_index for m in chop_m6)
+                    if not has_pair:
+                        reasons_e.append("缺15m背離")
+                buf_e = BOX_CHOP_SL_ATR_BUF * last_a1d
+                sl_e = (cur_lo - buf_e) if d_e == 1 else (cur_hi + buf_e)
+                tp_e = (cur_hi - BOX_CHOP_TP_INSET * bw_e) if d_e == 1 else (cur_lo + BOX_CHOP_TP_INSET * bw_e)
+                sd_e = abs(e.entry_price - sl_e)
+                rr_e = (d_e * (tp_e - e.entry_price) / sd_e) if (sd_e > 0.0 and ((d_e == 1 and sl_e < e.entry_price) or (d_e == -1 and sl_e > e.entry_price))) else 0.0
+                if rr_e < BOX_CHOP_MIN_RR:
+                    reasons_e.append(f"賠率 {rr_e:.2f}R < {BOX_CHOP_MIN_RR:.1f}R")
+                if reasons_e:
+                    suffix = "（太靠箱中）" if (len(reasons_e) == 1 and reasons_e[0].startswith("賠率")) else ""
+                    status_txt = "未進場：" + "・".join(reasons_e) + suffix
+                    status_cls = "badge-amber"
+                elif e.bar_index < t_last:
+                    status_txt = "歷史參考訊號"
+                    status_cls = "badge-slate"
+        else:
+            status_txt = "未進場：目前無成型箱體"
+            status_cls = "badge-slate"
+
+        recent_list.append({
+            "time_tw": fmt_tw(ts_c),
+            "type": e.signal_type,
+            "dir": d_str_e,
+            "price": round(e.entry_price, 1),
+            "orig_sl": round(e.stop_loss, 1),
+            "sl_pct": round(sl_pct_e, 2),
+            "status": status_txt,
+            "status_cls": status_cls,
+        })
+
+    btc_checklist: Dict[str, Any] = {
+        "m6_long_48h": m6_long_48h,
+        "m6_short_48h": m6_short_48h,
+        "htf_long_48h": htf_long_48h,
+        "htf_short_48h": htf_short_48h,
+        "has_box": bool(cur_act and cur_hi is not None and cur_lo is not None and cur_hi > cur_lo),
+    }
+    if cur_act and cur_hi is not None and cur_lo is not None and cur_hi > cur_lo and math.isfinite(last_a1d):
+        bw_c = cur_hi - cur_lo
+        buf_c = BOX_CHOP_SL_ATR_BUF * last_a1d
+        short_sl = cur_hi + buf_c
+        short_tp = cur_lo + BOX_CHOP_TP_INSET * bw_c
+        short_min_px = (short_tp + BOX_CHOP_MIN_RR * short_sl) / (1.0 + BOX_CHOP_MIN_RR)
+        long_sl = cur_lo - buf_c
+        long_tp = cur_hi - BOX_CHOP_TP_INSET * bw_c
+        long_max_px = (long_tp + BOX_CHOP_MIN_RR * long_sl) / (1.0 + BOX_CHOP_MIN_RR)
+        btc_checklist.update({
+            "short_sl": float(short_sl),
+            "short_tp": float(short_tp),
+            "short_min_px": float(short_min_px),
+            "long_sl": float(long_sl),
+            "long_tp": float(long_tp),
+            "long_max_px": float(long_max_px),
+            "exp_bear_zone_lo": float(cur_lo + (1.0 - EXP_BOX_EDGE_ZONE) * bw_c),
+            "exp_bear_zone_hi": float(cur_hi),
+            "exp_bear_sl": float(cur_hi * (1.0 + BF_BOX_SL_PCT_BUF)),
+            "exp_bull_zone_lo": float(cur_lo),
+            "exp_bull_zone_hi": float(cur_lo + EXP_BOX_EDGE_ZONE * bw_c),
+            "exp_bull_sl": float(cur_lo * (1.0 - BF_BOX_SL_PCT_BUF)),
+        })
+
     return BTCStateSnapshot(
         last_bar_open_utc=last_bar_open,
         last_bar_close_utc=last_bar_close,
@@ -1294,6 +1411,7 @@ def evaluate_btc_state(
         expectation_signals=list(exp_info["signals"]),
         symbol=SYMBOL,
         engine_name="BTC 動態平移箱體 × 大魚雷達",
+        entry_checklist=btc_checklist,
     )
 
 
@@ -1373,22 +1491,14 @@ def evaluate_eth_v1_state(
     chop_m6 = [e for e in all_m6 if not bool(bfl15[e.bar_index] ^ bfs15[e.bar_index])]
     chop_htf = [e for e in (m2b + m123) if not bool(bfl15[e.bar_index] ^ bfs15[e.bar_index])]
 
+    # Recent 48h raw signals (status annotations added after entry decision below)
     lookback = max(0, t_last - ARM_WINDOW_15M_BARS)
-    recent_list: List[Dict[str, Any]] = []
-    for e in sorted(
+    recent_evs = sorted(
         [x for x in (bf_a12 + chop_m6 + chop_htf) if x.bar_index >= lookback],
         key=lambda x: x.bar_index,
         reverse=True,
-    )[:8]:
-        ts_c = idx15[e.bar_index].to_pydatetime() + timedelta(minutes=15)
-        recent_list.append({
-            "time_tw": fmt_tw(ts_c),
-            "type": e.signal_type,
-            "dir": "LONG" if e.direction == 1 else "SHORT",
-            "price": round(e.entry_price, 2),
-            "orig_sl": round(e.stop_loss, 2),
-            "sl_pct": round(e.risk_dist / e.entry_price * 100.0, 2),
-        })
+    )[:8]
+    recent_list: List[Dict[str, Any]] = []
 
     bar_age_min = (now_utc - last_bar_close).total_seconds() / 60.0
     is_fresh_bar = bar_age_min <= MAX_ENTRY_BAR_AGE_MIN
@@ -1542,6 +1652,89 @@ def evaluate_eth_v1_state(
         else:
             reason = "ETH V1 震盪待機中，等待 48h 內同時出現 15m MACD 背離＋4H 2B/1-2-3 雙重確認（固定 3R）。"
 
+    # Build display-only filter status for each raw ETH signal
+    eth_m6_long_48h = any(e.direction == 1 for e in chop_m6 if e.bar_index >= lookback)
+    eth_m6_short_48h = any(e.direction == -1 for e in chop_m6 if e.bar_index >= lookback)
+    eth_htf_long_48h = any(e.direction == 1 for e in chop_htf if e.bar_index >= lookback)
+    eth_htf_short_48h = any(e.direction == -1 for e in chop_htf if e.bar_index >= lookback)
+
+    for e in recent_evs:
+        ts_c = idx15[e.bar_index].to_pydatetime() + timedelta(minutes=15)
+        d_e = e.direction
+        d_str_e = "LONG" if d_e == 1 else "SHORT"
+        sl_pct_e = (e.risk_dist / e.entry_price * 100.0) if e.entry_price > 0 else 0.0
+        status_txt = "未進場：等待條件確認"
+        status_cls = "badge-slate"
+
+        if pending is not None and e.bar_index == t_last and d_str_e == pending.direction:
+            status_txt = "✅ 已觸發開單"
+            status_cls = "badge-green"
+        elif has_open_pos:
+            status_txt = "⏸ 已有持倉（未開新單）"
+            status_cls = "badge-slate"
+        elif in_bf:
+            reasons_e: List[str] = []
+            if d_e != bf_dir:
+                reasons_e.append("與大魚燈方向相反")
+            if d_e == 1 and not above_ema20:
+                reasons_e.append("EMA20 防接飛刀")
+            if e.risk_dist / max(e.entry_price, 1e-9) > BF_MAX_RAW_SL_PCT:
+                reasons_e.append("原始止損 > 1.2%")
+            if reasons_e:
+                status_txt = "未進場：" + "・".join(reasons_e)
+                status_cls = "badge-amber"
+            elif e.bar_index < t_last:
+                status_txt = "歷史參考訊號"
+                status_cls = "badge-slate"
+        elif exp_bias in ("BEARISH", "BULLISH"):
+            want_d_e = -1 if exp_bias == "BEARISH" else 1
+            if d_e != want_d_e:
+                status_txt = "未進場：前瞻鎖封鎖逆勢"
+                status_cls = "badge-red"
+            elif e.signal_type == "MTF_15M_DIV" and (e.risk_dist / max(e.entry_price, 1e-9) > BF_MAX_RAW_SL_PCT):
+                status_txt = "未進場：原始止損 > 1.2%"
+                status_cls = "badge-amber"
+            elif e.bar_index < t_last:
+                status_txt = "歷史參考訊號"
+                status_cls = "badge-slate"
+        else:
+            w_lo = max(0, e.bar_index - ARM_WINDOW_15M_BARS)
+            if e.signal_type == "MTF_15M_DIV":
+                has_pair = any(h.direction == d_e and w_lo <= h.bar_index <= e.bar_index for h in chop_htf)
+                if not has_pair:
+                    status_txt = "未進場：缺4H確認"
+                    status_cls = "badge-amber"
+                elif e.bar_index < t_last:
+                    status_txt = "歷史參考訊號"
+                    status_cls = "badge-slate"
+            else:
+                has_pair = any(m.direction == d_e and w_lo <= m.bar_index <= e.bar_index for m in chop_m6)
+                if not has_pair:
+                    status_txt = "未進場：缺15m背離"
+                    status_cls = "badge-amber"
+                elif e.bar_index < t_last:
+                    status_txt = "歷史參考訊號"
+                    status_cls = "badge-slate"
+
+        recent_list.append({
+            "time_tw": fmt_tw(ts_c),
+            "type": e.signal_type,
+            "dir": d_str_e,
+            "price": round(e.entry_price, 2),
+            "orig_sl": round(e.stop_loss, 2),
+            "sl_pct": round(sl_pct_e, 2),
+            "status": status_txt,
+            "status_cls": status_cls,
+        })
+
+    eth_checklist: Dict[str, Any] = {
+        "m6_long_48h": eth_m6_long_48h,
+        "m6_short_48h": eth_m6_short_48h,
+        "htf_long_48h": eth_htf_long_48h,
+        "htf_short_48h": eth_htf_short_48h,
+        "has_box": False,
+    }
+
     return BTCStateSnapshot(
         last_bar_open_utc=last_bar_open,
         last_bar_close_utc=last_bar_close,
@@ -1580,6 +1773,7 @@ def evaluate_eth_v1_state(
         expectation_signals=list(exp_info["signals"]),
         symbol=ETH_SYMBOL,
         engine_name="ETH 舊版 V1（緊貼A + 震盪C 3R）",
+        entry_checklist=eth_checklist,
     )
 
 

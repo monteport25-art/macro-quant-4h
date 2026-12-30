@@ -4930,22 +4930,22 @@ def compute_macro_causal_cycle_forecast(
         if not dr:
             continue
         r_cls = tone_row_map.get(dr["imp_cls"], "is-flat")
-        def _cp_cell(val_s: str, dt_s: str) -> str:
+        def _cp_cell(val_s: str, dt_s: str, lbl: str) -> str:
             if val_s == "—":
-                return '<td class="cdt-cp muted">—</td>'
+                return f'<td class="cdt-cp muted" data-label="{lbl}">—</td>'
             dt_part = f'<span class="cdt-dt">{html.escape(dt_s)}</span>' if dt_s else ""
-            return f'<td class="cdt-cp"><span class="cdt-val">{html.escape(val_s)}</span>{dt_part}</td>'
+            return f'<td class="cdt-cp" data-label="{lbl}"><span class="cdt-val">{html.escape(val_s)}</span>{dt_part}</td>'
         note_html = f'<div class="cdt-note">{html.escape(dr["note_extra"])}</div>' if dr.get("note_extra") else ""
         dt_rows_html.append(
             f'<tr class="{r_cls}">'
-            f'<td class="cdt-name"><span class="cdt-step">{html.escape(dr["step_tag"])}</span>{html.escape(dr["name"])}</td>'
-            f'{_cp_cell(dr["cps"][0], dr["cp_dates"][0])}'
-            f'{_cp_cell(dr["cps"][1], dr["cp_dates"][1])}'
-            f'{_cp_cell(dr["cps"][2], dr["cp_dates"][2])}'
-            f'{_cp_cell(dr["cps"][3], dr["cp_dates"][3])}'
-            f'<td class="cdt-delta {dr["delta_cls"]}">{html.escape(dr["delta_str"])}</td>'
-            f'<td class="cdt-pos"><span class="cs-pos-pill {dr["pos_cls"]}">{html.escape(dr["pos_label"])}</span></td>'
-            f'<td class="cdt-imp"><span class="cs-imp {dr["imp_cls"]}">{html.escape(dr["imp_label"])}</span>{note_html}</td>'
+            f'<td class="cdt-name span-2" data-label="環節 / 指標"><span class="cdt-step">{html.escape(dr["step_tag"])}</span>{html.escape(dr["name"])}</td>'
+            f'{_cp_cell(dr["cps"][0], dr["cp_dates"][0], "5日前 / 2月前")}'
+            f'{_cp_cell(dr["cps"][1], dr["cp_dates"][1], "2~3日前 / 前月")}'
+            f'{_cp_cell(dr["cps"][2], dr["cp_dates"][2], "前1日")}'
+            f'{_cp_cell(dr["cps"][3], dr["cp_dates"][3], "最新 (日期)")}'
+            f'<td class="cdt-delta {dr["delta_cls"]}" data-label="近幾日漲跌">{html.escape(dr["delta_str"])}</td>'
+            f'<td class="cdt-pos" data-label="位階"><span class="cs-pos-pill {dr["pos_cls"]}">{html.escape(dr["pos_label"])}</span></td>'
+            f'<td class="cdt-imp span-2" data-label="狀態與影響"><span class="cs-imp {dr["imp_cls"]}">{html.escape(dr["imp_label"])}</span>{note_html}</td>'
             f'</tr>'
         )
     daily_table_html = (
@@ -6808,11 +6808,11 @@ def render_top_macro_diff_card_html(
         for r in changed_rows:
             tr_parts.append(
                 f'<tr>'
-                f'<td><strong>{html.escape(r["label"])}</strong></td>'
-                f'<td class="muted">{html.escape(r["prev_str"])}</td>'
-                f'<td><strong>{html.escape(r["curr_str"])}</strong></td>'
-                f'<td><strong class="{r["impact_cls"]}">{html.escape(r["delta_str"])}</strong></td>'
-                f'<td class="{r["impact_cls"]}" style="font-size:0.76rem;">{html.escape(r["impact_zh"])}</td>'
+                f'<td class="span-2" data-label="有變動的指標"><strong>{html.escape(r["label"])}</strong></td>'
+                f'<td class="muted" data-label="{html.escape(prev_ref)}">{html.escape(r["prev_str"])}</td>'
+                f'<td data-label="本次 4H"><strong>{html.escape(r["curr_str"])}</strong></td>'
+                f'<td data-label="變化"><strong class="{r["impact_cls"]}">{html.escape(r["delta_str"])}</strong></td>'
+                f'<td class="{r["impact_cls"]} span-2" data-label="市場解讀" style="font-size:0.76rem;">{html.escape(r["impact_zh"])}</td>'
                 f'</tr>'
             )
         diff_body_html = f"""
@@ -7611,8 +7611,8 @@ def render_spatiotemporal_radar_banner_html(
             link_close = "</a>" if it.url else ""
             zh_tag = _tag_fed_headline_zh(it.title)
             rows.append(
-                f'<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;">'
-                f'<div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
+                f'<div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 8px;padding:5px 0;border-bottom:1px dashed rgba(148,163,184,0.14);font-size:0.74rem;">'
+                f'<div style="min-width:0;flex:1 1 220px;white-space:normal;word-break:break-word;line-height:1.45;">'
                 f'<span class="badge {it.tone_cls}" style="font-size:0.65rem;padding:1px 6px;margin-right:5px;">{html.escape(it.tone_label_zh)}</span>'
                 f'<span class="badge badge-cyan" style="font-size:0.64rem;padding:1px 5px;margin-right:5px;">{html.escape(zh_tag)}</span>'
                 f'<b style="color:#38bdf8;margin-right:5px;">{html.escape(it.speaker)}</b>'
@@ -7774,8 +7774,8 @@ def render_spatiotemporal_radar_banner_html(
         </div>
       </div>
 
-      <div style="width:100%;overflow-x:auto;margin-top:8px;background:rgba(8,12,20,0.62);border:1px solid var(--border);border-radius:11px;padding:8px 6px 4px;">
-        <svg class="mq-causal-svg" viewBox="0 0 980 415" style="width:100%;min-width:740px;height:auto;display:block;user-select:none;" role="img" aria-label="華爾街總經預期因果傳導泡泡圖">
+      <div style="width:100%;overflow:hidden;margin-top:8px;background:rgba(8,12,20,0.62);border:1px solid var(--border);border-radius:11px;padding:8px 6px 4px;">
+        <svg class="mq-causal-svg" viewBox="0 0 980 415" style="width:100%;height:auto;display:block;user-select:none;" role="img" aria-label="華爾街總經預期因果傳導泡泡圖">
           <g fill="#94a3b8" font-size="12" font-weight="700" text-anchor="middle">
             <text x="115" y="20">1. 催化源頭（數據 &amp; 官員）</text>
             <text x="360" y="20">2. 華爾街先炒預期</text>
@@ -7795,7 +7795,7 @@ def render_spatiotemporal_radar_banner_html(
 
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:8px 11px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border);font-size:0.79rem;">
         <div class="mq-insight-line" style="color:#e2e8f0;line-height:1.5;flex:1;min-width:240px;">{html.escape(radar.verdict_reason_zh)}</div>
-        <div style="display:flex;align-items:center;gap:10px;font-size:0.72rem;color:var(--muted);white-space:nowrap;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:0.72rem;color:var(--muted);">
           <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#ef4444;margin-right:4px;"></span>偏鷹／緊縮壓力</span>
           <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#10b981;margin-right:4px;"></span>偏鴿／寬鬆順風</span>
           <span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#38bdf8;margin-right:4px;"></span>Priced-In／煞車</span>
@@ -8903,8 +8903,8 @@ def render_gold_macro_radar_banner_html(g_radar: Optional[GoldMacroRadarSnapshot
         </div>
         <span class="muted" style="font-size:0.72rem;">已與加密貨幣 NQ100/BTC 雷達脫鉤（生效日線 {html.escape(g_radar.ref_date_str)}）</span>
       </div>
-      <div style="width:100%;overflow-x:auto;background:rgba(8,12,20,0.55);border:1px solid var(--border);border-radius:10px;padding:6px 4px;margin-bottom:8px;">
-        <svg viewBox="0 0 920 112" style="width:100%;min-width:640px;height:auto;display:block;" role="img" aria-label="黃金專屬四因子泡泡傳導條">
+      <div style="width:100%;overflow:hidden;background:rgba(8,12,20,0.55);border:1px solid var(--border);border-radius:10px;padding:6px 4px;margin-bottom:8px;">
+        <svg viewBox="0 0 920 112" style="width:100%;height:auto;display:block;" role="img" aria-label="黃金專屬四因子泡泡傳導條">
           <path d="M 110 56 L 790 56" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 5" opacity="0.7" />
           <g>
             <circle cx="110" cy="56" r="{r_real}" fill="{c_real}" fill-opacity="0.22" stroke="{c_real}" stroke-width="2.2" />
@@ -9570,7 +9570,7 @@ def render_coin_catalysts_section_html(
       <div class="kpi"><div class="k-lbl">反向催化衝突警示</div><div class="k-val {'neg' if conflict_alerts else 'pos'}">{len(conflict_alerts)}</div></div>
     </div>
     {alert_strip}
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:12px;">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;">
       {''.join(cards_html)}
     </div>
     """

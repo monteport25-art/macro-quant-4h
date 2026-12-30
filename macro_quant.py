@@ -388,6 +388,270 @@ def _render_pos_detail_html(sym_short: str, op: Optional[Dict[str, Any]], pe: Op
     return ""
 
 
+def _render_top_entry_hero_html(
+    snap: bbe.BTCStateSnapshot,
+    eth_snap: bbe.BTCStateSnapshot,
+    btc_stats: Dict[str, Any],
+    eth_stats: Dict[str, Any],
+    blackout: BlackoutStatus,
+    esc_fn,
+) -> str:
+    """Prominent top-of-page Entry Decision Box showing WHEN BTC/ETH will open trades."""
+    btc_op = btc_stats.get("open_pos")
+    eth_op = eth_stats.get("open_pos")
+    new_entries = [p for p in (snap.pending_entry, eth_snap.pending_entry) if p is not None]
+    open_items = [(s, o, d) for s, o, d in (("BTC", btc_op, 1), ("ETH", eth_op, 2)) if o is not None]
+
+    if blackout.is_blackout and blackout.active_event:
+        ev = blackout.active_event
+        unlock_ts_ms = int((ev.event_utc + timedelta(hours=BLACKOUT_AFTER_HOURS)).timestamp() * 1000)
+        hero_cls = "state-blackout"
+        hero_title = "🚨 重磅美元數據鎖倉中・暫停開新單"
+        hero_sub = (
+            f"{esc_fn(ev.display_title)}（{esc_fn(ev.event_tw_str)}）— "
+            f"預計 <strong id=\"blackout-countdown\" data-unlock-ms=\"{unlock_ts_ms}\">{blackout.minutes_to_unlock} 分鐘</strong>後解除。"
+        )
+    elif new_entries:
+        if all(p.direction == "SHORT" for p in new_entries):
+            hero_cls = "state-entry-short"
+        else:
+            hero_cls = "state-entry"
+        parts = []
+        for pe in new_entries:
+            s_lbl = "ETH" if pe.symbol == bbe.ETH_SYMBOL else "BTC"
+            d_zh = "做多" if pe.direction == "LONG" else "做空"
+            dec = 2 if s_lbl == "ETH" else 1
+            parts.append(f"{s_lbl} {d_zh} @ ${pe.entry_price:,.{dec}f}")
+        hero_title = "🔥 立刻開單訊號觸發！"
+        hero_sub = " ｜ ".join(parts) + " — 請依下方進場價、止損與倉位執行。"
+    elif open_items:
+        hero_cls = "state-hold"
+        parts = []
+        for s_lbl, o, dec in open_items:
+            d_zh = "做多" if o["direction"] == "LONG" else "做空"
+            parts.append(f"{s_lbl} {d_zh}（浮動 ${o['upnl_usd']:+.2f} / {o['upnl_r']:+.2f}R）")
+        hero_title = "📌 目前持倉管理中（不重複開新單）"
+        hero_sub = " ｜ ".join(parts)
+    else:
+        hero_cls = "state-wait"
+        hero_title = "⏸️ 目前不開單・空手待機"
+        hero_sub = "BTC 與 ETH 皆未達進場門檻，下方直接列出「價格到哪裡 / 還缺哪個訊號」才會開單。"
+
+    def _dual_confirm_pills(chk: Dict[str, Any]) -> str:
+        m6_l = bool(chk.get("m6_long_48h"))
+        m6_s = bool(chk.get("m6_short_48h"))
+        ht_l = bool(chk.get("htf_long_48h"))
+        ht_s = bool(chk.get("htf_short_48h"))
+        if m6_l and m6_s:
+            m6_txt, m6_cls = "✅ 有多＋空", "is-ok"
+        elif m6_s:
+            m6_txt, m6_cls = "✅ 有空", "is-short-ok"
+        elif m6_l:
+            m6_txt, m6_cls = "✅ 有多", "is-ok"
+        else:
+            m6_txt, m6_cls = "⏳ 無", "is-miss"
+        if ht_l and ht_s:
+            ht_txt, ht_cls = "✅ 有多＋空", "is-ok"
+        elif ht_s:
+            ht_txt, ht_cls = "✅ 有空", "is-short-ok"
+        elif ht_l:
+            ht_txt, ht_cls = "✅ 有多", "is-ok"
+        else:
+            ht_txt, ht_cls = "⏳ 無", "is-miss"
+        return (
+            f'<span class="entry-zone-chip {m6_cls}">15m MACD 背離：{m6_txt}</span>'
+            f'<span class="entry-zone-chip {ht_cls}">4H 2B/1-2-3：{ht_txt}</span>'
+        )
+
+    def _slot_card(sym: str, s: bbe.BTCStateSnapshot, op: Optional[Dict[str, Any]], dec: int) -> str:
+        icon = "₿" if sym == "BTC" else "Ξ"
+        fmt = (lambda v: f"${v:,.2f}") if dec == 2 else (lambda v: f"${v:,.0f}")
+        fmt_px = (lambda v: f"${v:,.2f}") if dec == 2 else (lambda v: f"${v:,.1f}")
+        pe = s.pending_entry
+        chk = s.entry_checklist or {}
+
+        if op is not None:
+            slot_cls = "slot-hold"
+            pill_cls = "pill-hold"
+            pill_txt = f"📌 持倉中 ({'多' if op['direction']=='LONG' else '空'})"
+            tp_s = fmt_px(float(op["take_profit"])) if op.get("take_profit") else "長抱不設上限"
+            body = f"""
+            <div class="entry-mini-grid">
+              <div class="entry-mini-kv"><span>方向 / 策略</span><strong>{'做多' if op['direction']=='LONG' else '做空'} · {esc_fn(op['strategy'])}</strong></div>
+              <div class="entry-mini-kv"><span>進場價</span><strong>{fmt_px(float(op['entry_price']))}</strong></div>
+              <div class="entry-mini-kv"><span>當前止損</span><strong>{fmt_px(float(op['current_sl']))}</strong></div>
+              <div class="entry-mini-kv"><span>止盈 / 浮動損益</span><strong class="{'pos' if op['upnl_usd']>=0 else 'neg'}">{op['upnl_usd']:+.2f}$ ({op['upnl_r']:+.2f}R)</strong></div>
+            </div>
+            <div class="muted" style="font-size:0.72rem;">止盈目標：{tp_s} ｜ 已持倉中不重複開新單。</div>"""
+        elif pe is not None:
+            is_l = pe.direction == "LONG"
+            slot_cls = "slot-long" if is_l else "slot-short"
+            pill_cls = "pill-go-long" if is_l else "pill-go-short"
+            pill_txt = "🔥 立刻做多" if is_l else "🔥 立刻做空"
+            tp_s = fmt_px(pe.take_profit) if pe.take_profit else "不設上限長抱"
+            body = f"""
+            <div class="entry-mini-grid">
+              <div class="entry-mini-kv"><span>進場價 / 策略</span><strong>{fmt_px(pe.entry_price)} ({esc_fn(pe.strategy)})</strong></div>
+              <div class="entry-mini-kv"><span>初始止損</span><strong class="neg">{fmt_px(pe.initial_sl)}</strong></div>
+              <div class="entry-mini-kv"><span>止盈目標</span><strong class="pos">{tp_s}</strong></div>
+              <div class="entry-mini-kv"><span>建議倉位 / 風險</span><strong class="cyan">{pe.qty:.5f} {sym} (${pe.risk_usd:,.2f})</strong></div>
+            </div>
+            <div class="muted" style="font-size:0.72rem;">{esc_fn(pe.sl_note)}</div>"""
+        else:
+            slot_cls = ""
+            if s.action == "BLACKOUT":
+                pill_cls, pill_txt = "pill-stop", "🚨 鎖倉暫停開單"
+            elif s.action == "HOLIDAY":
+                pill_cls, pill_txt = "pill-stop", "⏸ 休市暫停開單"
+            else:
+                pill_cls, pill_txt = "pill-wait", "⏸ 目前不開單"
+
+            # Row 1: Mode & Position
+            if sym == "BTC":
+                if s.in_bf_regime:
+                    mode_txt = f"大魚{'多' if s.bf_dir==1 else '空'}燈模式"
+                    if s.bf_dir == 1 and not s.above_ema20_1d:
+                        mode_txt += "（日線在 EMA20 下方，防接飛刀禁開多）"
+                elif s.box_active and s.box_lo is not None and s.box_hi is not None:
+                    bp = s.box_pos_pct or 0.0
+                    mode_txt = (
+                        f"動態箱體 <b>Box #{s.box_id}</b>（{fmt(s.box_lo)} ～ {fmt(s.box_hi)}，寬 {s.box_width_pct:.1f}%）"
+                        f"｜目前在箱內 <strong class=\"cyan\">{bp:.0f}%</strong> 處"
+                    )
+                    if s.expectation_bias == "BEARISH":
+                        mode_txt += '｜前瞻鎖：<b class="neg num-nw">只做空</b>'
+                    elif s.expectation_bias == "BULLISH":
+                        mode_txt += '｜前瞻鎖：<b class="pos num-nw">只做多</b>'
+                else:
+                    mode_txt = f"震盪待機・目前無成型箱體（上次破箱已過 {s.days_since_last_box} 天）"
+            else:
+                if s.in_bf_regime:
+                    mode_txt = f"ETH V1 大魚{'多' if s.bf_dir==1 else '空'}燈（緊貼止損 ≤ 1.2%）"
+                    if s.bf_dir == 1 and not s.above_ema20_1d:
+                        mode_txt += "｜日線破 EMA20 禁開多"
+                elif s.expectation_bias == "BEARISH":
+                    mode_txt = "ETH V1 前瞻偏空鎖（只做空・已封鎖做多）"
+                elif s.expectation_bias == "BULLISH":
+                    mode_txt = "ETH V1 前瞻偏多鎖（只做多・已封鎖做空）"
+                else:
+                    mode_txt = "ETH V1 震盪雙向模式（固定 3R 止盈・緊貼止損）"
+
+            # Row 2: Trigger price / condition gate
+            if sym == "BTC":
+                if s.in_bf_regime:
+                    if s.bf_dir == 1 and not s.above_ema20_1d:
+                        trig_txt = f"等待日線收盤站回 EMA20（<b>{fmt(s.ema20_1d)}</b>）後，再於 4H 支撐抓 15m 背離＋放量做多。"
+                    else:
+                        trig_txt = f"大魚{'多' if s.bf_dir==1 else '空'}燈：等待 4H {'支撐' if s.bf_dir==1 else '壓力'}位出現 <b>15m MACD 背離＋放量 ≥ 1.2x</b>（原始止損 ≤ 1.2%）。"
+                elif s.box_active and s.box_lo is not None and s.box_hi is not None:
+                    cur_px = s.live_price
+                    if s.expectation_bias == "BEARISH" and chk.get("exp_bear_zone_lo") is not None:
+                        zlo = float(chk["exp_bear_zone_lo"])
+                        zhi = float(chk["exp_bear_zone_hi"])
+                        xsl = float(chk["exp_bear_sl"])
+                        diff = zlo - cur_px
+                        dist_s = f"還需漲 <b>+{fmt(diff)} (+{diff/max(cur_px,1)*100:.1f}%)</b>" if diff > 0 else "<b>已在做空區，等訊號確認</b>"
+                        trig_txt = f"<span class=\"neg\"><b>做空門檻</b></span>：價格進入上緣 35%（<b>{fmt(zlo)} ～ {fmt(zhi)}</b>）｜{dist_s}｜箱外止損預估 {fmt(xsl)}（已封鎖做多）"
+                    elif s.expectation_bias == "BULLISH" and chk.get("exp_bull_zone_hi") is not None:
+                        zlo = float(chk["exp_bull_zone_lo"])
+                        zhi = float(chk["exp_bull_zone_hi"])
+                        xsl = float(chk["exp_bull_sl"])
+                        diff = cur_px - zhi
+                        dist_s = f"還需跌 <b>-{fmt(diff)} (-{diff/max(cur_px,1)*100:.1f}%)</b>" if diff > 0 else "<b>已在做多區，等訊號確認</b>"
+                        trig_txt = f"<span class=\"pos\"><b>做多門檻</b></span>：價格進入下緣 35%（<b>{fmt(zlo)} ～ {fmt(zhi)}</b>）｜{dist_s}｜箱外止損預估 {fmt(xsl)}（已封鎖做空）"
+                    elif chk.get("short_min_px") is not None and chk.get("long_max_px") is not None:
+                        s_min = float(chk["short_min_px"])
+                        l_max = float(chk["long_max_px"])
+                        s_sl = float(chk["short_sl"])
+                        l_sl = float(chk["long_sl"])
+                        if s_min > s.box_hi:
+                            s_line = f"<span class=\"neg\">做空 ≥1.2R</span>：目前日ATR過寬，箱頂 {fmt(s.box_hi)} 仍不足 1.2R（需 > {fmt(s_min)}）"
+                        else:
+                            ds = s_min - cur_px
+                            ds_s = f"還差 +{fmt(ds)} (+{ds/max(cur_px,1)*100:.1f}%)" if ds > 0 else "已達做空價區"
+                            s_line = f"<span class=\"neg\"><b>做空門檻</b></span>：價格需 ≥ <b>{fmt(s_min)}</b>（{ds_s}｜箱外止損 {fmt(s_sl)}）"
+                        if l_max < s.box_lo:
+                            l_line = f"<span class=\"pos\">做多 ≥1.2R</span>：目前日ATR過寬，箱底 {fmt(s.box_lo)} 仍不足 1.2R（需 < {fmt(l_max)}）"
+                        else:
+                            dl = cur_px - l_max
+                            dl_s = f"還差 -{fmt(dl)} (-{dl/max(cur_px,1)*100:.1f}%)" if dl > 0 else "已達做多價區"
+                            l_line = f"<span class=\"pos\"><b>做多門檻</b></span>：價格需 ≤ <b>{fmt(l_max)}</b>（{dl_s}｜箱外止損 {fmt(l_sl)}）"
+                        trig_txt = f"<div>{s_line}</div><div style=\"margin-top:3px;\">{l_line}</div>"
+                    else:
+                        trig_txt = "等待價格來到箱體上下緣並出現 48h 雙重確認。"
+                else:
+                    trig_txt = f"等待日線橫盤 ≥ {bbe.BOX_MIN_DAYS} 天（寬度 {bbe.BOX_MIN_WIDTH_PCT:.1f}%～{bbe.BOX_MAX_WIDTH_PCT:.0f}%）成型新箱體，或大魚雷達亮燈。"
+            else:
+                if s.in_bf_regime:
+                    if s.bf_dir == 1 and not s.above_ema20_1d:
+                        trig_txt = f"等待 ETH 日線收盤站回 EMA20（<b>{fmt(s.ema20_1d)}</b>）後，再於 4H 支撐抓緊貼 15m 背離做多。"
+                    else:
+                        trig_txt = f"等待 ETH 4H {'支撐' if s.bf_dir==1 else '壓力'}出現 <b>15m MACD 背離＋放量</b>（原始止損 ≤ 1.2%）。"
+                elif s.expectation_bias in ("BEARISH", "BULLISH"):
+                    side_zh = "做空" if s.expectation_bias == "BEARISH" else "做多"
+                    trig_txt = f"等待 ETH 4H 關鍵位出現 <b>{side_zh}方向緊貼 15m 背離（止損 ≤ 1.2%）</b>或 48h 雙重確認。"
+                else:
+                    trig_txt = "等待 48h 內同時出現 <b>15m MACD 背離 ＋ 4H 2B/1-2-3</b> 雙重確認（固定 3R）。"
+
+            # Row 3: 48h confirmation lights (when not in Big Fish mode)
+            if not s.in_bf_regime and (sym == "ETH" or s.box_active):
+                confirm_lbl = (
+                    "③ 48 小時訊號進度（偏鎖中：緊貼 15m 背離或雙重確認皆可）"
+                    if s.expectation_bias in ("BEARISH", "BULLISH")
+                    else "③ 48 小時雙重確認進度（兩個都要亮同方向才開單）"
+                )
+                confirm_row = f"""
+                <div class="entry-cond-row">
+                  <span class="entry-cond-lbl">{confirm_lbl}</span>
+                  <div>{_dual_confirm_pills(chk)}</div>
+                </div>"""
+            else:
+                confirm_row = ""
+
+            body = f"""
+            <div class="entry-cond-list">
+              <div class="entry-cond-row"><span class="entry-cond-lbl">① 目前模式與位置</span>{mode_txt}</div>
+              <div class="entry-cond-row"><span class="entry-cond-lbl">② 什麼時候才開單？（觸發門檻）</span>{trig_txt}</div>
+              {confirm_row}
+            </div>"""
+
+        return f"""
+        <div class="entry-slot {slot_cls}">
+          <div class="entry-slot-top">
+            <div class="entry-sym-line">
+              <span class="entry-sym">{icon} {sym}</span>
+              <span class="entry-live-px" data-live-px="{sym}">{fmt_px(s.live_price)}</span>
+              <span class="live-chg muted" data-live-chg="{sym}">15m 收盤</span>
+            </div>
+            <span class="entry-action-pill {pill_cls}">{pill_txt}</span>
+          </div>
+          {body}
+        </div>"""
+
+    btc_slot = _slot_card("BTC", snap, btc_op, 1)
+    eth_slot = _slot_card("ETH", eth_snap, eth_op, 2)
+
+    return f"""
+    <section class="entry-hero {hero_cls}" id="top-entry-hero" aria-label="即時開單決策雷達">
+      <div class="entry-hero-head">
+        <div>
+          <div class="entry-hero-title">{hero_title}</div>
+          <div class="entry-hero-sub">{hero_sub}</div>
+        </div>
+        <div class="entry-quick-links">
+          <a class="btn" href="#sig-card-BTC">↓ BTC 箱體細節</a>
+          <a class="btn" href="#sig-card-ETH">↓ ETH 引擎細節</a>
+          <button type="button" class="btn" onclick="switchTab('ledger', true)">↓ 實盤帳本</button>
+        </div>
+      </div>
+      <div class="entry-hero-grid">
+        {btc_slot}
+        {eth_slot}
+      </div>
+    </section>
+    """
+
+
 def generate_html_report(
     now_utc: datetime,
     snap: bbe.BTCStateSnapshot,
@@ -411,45 +675,10 @@ def generate_html_report(
     eth_latest_bar_tw = fmt_tw(eth_snap.last_bar_close_utc)
     gear_txt, gear_cls = _gear_zh(snap.gear_code)
 
-    # Top callout banner (combined BTC + ETH status)
+    # Top Entry Decision Box (replaces single-line callout)
     btc_op = btc_stats["open_pos"]
     eth_op = eth_stats["open_pos"]
-    new_entries = [p for p in (snap.pending_entry, eth_snap.pending_entry) if p is not None]
-    open_items = [(s, o, d) for s, o, d in (("BTC", btc_op, 1), ("ETH", eth_op, 2)) if o is not None]
-    if blackout.is_blackout and blackout.active_event:
-        ev = blackout.active_event
-        unlock_ts_ms = int((ev.event_utc + timedelta(hours=BLACKOUT_AFTER_HOURS)).timestamp() * 1000)
-        action_banner_cls = "callout-blackout"
-        action_banner_html = (
-            f"🚨 <strong>重磅美元數據鎖倉生效中：</strong>{esc(ev.display_title)}（{esc(ev.event_tw_str)}）— BTC / ETH 暫停開新單，"
-            f"預計 <strong id=\"blackout-countdown\" data-unlock-ms=\"{unlock_ts_ms}\">{blackout.minutes_to_unlock} 分鐘</strong>後解除。"
-        )
-    elif new_entries:
-        parts = []
-        for pe in new_entries:
-            d_zh = "做多" if pe.direction == "LONG" else "做空"
-            s_lbl = "ETH" if pe.symbol == bbe.ETH_SYMBOL else "BTC"
-            px_s = f"${pe.entry_price:,.2f}" if s_lbl == "ETH" else f"${pe.entry_price:,.1f}"
-            sl_s = f"${pe.initial_sl:,.2f}" if s_lbl == "ETH" else f"${pe.initial_sl:,.1f}"
-            parts.append(f"{s_lbl} {d_zh} @ <strong>{px_s}</strong>（止損 {sl_s} · 風險 {pe.risk_pct*100:.1f}% = ${pe.risk_usd:,.2f}）")
-        action_banner_cls = "callout-action"
-        action_banner_html = f"🎯 <strong>新進場訊號：</strong>" + " ｜ ".join(parts)
-    elif open_items:
-        parts = []
-        for s_lbl, o, dec in open_items:
-            d_zh = "做多" if o["direction"] == "LONG" else "做空"
-            px_s = f"${float(o['entry_price']):,.{dec}f}"
-            sl_s = f"${float(o['current_sl']):,.{dec}f}"
-            parts.append(f"{s_lbl} {d_zh} @ {px_s}（止損 {sl_s} · 浮動 <strong>${o['upnl_usd']:+.2f} / {o['upnl_r']:+.2f}R</strong>）")
-        action_banner_cls = "callout-hold"
-        action_banner_html = f"📌 <strong>目前持倉管理中：</strong>" + " ｜ ".join(parts)
-    else:
-        action_banner_cls = "callout-idle"
-        action_banner_html = (
-            f"⏸️ <strong>目前 BTC / ETH 皆無持倉、無新進場訊號</strong>｜"
-            f"<strong>BTC：</strong>{esc(snap.action_reason)} ｜ "
-            f"<strong>ETH：</strong>{esc(eth_snap.action_reason)}"
-        )
+    top_entry_hero_html = _render_top_entry_hero_html(snap, eth_snap, btc_stats, eth_stats, blackout, esc)
 
     # Original top macro diff & next event forecast cards (red/green BTC light chart removed as requested)
     top_macro_diff_html = qx.render_top_macro_diff_card_html(
@@ -604,17 +833,27 @@ def generate_html_report(
         </div>"""
 
     recent_boxes_rows = "".join(
-        f"<tr><td>Box #{b['id']}</td><td>{esc(b['start'])} ～ {esc(b['end'])}</td><td>{b['days']} 天</td>"
-        f"<td>${b['lo']:,.0f} ～ ${b['hi']:,.0f}</td><td>{b['width_pct']:.1f}%</td>"
-        f"<td><span class=\"badge {'badge-green' if b['break_dir']=='ACTIVE' else ('badge-blue' if b['break_dir']=='UP' else 'badge-red')}\">{'進行中' if b['break_dir']=='ACTIVE' else ('向上突破' if b['break_dir']=='UP' else '向下跌破')}</span></td></tr>"
+        f"<tr>"
+        f"<td data-label=\"編號\"><strong>Box #{b['id']}</strong></td>"
+        f"<td data-label=\"起訖日\" class=\"num-nw\">{esc(b['start'])} ～ {esc(b['end'])}</td>"
+        f"<td data-label=\"天數\">{b['days']} 天</td>"
+        f"<td data-label=\"下緣～上緣\" class=\"num-nw\">${b['lo']:,.0f} ～ ${b['hi']:,.0f}</td>"
+        f"<td data-label=\"寬度\">{b['width_pct']:.1f}%</td>"
+        f"<td data-label=\"狀態\"><span class=\"badge {'badge-green' if b['break_dir']=='ACTIVE' else ('badge-blue' if b['break_dir']=='UP' else 'badge-red')}\">{'進行中' if b['break_dir']=='ACTIVE' else ('向上突破' if b['break_dir']=='UP' else '向下跌破')}</span></td>"
+        f"</tr>"
         for b in reversed(snap.recent_boxes)
     )
     recent_sig_rows = "".join(
-        f"<tr><td>{esc(s['time_tw'])}</td><td>{esc(s['type'])}</td>"
-        f"<td><span class=\"badge {'badge-green' if s['dir']=='LONG' else 'badge-red'}\">{'做多' if s['dir']=='LONG' else '做空'}</span></td>"
-        f"<td>${s['price']:,.1f}</td><td>${s['orig_sl']:,.1f} ({s['sl_pct']:.2f}%)</td></tr>"
+        f"<tr>"
+        f"<td data-label=\"時間 (UTC+8)\" class=\"num-nw\">{esc(s['time_tw'])}</td>"
+        f"<td data-label=\"類型\">{esc(s['type'])}</td>"
+        f"<td data-label=\"方向\"><span class=\"badge {'badge-green' if s['dir']=='LONG' else 'badge-red'}\">{'做多' if s['dir']=='LONG' else '做空'}</span></td>"
+        f"<td data-label=\"價格\" class=\"num-nw\">${s['price']:,.1f}</td>"
+        f"<td data-label=\"原始15m止損\" class=\"num-nw\">${s['orig_sl']:,.1f} ({s['sl_pct']:.2f}%)</td>"
+        f"<td data-label=\"過濾結果（是否開單）\" class=\"span-2\"><span class=\"badge {esc(s.get('status_cls', 'badge-slate'))}\">{esc(s.get('status', '未進場：參考訊號'))}</span></td>"
+        f"</tr>"
         for s in snap.recent_signals
-    ) or '<tr><td colspan="5" class="muted" style="text-align:center;">近 48 小時無訊號</td></tr>'
+    ) or '<tr><td colspan="6" class="muted" style="text-align:center;">近 48 小時無訊號</td></tr>'
 
     # Position detail & Forward expectation bias panels
     pos_detail = _render_pos_detail_html("BTC", btc_op, snap.pending_entry, 1, esc)
@@ -644,18 +883,18 @@ def generate_html_report(
       {pos_detail}
       {box_block}
       {f'<div style="margin-top:8px;">{btc_cat_inline}</div>' if btc_cat_inline else ''}
-      <div class="grid-2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:12px;">
+      <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
         <div class="table-wrap">
-          <div class="muted" style="font-size:0.76rem;margin-bottom:4px;"><strong>最近 6 個動態平移箱體紀錄</strong></div>
-          <table>
+          <div class="muted" style="font-size:0.78rem;margin-bottom:6px;padding:8px 10px 0;"><strong>最近 6 個動態平移箱體紀錄</strong></div>
+          <table class="resp-table">
             <thead><tr><th>編號</th><th>起訖日</th><th>天數</th><th>下緣～上緣</th><th>寬度</th><th>狀態</th></tr></thead>
             <tbody>{recent_boxes_rows}</tbody>
           </table>
         </div>
         <div class="table-wrap">
-          <div class="muted" style="font-size:0.76rem;margin-bottom:4px;"><strong>近 48 小時 BTC 原始訊號</strong></div>
-          <table>
-            <thead><tr><th>時間 (UTC+8)</th><th>類型</th><th>方向</th><th>價格</th><th>原始15m止損</th></tr></thead>
+          <div class="muted" style="font-size:0.78rem;margin-bottom:6px;padding:8px 10px 0;"><strong>近 48 小時 BTC 原始技術訊號（未過濾原料・不代表實際開單）</strong></div>
+          <table class="resp-table">
+            <thead><tr><th>時間 (UTC+8)</th><th>類型</th><th>方向</th><th>價格</th><th>原始15m止損</th><th>過濾結果（是否開單）</th></tr></thead>
             <tbody>{recent_sig_rows}</tbody>
           </table>
         </div>
@@ -669,11 +908,16 @@ def generate_html_report(
     eth_ema_cls = "pos" if eth_snap.above_ema20_1d else "neg"
     eth_ema_txt = "站上 EMA20（可開 BF_LONG）" if eth_snap.above_ema20_1d else "跌破 EMA20（防接飛刀，禁開 BF_LONG）"
     eth_sig_rows = "".join(
-        f"<tr><td>{esc(s['time_tw'])}</td><td>{esc(s['type'])}</td>"
-        f"<td><span class=\"badge {'badge-green' if s['dir']=='LONG' else 'badge-red'}\">{'做多' if s['dir']=='LONG' else '做空'}</span></td>"
-        f"<td>${s['price']:,.2f}</td><td>${s['orig_sl']:,.2f} ({s['sl_pct']:.2f}%)</td></tr>"
+        f"<tr>"
+        f"<td data-label=\"時間 (UTC+8)\" class=\"num-nw\">{esc(s['time_tw'])}</td>"
+        f"<td data-label=\"類型\">{esc(s['type'])}</td>"
+        f"<td data-label=\"方向\"><span class=\"badge {'badge-green' if s['dir']=='LONG' else 'badge-red'}\">{'做多' if s['dir']=='LONG' else '做空'}</span></td>"
+        f"<td data-label=\"價格\" class=\"num-nw\">${s['price']:,.2f}</td>"
+        f"<td data-label=\"原始15m止損\" class=\"num-nw\">${s['orig_sl']:,.2f} ({s['sl_pct']:.2f}%)</td>"
+        f"<td data-label=\"過濾結果（是否開單）\" class=\"span-2\"><span class=\"badge {esc(s.get('status_cls', 'badge-slate'))}\">{esc(s.get('status', '未進場：參考訊號'))}</span></td>"
+        f"</tr>"
         for s in eth_snap.recent_signals
-    ) or '<tr><td colspan="5" class="muted" style="text-align:center;">近 48 小時無訊號</td></tr>'
+    ) or '<tr><td colspan="6" class="muted" style="text-align:center;">近 48 小時無訊號</td></tr>'
     eth_main_card_html = f"""
     <div class="card" id="sig-card-ETH" data-symbol="ETH" data-inst="ETHUSDT" style="margin-bottom:14px;border-color:rgba(167,139,250,0.45);">
       <div class="card-top" style="flex-wrap:wrap;gap:8px;">
@@ -699,9 +943,9 @@ def generate_html_report(
       </div>
       {f'<div style="margin-top:8px;">{eth_cat_inline}</div>' if eth_cat_inline else ''}
       <div class="table-wrap" style="margin-top:12px;">
-        <div class="muted" style="font-size:0.76rem;margin-bottom:4px;"><strong>近 48 小時 ETH 原始訊號</strong></div>
-        <table>
-          <thead><tr><th>時間 (UTC+8)</th><th>類型</th><th>方向</th><th>價格</th><th>原始15m止損</th></tr></thead>
+        <div class="muted" style="font-size:0.78rem;margin-bottom:6px;padding:8px 10px 0;"><strong>近 48 小時 ETH 原始技術訊號（未過濾原料・不代表實際開單）</strong></div>
+        <table class="resp-table">
+          <thead><tr><th>時間 (UTC+8)</th><th>類型</th><th>方向</th><th>價格</th><th>原始15m止損</th><th>過濾結果（是否開單）</th></tr></thead>
           <tbody>{eth_sig_rows}</tbody>
         </table>
       </div>
@@ -726,16 +970,16 @@ def generate_html_report(
         cum_s = f"${float(r['cum_pnl_usd']):+.2f}" if r.get("cum_pnl_usd") else "—"
         ledger_body_parts.append(
             f'<tr data-status="{esc(st)}">'
-            f'<td><span class="badge {st_cls}">{"持倉中" if st=="OPEN" else "已結算"}</span></td>'
-            f'<td><strong>{esc(row_sym)}</strong> <span class="badge {d_cls}">{d_zh}</span> <span class="muted">{esc(r.get("gear",""))}</span></td>'
-            f'<td>{esc(r.get("entry_time_tw",""))}</td>'
-            f'<td>${float(r.get("entry_price") or 0):,.{dec}f}</td>'
-            f'<td>${float(r.get("current_sl") or 0):,.{dec}f} <span class="muted">({tp_s})</span></td>'
-            f'<td>{esc(r.get("exit_time_tw","") or "—")}</td>'
-            f'<td>{ex_px_s}</td>'
-            f'<td>{fee_s}</td>'
-            f'<td>{pnl_html}</td>'
-            f'<td>{cum_s}</td>'
+            f'<td data-label="狀態"><span class="badge {st_cls}">{"持倉中" if st=="OPEN" else "已結算"}</span></td>'
+            f'<td data-label="幣種 / 方向" class="span-2"><strong>{esc(row_sym)}</strong> <span class="badge {d_cls}">{d_zh}</span> <span class="muted">{esc(r.get("gear",""))}</span></td>'
+            f'<td data-label="進場時間 (UTC+8)" class="num-nw">{esc(r.get("entry_time_tw",""))}</td>'
+            f'<td data-label="進場價" class="num-nw">${float(r.get("entry_price") or 0):,.{dec}f}</td>'
+            f'<td data-label="當前止損 (止盈)" class="num-nw">${float(r.get("current_sl") or 0):,.{dec}f} <span class="muted">({tp_s})</span></td>'
+            f'<td data-label="出場時間 (UTC+8)" class="num-nw">{esc(r.get("exit_time_tw","") or "—")}</td>'
+            f'<td data-label="出場價" class="num-nw">{ex_px_s}</td>'
+            f'<td data-label="手續費" class="num-nw">{fee_s}</td>'
+            f'<td data-label="單筆淨損益 (R)" class="num-nw">{pnl_html}</td>'
+            f'<td data-label="累計淨損益" class="num-nw">{cum_s}</td>'
             f'</tr>'
         )
     ledger_body = "\n".join(ledger_body_parts) or '<tr><td colspan="10" class="muted" style="text-align:center;padding:18px;">尚無 BTC / ETH 新開倉紀錄（獨立 50/50 子帳本：BTC 動態平移箱體 ＋ ETH 舊版 V1）</td></tr>'
@@ -777,7 +1021,7 @@ def generate_html_report(
   </style>
 </head>
 <body>
-  <div class="container">
+  <div class="wrap">
     <header>
       <div>
         <h1>📊 華爾街總經 × BTC＋ETH 雙引擎量化戰報 v3</h1>
@@ -793,7 +1037,7 @@ def generate_html_report(
       </div>
     </header>
 
-    <div class="callout {action_banner_cls}">{action_banner_html}</div>
+    {top_entry_hero_html}
 
     {top_macro_diff_html}
 
