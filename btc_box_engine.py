@@ -75,6 +75,7 @@ BOX_IMPULSE_BODY_PCT = 4.5
 BOX_CHOP_SL_ATR_BUF = 0.25
 BOX_CHOP_TP_INSET = 0.10
 BOX_CHOP_MIN_RR = 1.2
+BOX_FAST15M_EDGE_ZONE = float(os.getenv("BOX_FAST15M_EDGE_ZONE", "0.20"))
 BF_BOX_SL_PCT_BUF = 0.005   # 0.5% outside dynamic box
 BF_MAX_RAW_SL_PCT = 0.012   # 1.2% raw 15m stop cap for BF_A12
 BF_BE_R = 2.0
@@ -1300,12 +1301,25 @@ def evaluate_btc_state(
                 htf_at_b = [e for e in chop_htf if e.bar_index == b]
                 m6_at_b = [e for e in chop_m6 if e.bar_index == b]
                 cand: Optional[SignalEvent] = None
+                is_fast_edge = False
                 if htf_at_b and len({e.direction for e in htf_at_b}) == 1:
                     e_h = next((e for e in htf_at_b if "2B" in e.signal_type), htf_at_b[0])
                     if e_h.direction in m6_recent_dirs_b:
                         cand = e_h
                 elif m6_at_b and any(h.direction == m6_at_b[-1].direction for h in chop_htf if w_lo_b <= h.bar_index <= b):
                     cand = m6_at_b[-1]
+
+                if cand is None and BOX_FAST15M_EDGE_ZONE > 0.0 and m6_at_b and bw > 0.0:
+                    m6_c = m6_at_b[-1]
+                    if (m6_c.risk_dist / max(m6_c.entry_price, 1e-9)) <= BF_MAX_RAW_SL_PCT:
+                        sig_pos_frac = (m6_c.entry_price - cur_lo) / bw
+                        in_fast_edge = (
+                            (m6_c.direction == -1 and sig_pos_frac >= 1.0 - BOX_FAST15M_EDGE_ZONE)
+                            or (m6_c.direction == 1 and sig_pos_frac <= BOX_FAST15M_EDGE_ZONE)
+                        )
+                        if in_fast_edge:
+                            cand = m6_c
+                            is_fast_edge = True
 
                 if cand is None:
                     continue
@@ -1314,7 +1328,7 @@ def evaluate_btc_state(
                 d_str = "LONG" if d == 1 else "SHORT"
                 is_catchup = b < t_last
                 sig_ts_ms = int(idx15[b].to_pydatetime().timestamp() * 1000)
-                sig_id = f"BTC_{sig_ts_ms}_BOX_{d_str}"
+                sig_id = f"BTC_{sig_ts_ms}_BOXFAST_{d_str}" if is_fast_edge else f"BTC_{sig_ts_ms}_BOX_{d_str}"
                 if sig_id in used_ids:
                     if is_catchup:
                         catchup_reject_reasons[b] = "已進場過"
@@ -1344,14 +1358,22 @@ def evaluate_btc_state(
                             if is_catchup else ""
                         )
                         action = d_str
-                        reason = f"動態箱體 Box #{cur_bid} 觸發雙重確認 {d_str}（賺賠比 {rr:.2f}R ≥ 1.2R）。{cu_suffix}"
+                        edge_pct_i = int(round(BOX_FAST15M_EDGE_ZONE * 100.0))
+                        if is_fast_edge:
+                            strat_name = "CHOP_EDGE20_15M"
+                            reason = f"動態箱體 Box #{cur_bid} 箱緣 {edge_pct_i}% 快攻觸發 {d_str}（15m 緊貼背離 ≤1.2% 免等 4H・賺賠比 {rr:.2f}R ≥ 1.2R）。{cu_suffix}"
+                            sl_note_s = f"箱緣 {edge_pct_i}% 快攻・箱體外 0.25×日ATR（Box #{cur_bid}）{cu_suffix}"
+                        else:
+                            strat_name = "CHOP_METHOD_C"
+                            reason = f"動態箱體 Box #{cur_bid} 觸發雙重確認 {d_str}（賺賠比 {rr:.2f}R ≥ 1.2R）。{cu_suffix}"
+                            sl_note_s = f"箱體外 0.25×日ATR（Box #{cur_bid}）{cu_suffix}"
                         pending_sig_bar_idx = b
                         pending = PendingEntry(
                             signal_id=sig_id,
                             entry_ts_ms=ts_ms,
                             entry_time_utc=last_bar_close,
                             gear="CHOP_BOX",
-                            strategy="CHOP_METHOD_C",
+                            strategy=strat_name,
                             direction=d_str,
                             entry_box_id=cur_bid,
                             entry_price=entry,
@@ -1363,7 +1385,7 @@ def evaluate_btc_state(
                             leverage=eff_lev,
                             risk_usd=risk_usd,
                             rr_ratio=rr,
-                            sl_note=f"箱體外 0.25×日ATR（Box #{cur_bid}）{cu_suffix}",
+                            sl_note=sl_note_s,
                         )
                         break
                 else:
@@ -1376,7 +1398,11 @@ def evaluate_btc_state(
                 if last_chop_rr_skip is not None:
                     reason = f"箱體訊號賠率僅 {last_chop_rr_skip:.2f}R < 1.2R（進場位置太靠近箱子中間），自動跳過。"
                 else:
-                    reason = f"動態箱體 Box #{cur_bid} 成型中，等待 48h 內同時出現 15m MACD 背離＋4H 2B/1-2-3 雙重確認。"
+                    edge_pct_i = int(round(BOX_FAST15M_EDGE_ZONE * 100.0))
+                    reason = (
+                        f"動態箱體 Box #{cur_bid} 成型中，等待 48h 內同時出現 15m MACD 背離＋4H 2B/1-2-3 雙重確認"
+                        f"（或箱體上下緣 {edge_pct_i}% 內出現緊貼 15m MACD 背離 ≤1.2% 免等 4H 快攻）。"
+                    )
     else:
         if exp_bias == "BEARISH":
             reason = (
@@ -1454,7 +1480,17 @@ def evaluate_btc_state(
                 if e.signal_type == "MTF_15M_DIV":
                     has_pair = any(h.direction == d_e and w_lo <= h.bar_index <= e.bar_index for h in chop_htf)
                     if not has_pair:
-                        reasons_e.append("缺4H確認")
+                        pos_frac_e = (e.entry_price - cur_lo) / bw_e
+                        fast_edge_ok = (
+                            BOX_FAST15M_EDGE_ZONE > 0.0
+                            and (e.risk_dist / max(e.entry_price, 1e-9)) <= BF_MAX_RAW_SL_PCT
+                            and (
+                                (d_e == -1 and pos_frac_e >= 1.0 - BOX_FAST15M_EDGE_ZONE)
+                                or (d_e == 1 and pos_frac_e <= BOX_FAST15M_EDGE_ZONE)
+                            )
+                        )
+                        if not fast_edge_ok:
+                            reasons_e.append("缺4H確認")
                 else:
                     has_pair = any(m.direction == d_e and w_lo <= m.bar_index <= e.bar_index for m in chop_m6)
                     if not has_pair:
@@ -1517,6 +1553,9 @@ def evaluate_btc_state(
             "exp_bull_zone_lo": float(cur_lo),
             "exp_bull_zone_hi": float(cur_lo + EXP_BOX_EDGE_ZONE * bw_c),
             "exp_bull_sl": float(cur_lo * (1.0 - BF_BOX_SL_PCT_BUF)),
+            "fast_short_px": float(cur_lo + (1.0 - BOX_FAST15M_EDGE_ZONE) * bw_c),
+            "fast_long_px": float(cur_lo + BOX_FAST15M_EDGE_ZONE * bw_c),
+            "fast_edge_pct": float(BOX_FAST15M_EDGE_ZONE * 100.0),
         })
 
     return BTCStateSnapshot(

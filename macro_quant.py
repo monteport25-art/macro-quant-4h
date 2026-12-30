@@ -576,7 +576,17 @@ def _render_top_entry_hero_html(
                             dl = cur_px - l_max
                             dl_s = f"還差 -{fmt(dl)} (-{dl/max(cur_px,1)*100:.1f}%)" if dl > 0 else "已達做多價區"
                             l_line = f"<span class=\"pos\"><b>做多門檻</b></span>：價格需 ≤ <b>{fmt(l_max)}</b>（{dl_s}｜箱外止損 {fmt(l_sl)}）"
-                        trig_txt = f"<div>{s_line}</div><div style=\"margin-top:3px;\">{l_line}</div>"
+                        fast_line = ""
+                        if chk.get("fast_short_px") is not None and chk.get("fast_long_px") is not None and chk.get("fast_edge_pct"):
+                            fe_pct = int(round(float(chk["fast_edge_pct"])))
+                            fs_px = float(chk["fast_short_px"])
+                            fl_px = float(chk["fast_long_px"])
+                            fast_line = (
+                                f'<div class="muted" style="margin-top:4px;font-size:0.75rem;">'
+                                f'⚡ 箱緣 {fe_pct}% 快攻（免等 4H，需 15m 緊貼背離 ≤1.2%）：'
+                                f'空 ≥ <b>{fmt(fs_px)}</b> ｜ 多 ≤ <b>{fmt(fl_px)}</b></div>'
+                            )
+                        trig_txt = f"<div>{s_line}</div><div style=\"margin-top:3px;\">{l_line}</div>{fast_line}"
                     else:
                         trig_txt = "等待價格來到箱體上下緣並出現 48h 雙重確認。"
                 else:
@@ -595,11 +605,12 @@ def _render_top_entry_hero_html(
 
             # Row 3: 48h confirmation lights (when not in Big Fish mode)
             if not s.in_bf_regime and (sym == "ETH" or s.box_active):
-                confirm_lbl = (
-                    "③ 48 小時訊號進度（偏鎖中：緊貼 15m 背離或雙重確認皆可）"
-                    if s.expectation_bias in ("BEARISH", "BULLISH")
-                    else "③ 48 小時雙重確認進度（兩個都要亮同方向才開單）"
-                )
+                if s.expectation_bias in ("BEARISH", "BULLISH"):
+                    confirm_lbl = "③ 48 小時訊號進度（偏鎖中：緊貼 15m 背離或雙重確認皆可）"
+                elif sym == "BTC" and s.box_active and chk.get("fast_edge_pct"):
+                    confirm_lbl = f"③ 48 小時確認進度（箱內須雙重確認；上下緣 {int(round(float(chk['fast_edge_pct'])))}% 緊貼 15m 背離免等 4H）"
+                else:
+                    confirm_lbl = "③ 48 小時雙重確認進度（兩個都要亮同方向才開單）"
                 confirm_row = f"""
                 <div class="entry-cond-row">
                   <span class="entry-cond-lbl">{confirm_lbl}</span>
