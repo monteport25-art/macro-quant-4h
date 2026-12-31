@@ -78,6 +78,10 @@ BOX_CHOP_SL_ATR_BUF = 0.25
 BOX_CHOP_TP_INSET = 0.10
 BOX_CHOP_MIN_RR = 1.2
 BOX_FAST15M_EDGE_ZONE = float(os.getenv("BOX_FAST15M_EDGE_ZONE", "0.20"))
+CHOP_SPLIT_TP_ENABLED = os.getenv("CHOP_SPLIT_TP_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+CHOP_SPLIT_TP_RATIO = float(os.getenv("CHOP_SPLIT_TP_RATIO", "0.50"))
+CHOP_SPLIT_MACRO_ALIGNED = os.getenv("CHOP_SPLIT_MACRO_ALIGNED", "1").strip().lower() not in ("0", "false", "no", "off")
+CHOP_RUNNER_TRAIL_ATR_MULT = float(os.getenv("CHOP_RUNNER_TRAIL_ATR_MULT", "3.5"))
 BF_BOX_SL_PCT_BUF = 0.005   # 0.5% outside dynamic box
 BF_MAX_RAW_SL_PCT = 0.012   # 1.2% raw 15m stop cap for BF_A12
 BF_BE_R = 2.0
@@ -119,6 +123,10 @@ LEDGER_COLUMNS = [
     "realized_r",
     "cum_pnl_usd",
     "last_updated_tw",
+    "tp_done",
+    "partial_ts_ms",
+    "partial_pnl_usd",
+    "partial_fee_usd",
     "notes",
 ]
 
@@ -499,6 +507,55 @@ def align_radar_to_index(
     return bfl, bfs
 
 
+def align_macro_regime_to_15m(
+    bar_index_utc: pd.DatetimeIndex,
+    macro_daily: Optional[pd.DataFrame],
+) -> np.ndarray:
+    """Strictly causal alignment of effective (lag-1) macro regime to 15m bars via NY trading date."""
+    n = len(bar_index_utc)
+    out = np.full(n, "NEUTRAL", dtype=object)
+    if n == 0 or macro_daily is None or len(macro_daily) == 0:
+        return out
+    col = "regime_lag1" if "regime_lag1" in macro_daily.columns else ("macro_regime" if "macro_regime" in macro_daily.columns else "")
+    if not col:
+        return out
+
+    idx_m = pd.DatetimeIndex(macro_daily.index)
+    if idx_m.tz is not None:
+        idx_m = idx_m.tz_convert(NY_TZ_NAME).tz_localize(None)
+    idx_m = idx_m.normalize()
+    order = np.argsort(idx_m.as_unit("ns").asi8)
+    mac_ns = idx_m.as_unit("ns").asi8[order]
+    vals_raw = macro_daily[col].to_numpy()[order]
+
+    eff_ny_date = (
+        (bar_index_utc + pd.Timedelta(minutes=15)).tz_convert(NY_TZ_NAME) - pd.Timedelta(hours=1)
+    ).tz_localize(None).normalize()
+    eff_ns = pd.DatetimeIndex(eff_ny_date).as_unit("ns").asi8
+    pos = np.searchsorted(mac_ns, eff_ns, side="right") - 1
+    for i in range(n):
+        p = int(pos[i])
+        if p >= 0:
+            v = vals_raw[p]
+            if v is not None and not (isinstance(v, float) and math.isnan(v)):
+                s = str(v).strip().upper()
+                if s in ("RISK_ON", "RISK_OFF", "NEUTRAL"):
+                    out[i] = s
+    return out
+
+
+def should_split_chop_tp(direction: int, macro_regime: str) -> bool:
+    """Return True if a BTC CHOP_BOX TP hit should bank partial profit and trail the runner."""
+    if not CHOP_SPLIT_TP_ENABLED or not (0.0 < CHOP_SPLIT_TP_RATIO < 1.0):
+        return False
+    if not CHOP_SPLIT_MACRO_ALIGNED:
+        return True
+    reg = (macro_regime or "NEUTRAL").strip().upper()
+    if (direction == 1 and reg == "RISK_OFF") or (direction == -1 and reg == "RISK_ON"):
+        return False
+    return True
+
+
 def align_daily_atr_to_bars(bar_idx: pd.DatetimeIndex, bar_dur: pd.Timedelta, df_1d: pd.DataFrame) -> np.ndarray:
     a1 = compute_wilder_atr(
         df_1d["high"].to_numpy(dtype=np.float64),
@@ -810,6 +867,7 @@ class PendingEntry:
     rr_ratio: Optional[float]
     sl_note: str
     symbol: str = SYMBOL
+    replaces_open_reason: str = ""
 
 
 @dataclass
@@ -844,6 +902,8 @@ class BTCStateSnapshot:
     box_act_15m: np.ndarray = field(default_factory=lambda: np.array([], dtype=bool))
     box_id_15m: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.int64))
     atr_1d_15m: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    macro_regime_15m: np.ndarray = field(default_factory=lambda: np.array([], dtype=object))
+    macro_regime: str = "NEUTRAL"
     expectation_bias: str = "NEUTRAL"        # "BEARISH" | "BULLISH" | "NEUTRAL"
     expectation_votes: str = ""
     expectation_mode_label: str = ""
@@ -1089,11 +1149,15 @@ def evaluate_btc_state(
     open_pos_dir: str = "",
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     existing_signal_ids: Optional[Set[str]] = None,
+    open_pos_gear: str = "",
+    open_pos_tp_done: bool = False,
+    macro_daily: Optional[pd.DataFrame] = None,
 ) -> BTCStateSnapshot:
     idx15 = df_15m.index
     bfl15, bfs15 = align_radar_to_index(idx15, pd.Timedelta(minutes=15), radar_daily, override_mode)
     ab15 = align_1d_above_ema(idx15, pd.Timedelta(minutes=15), df_1d, 20)
     atr1d_15 = align_daily_atr_to_bars(idx15, pd.Timedelta(minutes=15), df_1d)
+    mac_reg_15m = align_macro_regime_to_15m(idx15, macro_daily)
 
     act1d, hi1d, lo1d, id1d, raw_box_logs = detect_shifting_boxes_1d(df_1d)
     box_logs = [dict(b) for b in raw_box_logs]
@@ -1105,6 +1169,8 @@ def evaluate_btc_state(
     last_close = float(df_15m["close"].iloc[t_last])
     live_price = float(active_15m["close"]) if active_15m else last_close
     last_a1d = float(atr1d_15[t_last]) if math.isfinite(atr1d_15[t_last]) else float(last_close * 0.04)
+    cur_mac_reg = str(mac_reg_15m[t_last]) if len(mac_reg_15m) > 0 else "NEUTRAL"
+    is_chop_runner_open = bool(has_open_pos and open_pos_gear == "CHOP_BOX" and open_pos_tp_done)
 
     c1_arr = df_1d["close"].to_numpy(dtype=np.float64)
     ema20_arr = compute_ema(c1_arr, 20)
@@ -1212,16 +1278,17 @@ def evaluate_btc_state(
     action = "WAIT"
     reason = ""
 
-    if has_open_pos:
+    if has_open_pos and not is_chop_runner_open:
         action = "HOLD"
         reason = f"目前持有 BTC {open_pos_dir} 倉位，嚴格依照止損／破箱保本／移動止損規則管理中。"
     elif is_blackout:
-        action = "BLACKOUT"
+        action = "HOLD" if is_chop_runner_open else "BLACKOUT"
         reason = "重磅美元數據鎖倉中（公布前 2 小時～後 1 小時），暫停開新單以避開亂插針。"
     elif is_hol:
-        action = "HOLIDAY"
+        action = "HOLD" if is_chop_runner_open else "HOLIDAY"
         reason = "聖誕／元旦美股休市低流動性期間，暫停開新單以避開假突破。"
     elif not is_fresh_bar:
+        action = "HOLD" if is_chop_runner_open else "WAIT"
         reason = f"最新已收盤 15m K 線距今 {bar_age_min:.0f} 分鐘（超過 {MAX_ENTRY_BAR_AGE_MIN:.0f} 分鐘新鮮度），僅供參考不追單。"
     elif in_bf:
         bf_cands = [e for e in bf_a12 if catchup_lo <= e.bar_index <= t_last]
@@ -1269,8 +1336,9 @@ def evaluate_btc_state(
                     f"（安全網補抓：距原訊號 {(t_last - cand_bf.bar_index) * 15}m，偏離 {adv_pct*100:+.2f}%）"
                     if is_catchup else ""
                 )
+                yield_suffix = "（順勢尾倉自動讓位給 6% 大魚）" if is_chop_runner_open else ""
                 action = d_str
-                reason = f"觸發大魚 {d_str} 訊號（4H 壓力/支撐＋15m 背離＋放量≥1.2x），100% 長抱不設止盈。{cu_suffix}"
+                reason = f"觸發大魚 {d_str} 訊號（4H 壓力/支撐＋15m 背離＋放量≥1.2x），100% 長抱不設止盈。{yield_suffix}{cu_suffix}"
                 pending_sig_bar_idx = cand_bf.bar_index
                 pending = PendingEntry(
                     signal_id=sig_id,
@@ -1289,7 +1357,8 @@ def evaluate_btc_state(
                     leverage=eff_lev,
                     risk_usd=risk_usd,
                     rr_ratio=None,
-                    sl_note=f"{sl_note}{cu_suffix}",
+                    sl_note=f"{sl_note}{yield_suffix}{cu_suffix}",
+                    replaces_open_reason="YIELD_BF" if is_chop_runner_open else "",
                 )
                 break
         if pending is None:
@@ -1311,6 +1380,8 @@ def evaluate_btc_state(
             exp_sl_ref = (cur_hi * (1.0 + BF_BOX_SL_PCT_BUF)) if want_d == -1 else (cur_lo * (1.0 - BF_BOX_SL_PCT_BUF))
 
             for b in range(t_last, catchup_lo - 1, -1):
+                if is_chop_runner_open and d_str == open_pos_dir:
+                    break
                 if b == t_last and not in_edge:
                     continue
                 w_lo_b = max(0, b - ARM_WINDOW_15M_BARS)
@@ -1368,11 +1439,12 @@ def evaluate_btc_state(
                         f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
                         if is_catchup else ""
                     )
+                    rev_suffix = "（順勢尾倉反手讓位）" if is_chop_runner_open else ""
                     action = d_str
                     strat_code = "EXP_BEAR_BOX_TOP" if want_d == -1 else "EXP_BULL_BOX_BOT"
                     reason = (
                         f"前瞻預期鎖觸發 Box #{cur_bid} {'箱頂做空' if want_d==-1 else '箱底做多'} "
-                        f"({cand_exp.signal_type}，箱內 {sig_pos_pct:.0f}% 處)，破箱轉不設止盈大魚長抱。{cu_suffix}"
+                        f"({cand_exp.signal_type}，箱內 {sig_pos_pct:.0f}% 處)，破箱轉不設止盈大魚長抱。{rev_suffix}{cu_suffix}"
                     )
                     pending_sig_bar_idx = b
                     pending = PendingEntry(
@@ -1392,7 +1464,8 @@ def evaluate_btc_state(
                         leverage=eff_lev,
                         risk_usd=risk_usd,
                         rr_ratio=None,
-                        sl_note=f"{sl_note}{cu_suffix}",
+                        sl_note=f"{sl_note}{rev_suffix}{cu_suffix}",
+                        replaces_open_reason="REVERSE" if is_chop_runner_open else "",
                     )
                     break
 
@@ -1443,6 +1516,8 @@ def evaluate_btc_state(
 
                 d = cand.direction
                 d_str = "LONG" if d == 1 else "SHORT"
+                if is_chop_runner_open and d_str == open_pos_dir:
+                    continue
                 is_catchup = b < t_last
                 sig_ts_ms = int(idx15[b].to_pydatetime().timestamp() * 1000)
                 sig_id = f"BTC_{sig_ts_ms}_BOXFAST_{d_str}" if is_fast_edge else f"BTC_{sig_ts_ms}_BOX_{d_str}"
@@ -1479,16 +1554,22 @@ def evaluate_btc_state(
                             f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
                             if is_catchup else ""
                         )
+                        rev_suffix = "（順勢尾倉反手讓位）" if is_chop_runner_open else ""
+                        tp_rule_hint = (
+                            f"｜順大環境/中性：到對邊先鎖{int(round(CHOP_SPLIT_TP_RATIO*100))}%留尾倉追趨勢"
+                            if should_split_chop_tp(d, cur_mac_reg)
+                            else "｜逆大環境：到對邊100%全平落袋防撐不久"
+                        )
                         action = d_str
                         edge_pct_i = int(round(BOX_FAST15M_EDGE_ZONE * 100.0))
                         if is_fast_edge:
                             strat_name = "CHOP_EDGE20_15M"
-                            reason = f"動態箱體 Box #{cur_bid} 箱緣 {edge_pct_i}% 快攻觸發 {d_str}（15m 緊貼背離 ≤1.2% 免等 4H・賺賠比 {rr:.2f}R ≥ 1.2R）。{cu_suffix}"
-                            sl_note_s = f"箱緣 {edge_pct_i}% 快攻・箱體外 0.25×日ATR（Box #{cur_bid}）{cu_suffix}"
+                            reason = f"動態箱體 Box #{cur_bid} 箱緣 {edge_pct_i}% 快攻觸發 {d_str}（15m 緊貼背離 ≤1.2% 免等 4H・賺賠比 {rr:.2f}R ≥ 1.2R）。{rev_suffix}{cu_suffix}"
+                            sl_note_s = f"箱緣 {edge_pct_i}% 快攻・箱體外 0.25×日ATR（Box #{cur_bid}）{tp_rule_hint}{rev_suffix}{cu_suffix}"
                         else:
                             strat_name = "CHOP_METHOD_C"
-                            reason = f"動態箱體 Box #{cur_bid} 觸發雙重確認 {d_str}（賺賠比 {rr:.2f}R ≥ 1.2R）。{cu_suffix}"
-                            sl_note_s = f"箱體外 0.25×日ATR（Box #{cur_bid}）{cu_suffix}"
+                            reason = f"動態箱體 Box #{cur_bid} 觸發雙重確認 {d_str}（賺賠比 {rr:.2f}R ≥ 1.2R）。{rev_suffix}{cu_suffix}"
+                            sl_note_s = f"箱體外 0.25×日ATR（Box #{cur_bid}）{tp_rule_hint}{rev_suffix}{cu_suffix}"
                         pending_sig_bar_idx = b
                         pending = PendingEntry(
                             signal_id=sig_id,
@@ -1508,6 +1589,7 @@ def evaluate_btc_state(
                             risk_usd=risk_usd,
                             rr_ratio=rr,
                             sl_note=sl_note_s,
+                            replaces_open_reason="REVERSE" if is_chop_runner_open else "",
                         )
                         break
                 else:
@@ -1561,6 +1643,14 @@ def evaluate_btc_state(
         else:
             reason = "大魚雷達未亮燈，且目前沒有乾淨動態平移箱體（寬度 ≤ 10% 橫盤 ≥ 5 天），空手休息。"
 
+    if is_chop_runner_open and pending is None:
+        action = "HOLD"
+        reason = (
+            f"目前持有 BTC {'做多' if open_pos_dir == 'LONG' else '做空'} 順勢尾倉"
+            f"（已鎖定 {int(round(CHOP_SPLIT_TP_RATIO * 100))}% 利潤，剩餘移保本＋{CHOP_RUNNER_TRAIL_ATR_MULT:.1f}×日ATR 追蹤中；"
+            "若出現大魚或反向訊號將自動讓位）。"
+        )
+
     # Build display-only filter status for each raw signal in recent_evs
     m6_long_48h = any(e.direction == 1 for e in chop_m6 if e.bar_index >= lookback)
     m6_short_48h = any(e.direction == -1 for e in chop_m6 if e.bar_index >= lookback)
@@ -1581,7 +1671,7 @@ def evaluate_btc_state(
         elif e.bar_index in catchup_reject_reasons:
             status_txt = f"未補單：{catchup_reject_reasons[e.bar_index]}"
             status_cls = "badge-amber"
-        elif has_open_pos:
+        elif has_open_pos and not is_chop_runner_open:
             status_txt = "⏸ 已有持倉（未開新單）"
             status_cls = "badge-slate"
         elif in_bf:
@@ -1736,6 +1826,8 @@ def evaluate_btc_state(
         box_act_15m=act15,
         box_id_15m=bid15,
         atr_1d_15m=atr1d_15,
+        macro_regime_15m=mac_reg_15m,
+        macro_regime=cur_mac_reg,
         expectation_bias=exp_bias,
         expectation_votes=str(exp_info["votes"]),
         expectation_mode_label=str(exp_info["mode_label"]),
@@ -2249,6 +2341,7 @@ def reconcile_btc_ledger(
     snap: BTCStateSnapshot,
     now_utc: datetime,
     target_symbol: str = SYMBOL,
+    partial_tp_out: Optional[List[Dict[str, str]]] = None,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     """Replay settled 15m bars (+ active bar) for `target_symbol` ONLY (independent sub-account ledger)."""
     newly_closed: List[Dict[str, str]] = []
@@ -2275,13 +2368,20 @@ def reconcile_btc_ledger(
             risk_usd = float(r["risk_usd"])
             entry_bid = int(r["entry_box_id"] or "-1")
             be_done = r.get("be_done") == "1"
+            tp_done = r.get("tp_done") == "1"
+            partial_ts_ms = int(float(r.get("partial_ts_ms") or "0"))
+            partial_pnl = float(r.get("partial_pnl_usd") or "0.0")
+            partial_fee = float(r.get("partial_fee_usd") or "0.0")
             is_bf = r.get("gear") in ("BIG_FISH", "EXP_RUNNER")
+            is_btc_chop = (row_sym == SYMBOL and r.get("gear") == "CHOP_BOX")
             stop_dist = abs(entry_px - float(r["initial_sl"]))
         except Exception:
             continue
 
-        start_bar = int(np.searchsorted(open_ts_ns, (entry_ms + 1) * 1_000_000, side="left"))
+        replay_after_ms = partial_ts_ms if (tp_done and partial_ts_ms > 0) else entry_ms
+        start_bar = int(np.searchsorted(open_ts_ns, (replay_after_ms + 1) * 1_000_000, side="left"))
         exit_info: Optional[Tuple[datetime, float, str, bool]] = None  # (ts_utc, raw_px, reason, is_maker)
+        partial_tp_triggered_info: Optional[Tuple[datetime, float, float, float]] = None
 
         for t in range(start_bar, len(df_15m)):
             bar_hi, bar_lo, bar_cl = float(highs[t]), float(lows[t]), float(closes[t])
@@ -2307,10 +2407,27 @@ def reconcile_btc_ledger(
                     break
 
             # 3) Fixed TP hit (limit order: Chop Box TP or ETH V1 3R TP)
-            if (not is_bf) and tp_val is not None:
+            if (not is_bf) and (not tp_done) and tp_val is not None:
                 if (d == 1 and bar_hi >= tp_val) or (d == -1 and bar_lo <= tp_val):
-                    exit_info = (bar_ts, tp_val, "TP", True)
-                    break
+                    reg_t = str(snap.macro_regime_15m[t]) if t < len(snap.macro_regime_15m) else snap.macro_regime
+                    if is_btc_chop and should_split_chop_tp(d, reg_t):
+                        q_tp = qty * CHOP_SPLIT_TP_RATIO
+                        qty_rem = qty - q_tp
+                        fee_tp = q_tp * entry_px * TAKER_FEE + q_tp * tp_val * MAKER_FEE
+                        gross_tp = d * (tp_val - entry_px) * q_tp
+                        net_tp = gross_tp - fee_tp
+                        partial_pnl += net_tp
+                        partial_fee += fee_tp
+                        qty = qty_rem
+                        tp_done = True
+                        be_done = True
+                        partial_ts_ms = int(df_15m.index[t].timestamp() * 1000)
+                        cur_sl = max(cur_sl, entry_px) if d == 1 else min(cur_sl, entry_px)
+                        best_px = max(best_px, bar_hi) if d == 1 else min(best_px, bar_lo)
+                        partial_tp_triggered_info = (bar_ts, tp_val, net_tp, cur_sl)
+                    else:
+                        exit_info = (bar_ts, tp_val, "TP", True)
+                        break
 
             # 4) Update best extreme, +2R BE (immediately when entry_box_id == -1, else after box break), & 3.5x 1D ATR trail
             if is_bf:
@@ -2328,30 +2445,65 @@ def reconcile_btc_ledger(
                     if be_done and math.isfinite(a1d_t) and a1d_t > 0.0:
                         lvl = min(best_px - BF_TRAIL_ATR_MULT * a1d_t, bar_cl) if d == 1 else max(best_px + BF_TRAIL_ATR_MULT * a1d_t, bar_cl)
                         cur_sl = max(cur_sl, entry_px, lvl) if d == 1 else min(cur_sl, entry_px, lvl)
+            elif is_btc_chop and tp_done:
+                best_px = max(best_px, bar_hi) if d == 1 else min(best_px, bar_lo)
+                a1d_t = float(snap.atr_1d_15m[t]) if t < len(snap.atr_1d_15m) else np.nan
+                if math.isfinite(a1d_t) and a1d_t > 0.0:
+                    lvl = min(best_px - CHOP_RUNNER_TRAIL_ATR_MULT * a1d_t, bar_cl) if d == 1 else max(best_px + CHOP_RUNNER_TRAIL_ATR_MULT * a1d_t, bar_cl)
+                    cur_sl = max(cur_sl, entry_px, lvl) if d == 1 else min(cur_sl, entry_px, lvl)
 
         # Intraday live active 15m bar check
         if exit_info is None and active_15m is not None:
             a_hi, a_lo = float(active_15m["high"]), float(active_15m["low"])
-            if (d == 1 and a_lo <= cur_sl) or (d == -1 and a_hi >= cur_sl):
+            active_open_ms = int(active_15m.get("open_time_ms") or 0)
+            skip_intraday_sl = bool(tp_done and partial_ts_ms > 0 and active_open_ms <= partial_ts_ms)
+            if (not skip_intraday_sl) and ((d == 1 and a_lo <= cur_sl) or (d == -1 and a_hi >= cur_sl)):
                 rsn = "INTRADAY_TRAIL" if (be_done and ((d == 1 and cur_sl > entry_px + 1e-6) or (d == -1 and cur_sl < entry_px - 1e-6))) else ("INTRADAY_BE" if be_done else "INTRADAY_SL")
                 exit_info = (now_utc, cur_sl, rsn, False)
-            elif (not is_bf) and tp_val is not None and ((d == 1 and a_hi >= tp_val) or (d == -1 and a_lo <= tp_val)):
-                exit_info = (now_utc, tp_val, "INTRADAY_TP", True)
-            elif is_bf:
+            elif (not is_bf) and (not tp_done) and tp_val is not None and ((d == 1 and a_hi >= tp_val) or (d == -1 and a_lo <= tp_val)):
+                if is_btc_chop and should_split_chop_tp(d, snap.macro_regime):
+                    q_tp = qty * CHOP_SPLIT_TP_RATIO
+                    qty_rem = qty - q_tp
+                    fee_tp = q_tp * entry_px * TAKER_FEE + q_tp * tp_val * MAKER_FEE
+                    gross_tp = d * (tp_val - entry_px) * q_tp
+                    net_tp = gross_tp - fee_tp
+                    partial_pnl += net_tp
+                    partial_fee += fee_tp
+                    qty = qty_rem
+                    tp_done = True
+                    be_done = True
+                    partial_ts_ms = active_open_ms if active_open_ms > 0 else int(now_utc.timestamp() * 1000)
+                    cur_sl = max(cur_sl, entry_px) if d == 1 else min(cur_sl, entry_px)
+                    best_px = max(best_px, a_hi) if d == 1 else min(best_px, a_lo)
+                    partial_tp_triggered_info = (now_utc, tp_val, net_tp, cur_sl)
+                else:
+                    exit_info = (now_utc, tp_val, "INTRADAY_TP", True)
+            elif is_bf or (is_btc_chop and tp_done):
                 best_px = max(best_px, a_hi) if d == 1 else min(best_px, a_lo)
 
+        r["qty"] = f"{qty:.6f}"
+        r["notional_usd"] = f"{qty * entry_px:.2f}"
         r["current_sl"] = _price_fmt(cur_sl, row_sym)
         r["extreme_price"] = _price_fmt(best_px, row_sym)
         r["be_done"] = "1" if be_done else "0"
+        r["tp_done"] = "1" if tp_done else "0"
+        r["partial_ts_ms"] = str(partial_ts_ms) if partial_ts_ms > 0 else ""
+        r["partial_pnl_usd"] = f"{partial_pnl:.2f}" if tp_done else ""
+        r["partial_fee_usd"] = f"{partial_fee:.2f}" if tp_done else ""
         r["last_updated_tw"] = now_tw
+
+        if partial_tp_triggered_info is not None and exit_info is None and partial_tp_out is not None:
+            partial_tp_out.append(dict(r))
 
         if exit_info is not None:
             ex_ts, raw_ex, rsn, is_maker = exit_info
             exec_ex = raw_ex if is_maker else max(raw_ex * (1.0 - d * SLIPPAGE_PCT), 1e-9)
-            gross = d * (exec_ex - entry_px) * qty
-            fee = qty * entry_px * TAKER_FEE + qty * exec_ex * (MAKER_FEE if is_maker else TAKER_FEE)
-            net = gross - fee
+            rem_gross = d * (exec_ex - entry_px) * qty
+            rem_fee = qty * entry_px * TAKER_FEE + qty * exec_ex * (MAKER_FEE if is_maker else TAKER_FEE)
+            fee = partial_fee + rem_fee
+            net = partial_pnl + (rem_gross - rem_fee)
             r_mult = (net / risk_usd) if risk_usd > 0.0 else 0.0
+            final_rsn = f"SPLIT+{rsn}" if tp_done else rsn
             r["status"] = "CLOSED"
             r["exit_time_tw"] = fmt_tw(ex_ts)
             r["exit_price"] = _price_fmt(exec_ex, row_sym)
@@ -2360,10 +2512,56 @@ def reconcile_btc_ledger(
             r["realized_r"] = f"{r_mult:+.2f}"
             r["cum_pnl_usd"] = f"{_cum_realized(rows):.2f}"
             news_m = re.search(r"\[NEWS_(?:CONFLICT|ALIGN|CLEAR|UNAVAILABLE)[^\]]*\]", r.get("notes", ""))
-            r["notes"] = f"CLOSED: {rsn} | {news_m.group(0)}" if news_m else f"CLOSED: {rsn}"
+            r["notes"] = f"CLOSED: {final_rsn} | {news_m.group(0)}" if news_m else f"CLOSED: {final_rsn}"
             newly_closed.append(dict(r))
 
     return rows, newly_closed
+
+
+def close_open_position_for_replacement(
+    rows: List[Dict[str, str]],
+    target_symbol: str,
+    raw_exit_price: float,
+    reason: str,
+    now_utc: datetime,
+) -> Tuple[List[Dict[str, str]], Optional[Dict[str, str]]]:
+    """Immediately close an open position (e.g. BTC chop runner yielding to Big Fish or reverse signal)."""
+    sym_u = target_symbol.strip().upper()
+    now_tw = fmt_tw(now_utc)
+    for r in rows:
+        if r.get("status") != "OPEN":
+            continue
+        row_sym = (r.get("symbol") or SYMBOL).strip().upper()
+        if row_sym != sym_u:
+            continue
+        d = 1 if r["direction"] == "LONG" else -1
+        entry_px = float(r["entry_price"])
+        qty = float(r["qty"])
+        risk_usd = float(r["risk_usd"])
+        tp_done = r.get("tp_done") == "1"
+        partial_pnl = float(r.get("partial_pnl_usd") or "0.0") if tp_done else 0.0
+        partial_fee = float(r.get("partial_fee_usd") or "0.0") if tp_done else 0.0
+
+        exec_ex = max(raw_exit_price * (1.0 - d * SLIPPAGE_PCT), 1e-9)
+        rem_gross = d * (exec_ex - entry_px) * qty
+        rem_fee = qty * entry_px * TAKER_FEE + qty * exec_ex * TAKER_FEE
+        fee = partial_fee + rem_fee
+        net = partial_pnl + (rem_gross - rem_fee)
+        r_mult = (net / risk_usd) if risk_usd > 0.0 else 0.0
+        final_rsn = f"SPLIT+{reason}" if tp_done else reason
+
+        r["status"] = "CLOSED"
+        r["exit_time_tw"] = now_tw
+        r["exit_price"] = _price_fmt(exec_ex, row_sym)
+        r["fee_usd"] = f"{fee:.2f}"
+        r["realized_pnl_usd"] = f"{net:.2f}"
+        r["realized_r"] = f"{r_mult:+.2f}"
+        r["cum_pnl_usd"] = f"{_cum_realized(rows):.2f}"
+        r["last_updated_tw"] = now_tw
+        news_m = re.search(r"\[NEWS_(?:CONFLICT|ALIGN|CLEAR|UNAVAILABLE)[^\]]*\]", r.get("notes", ""))
+        r["notes"] = f"CLOSED: {final_rsn} | {news_m.group(0)}" if news_m else f"CLOSED: {final_rsn}"
+        return rows, dict(r)
+    return rows, None
 
 
 def format_entry_news_tag(
@@ -2444,6 +2642,10 @@ def append_new_btc_entry(
         "realized_r": "",
         "cum_pnl_usd": "",
         "last_updated_tw": fmt_tw(now_utc),
+        "tp_done": "0",
+        "partial_ts_ms": "",
+        "partial_pnl_usd": "",
+        "partial_fee_usd": "",
         "notes": notes_val,
     }
     rows.append(row)
@@ -2460,6 +2662,7 @@ def compute_symbol_ledger_stats(rows: List[Dict[str, str]], symbol: str, base_ca
     wr = (wins / len(closed) * 100.0) if closed else 0.0
 
     open_upnl = 0.0
+    partial_banked = 0.0
     open_pos: Optional[Dict[str, Any]] = None
     if open_rows:
         orow = open_rows[-1]
@@ -2467,15 +2670,21 @@ def compute_symbol_ledger_stats(rows: List[Dict[str, str]], symbol: str, base_ca
         ep = float(orow["entry_price"])
         q = float(orow["qty"])
         r_usd = float(orow["risk_usd"])
-        open_upnl = d * (live_price - ep) * q
+        tp_done_s = orow.get("tp_done", "0")
+        partial_banked = float(orow.get("partial_pnl_usd") or 0.0) if tp_done_s == "1" else 0.0
+        rem_upnl = d * (live_price - ep) * q
+        open_upnl = partial_banked + rem_upnl
         open_pos = {
             **orow,
+            "tp_done": tp_done_s,
+            "partial_pnl_usd_num": partial_banked,
+            "rem_upnl_usd": rem_upnl,
             "upnl_usd": open_upnl,
             "upnl_r": (open_upnl / r_usd) if r_usd > 0 else 0.0,
         }
 
-    closed_eq = max(0.0, base_capital + realized)
-    mtm_eq = max(0.0, closed_eq + open_upnl)
+    closed_eq = max(0.0, base_capital + realized + partial_banked)
+    mtm_eq = max(0.0, base_capital + realized + open_upnl)
     return {
         "symbol": sym_u,
         "base_capital": base_capital,
