@@ -664,16 +664,20 @@ def _render_top_entry_hero_html(
             if bearish_exp:
                 hit = next((it for it in rel_high if it.impact == "BULLISH"), None)
                 if hit is not None:
+                    v_lbl, _ = qx._catalyst_verdict_badge(hit.impact, hit.severity)
+                    h_t = hit.title_zh or hit.title
                     conflict_warn_html = (
-                        f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>反向偏多突發警示</b>：'
-                        f'{esc_fn(hit.category_zh)} — {esc_fn(hit.title[:68])}（提防軋空／破箱）</div>'
+                        f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>反向警示（{esc_fn(v_lbl)}）</b>：'
+                        f'{esc_fn(hit.category_zh)} — {esc_fn(h_t[:68])}（提防軋空／破箱）</div>'
                     )
             if not conflict_warn_html and bullish_exp:
                 hit = next((it for it in rel_high if it.impact == "BEARISH"), None)
                 if hit is not None:
+                    v_lbl, _ = qx._catalyst_verdict_badge(hit.impact, hit.severity)
+                    h_t = hit.title_zh or hit.title
                     conflict_warn_html = (
-                        f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>反向偏空突發警示</b>：'
-                        f'{esc_fn(hit.category_zh)} — {esc_fn(hit.title[:68])}（提防急殺／破底）</div>'
+                        f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>反向警示（{esc_fn(v_lbl)}）</b>：'
+                        f'{esc_fn(hit.category_zh)} — {esc_fn(h_t[:68])}（提防急殺／破底）</div>'
                     )
 
         return f"""
@@ -1401,13 +1405,17 @@ def send_notifications(
         lines.append("⚡ **突發高衝擊消息**：")
         for it in new_breaking:
             sym_lbl = "全市場" if it.symbol == "MARKET" else it.symbol
-            lines.append(f"• [{sym_lbl}｜{it.category_zh}] {it.title[:95]} ({it.published_tw_str})")
+            v_lbl, _ = qx._catalyst_verdict_badge(it.impact, it.severity)
+            t_zh = it.title_zh or it.title
+            lines.append(f"• [{sym_lbl}｜{v_lbl}｜{it.category_zh}] {t_zh[:95]} ({it.published_tw_str})")
     elif coin_catalysts is not None and coin_catalysts.breaking_24h:
-        top_refs = "；".join(
-            f"[{'全市場' if it.symbol=='MARKET' else it.symbol}] {it.category_zh}：{it.title[:58]}"
-            for it in coin_catalysts.breaking_24h[:2]
-        )
-        lines.append(f"📰 **近24H焦點消息**：{top_refs}")
+        parts_ref = []
+        for it in coin_catalysts.breaking_24h[:2]:
+            sym_lbl = "全市場" if it.symbol == "MARKET" else it.symbol
+            v_lbl, _ = qx._catalyst_verdict_badge(it.impact, it.severity)
+            t_zh = it.title_zh or it.title
+            parts_ref.append(f"[{sym_lbl}｜{v_lbl}] {t_zh[:58]}")
+        lines.append("📰 **近24H焦點消息**：" + "；".join(parts_ref))
     if blackout.is_blackout and blackout.active_event:
         lines.append(f"🚨 數據鎖倉：{blackout.active_event.display_title}（約 {blackout.minutes_to_unlock}m 後解鎖）")
 

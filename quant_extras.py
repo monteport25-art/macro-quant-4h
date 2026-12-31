@@ -9078,6 +9078,7 @@ class CoinCatalystItem:
     severity: str = "MEDIUM"   # "HIGH" | "MEDIUM" | "LOW"
     pillar_zh: str = ""
     item_id: str = ""
+    title_zh: str = ""
 
 
 @dataclass(frozen=True)
@@ -9444,6 +9445,91 @@ def _classify_coin_catalyst_v2(title: str, desc: str) -> Tuple[str, str, str, st
     return ("GOVERNANCE_OTHER", "📰 個別幣焦點", "NEUTRAL", "中性觀察", "badge-slate", "LOW", "🌍 總經/地緣突發")
 
 
+def _catalyst_verdict_badge(impact: str, severity: str = "MEDIUM") -> Tuple[str, str]:
+    """Return explicit Traditional Chinese bullish/bearish verdict badge (label, css_class)."""
+    if impact == "BULLISH":
+        return ("🟢 重大利多", "badge-green") if severity == "HIGH" else ("🟢 利多", "badge-green")
+    if impact == "BEARISH":
+        return ("🔴 重大利空", "badge-red") if severity == "HIGH" else ("🔴 利空", "badge-red")
+    return ("⚪ 中性", "badge-slate")
+
+
+def _translate_headlines_zh_tw(
+    titles: Sequence[str],
+    session: Optional[requests.Session] = None,
+) -> Dict[str, str]:
+    """
+    Translate English catalyst headlines to Traditional Chinese (zh-TW) using Google Translate GTX
+    with a local JSON cache (capped at 500 entries) and graceful original-text fallback.
+    """
+    cache_path = BASE_DIR / ".cache" / "fred" / "zh_trans_cache.json"
+    cache: Dict[str, str] = {}
+    if cache_path.exists():
+        try:
+            loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                cache = {str(k): str(v) for k, v in loaded.items() if k and v}
+        except Exception:
+            cache = {}
+
+    result: Dict[str, str] = {}
+    to_fetch: List[str] = []
+    seen_req: set = set()
+    for raw in titles:
+        t = str(raw or "").strip()
+        if not t:
+            continue
+        if re.search(r"[\u4e00-\u9fff]", t):
+            result[t] = t
+            continue
+        if t in cache and re.search(r"[\u4e00-\u9fff]", cache[t]):
+            result[t] = cache[t]
+            continue
+        if t not in seen_req:
+            seen_req.add(t)
+            to_fetch.append(t)
+
+    def _tr_one(text: str) -> Tuple[str, str]:
+        try:
+            sess_loc = requests.Session() if session is None else session
+            resp = sess_loc.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={"client": "gtx", "sl": "en", "tl": "zh-TW", "dt": "t", "q": text},
+                timeout=5,
+                headers={"User-Agent": "Mozilla/5.0"},
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, list) and data and isinstance(data[0], list):
+                    zh = "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
+                    if zh:
+                        return text, zh
+        except Exception as exc:
+            logger.debug("zh-TW headline translation skipped: %s", exc)
+        return text, text
+
+    dirty = False
+    if to_fetch:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            for orig, zh in pool.map(_tr_one, to_fetch):
+                result[orig] = zh
+                if zh != orig and re.search(r"[\u4e00-\u9fff]", zh):
+                    cache[orig] = zh
+                    dirty = True
+
+    if dirty:
+        if len(cache) > 500:
+            keys_keep = list(cache.keys())[-500:]
+            cache = {k: cache[k] for k in keys_keep}
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    return result
+
+
 def _classify_coin_catalyst(title: str, desc: str) -> Tuple[str, str, str, str, str]:
     """Backwards-compatible 5-tuple wrapper for _classify_coin_catalyst_v2."""
     cat, cat_zh, imp, imp_zh, imp_cls, _, _ = _classify_coin_catalyst_v2(title, desc)
@@ -9483,7 +9569,9 @@ def _build_coin_catalyst_profile(
     if items:
         top = items[0]
         urg_tag = "【72H焦點】" if top.age_hours <= 72.0 else ""
-        headline_summary = f"{urg_tag}{top.category_zh}：{top.title[:68]}"
+        v_lbl, _ = _catalyst_verdict_badge(top.impact, top.severity)
+        disp_t = top.title_zh or top.title
+        headline_summary = f"{urg_tag}[{v_lbl}] {top.category_zh}：{disp_t[:68]}"
     else:
         headline_summary = "近 14 日無重大回購／銷毀／解鎖或安全異常快訊"
 
@@ -9688,6 +9776,36 @@ def fetch_coin_catalysts_radar(
     else:
         source_mode = "fallback"
 
+    unique_titles: List[str] = []
+    seen_t: set = set()
+    for sym in target_syms:
+        for entry in raw_by_sym.get(sym, []):
+            ts_en = str(entry.get("title", "")).strip()
+            if ts_en and ts_en not in seen_t:
+                seen_t.add(ts_en)
+                unique_titles.append(ts_en)
+    trans_map = _translate_headlines_zh_tw(unique_titles, session=session)
+
+    if ok_count > 0:
+        for sym in target_syms:
+            for entry in raw_by_sym.get(sym, []):
+                ts_en = str(entry.get("title", "")).strip()
+                if ts_en and ts_en in trans_map and trans_map[ts_en] != ts_en:
+                    entry["title_zh"] = trans_map[ts_en]
+        try:
+            if cache_path.exists():
+                cur_cache = json.loads(cache_path.read_text(encoding="utf-8"))
+                cur_coins = cur_cache.get("coins", {}) if isinstance(cur_cache, dict) else {}
+                for sym in target_syms:
+                    if sym in raw_by_sym:
+                        cur_coins[sym] = raw_by_sym[sym]
+                cache_path.write_text(
+                    json.dumps({"fetched_at": now_utc.isoformat(), "coins": cur_coins}, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+        except Exception:
+            pass
+
     profiles: Dict[str, CoinCatalystProfile] = {}
     total_hits = 0
     urgent_count = 0
@@ -9703,6 +9821,7 @@ def fetch_coin_catalysts_radar(
                 continue
             age_h = max(0.0, (now_utc - pub_dt).total_seconds() / 3600.0)
             title_s = str(entry.get("title", ""))
+            title_zh_s = str(trans_map.get(title_s) or entry.get("title_zh") or title_s)
             cat, cat_zh, imp, imp_zh, imp_cls, sev, pillar_zh = _classify_coin_catalyst_v2(
                 title_s, str(entry.get("desc", ""))
             )
@@ -9722,6 +9841,7 @@ def fetch_coin_catalysts_radar(
                 severity=sev,
                 pillar_zh=pillar_zh,
                 item_id=_make_catalyst_item_id(title_s),
+                title_zh=title_zh_s,
             ))
         items.sort(key=lambda x: (x.age_hours <= 24.0, x.severity == "HIGH", x.published_utc), reverse=True)
         items = items[:6]
@@ -9793,23 +9913,29 @@ def render_coin_catalyst_inline_html(
     warn_html = ""
     if conflict_it is not None:
         dir_zh = "做空" if signal_dir == "SHORT" else "做多"
+        c_v_lbl, _ = _catalyst_verdict_badge(conflict_it.impact, conflict_it.severity)
+        c_t = conflict_it.title_zh or conflict_it.title
         warn_html = (
-            f'<div class="cat-warn">⚠️ <b>反向催化警示</b>：目前偏<b>{dir_zh}</b>訊號，'
-            f'但近期偵測到「<b>{html.escape(conflict_it.category_zh)}</b>」'
+            f'<div class="cat-warn">⚠️ <b>反向催化警示（{html.escape(c_v_lbl)}）</b>：目前偏<b>{dir_zh}</b>訊號，'
+            f'但近期偵測到「<b>{html.escape(conflict_it.category_zh)}</b>」：{html.escape(c_t[:60])}'
             f'（{html.escape(conflict_it.published_tw_str)}），請留意逆勢軋空／拋壓！</div>'
         )
     if prof.items:
         top = prof.items[0]
+        v_lbl, v_cls = _catalyst_verdict_badge(top.impact, top.severity)
         urg_pill = '<span class="badge badge-amber" style="font-size:0.62rem;padding:1px 5px;margin-right:4px;">72H</span>' if top.age_hours <= 72.0 else ""
-        t_esc = html.escape(top.title[:84] + ("…" if len(top.title) > 84 else ""))
+        disp_t = top.title_zh or top.title
+        t_esc = html.escape(disp_t[:84] + ("…" if len(disp_t) > 84 else ""))
+        en_tip = html.escape(top.title, quote=True)
         url_esc = html.escape(top.url, quote=True)
         link_html = (
-            f'<a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="cat-link">{t_esc}</a>'
-            if top.url else f'<span>{t_esc}</span>'
+            f'<a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="cat-link" title="{en_tip}">{t_esc}</a>'
+            if top.url else f'<span title="{en_tip}">{t_esc}</span>'
         )
         news_row = (
             f'<div class="cat-news-row">'
-            f'<span class="badge {top.impact_cls}" style="font-size:0.63rem;padding:1px 5px;">{html.escape(top.category_zh)}</span> '
+            f'<span class="badge {v_cls}" style="font-size:0.63rem;padding:1px 5px;">{html.escape(v_lbl)}</span> '
+            f'<span class="badge badge-slate" style="font-size:0.63rem;padding:1px 5px;">{html.escape(top.category_zh)}</span> '
             f'{urg_pill}{link_html}'
             f'<span class="muted" style="font-size:0.68rem;"> · {html.escape(top.published_tw_str)}</span>'
             f'</div>'
@@ -9848,18 +9974,20 @@ def render_breaking_catalysts_strip_html(
     rows_html: List[str] = []
     for it in radar.breaking_24h[:5]:
         s_lbl, s_cls = sym_zh_map.get(it.symbol, (it.symbol, "badge-slate"))
-        sev_pill = '<span class="badge badge-red" style="font-size:0.62rem;padding:1px 6px;">🔥 高衝擊</span>' if it.severity == "HIGH" else ""
-        t_esc = html.escape(it.title[:105] + ("…" if len(it.title) > 105 else ""))
+        v_lbl, v_cls = _catalyst_verdict_badge(it.impact, it.severity)
+        disp_t = it.title_zh or it.title
+        t_esc = html.escape(disp_t[:105] + ("…" if len(disp_t) > 105 else ""))
+        en_tip = html.escape(it.title, quote=True)
         url_esc = html.escape(it.url, quote=True)
         link_html = (
-            f'<a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="cat-link">{t_esc}</a>'
-            if it.url else f'<span>{t_esc}</span>'
+            f'<a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="cat-link" title="{en_tip}">{t_esc}</a>'
+            if it.url else f'<span title="{en_tip}">{t_esc}</span>'
         )
         rows_html.append(
             f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 0;border-top:1px dashed rgba(148,163,184,0.18);font-size:0.79rem;">'
             f'<span class="badge {s_cls}" style="font-size:0.63rem;padding:1px 6px;">{html.escape(s_lbl)}</span>'
-            f'{sev_pill}'
-            f'<span class="badge {it.impact_cls}" style="font-size:0.63rem;padding:1px 6px;">{html.escape(it.category_zh)}</span>'
+            f'<span class="badge {v_cls}" style="font-size:0.63rem;padding:1px 6px;">{html.escape(v_lbl)}</span>'
+            f'<span class="badge badge-slate" style="font-size:0.63rem;padding:1px 6px;">{html.escape(it.category_zh)}</span>'
             f'<span style="flex:1;min-width:200px;">{link_html}</span>'
             f'<span class="muted num-nw" style="font-size:0.70rem;">{html.escape(it.published_tw_str)} · {html.escape(it.source)}</span>'
             f'</div>'
@@ -9904,8 +10032,10 @@ def render_coin_catalysts_section_html(
         c_it = _find_catalyst_conflict(prof, sig_d)
         if c_it is not None:
             d_zh = "做空" if sig_d == "SHORT" else "做多"
+            cv_lbl, _ = _catalyst_verdict_badge(c_it.impact, c_it.severity)
+            c_disp = c_it.title_zh or c_it.title
             conflict_alerts.append(
-                f'<b>{html.escape(sym)}</b>（{d_zh} vs {html.escape(c_it.category_zh)}：{html.escape(c_it.title[:52])}）'
+                f'<b>{html.escape(sym)}</b>（{d_zh} vs {html.escape(cv_lbl)} {html.escape(c_it.category_zh)}：{html.escape(c_disp[:52])}）'
             )
         rank = 0 if c_it is not None else (1 if prof.has_urgent_72h else (2 if prof.items else 3))
         cards_data.append((rank, sym, prof, c_it))
@@ -9938,26 +10068,37 @@ def render_coin_catalysts_section_html(
         conflict_box = ""
         if c_it is not None:
             d_zh = "做空" if sig_d == "SHORT" else "做多"
+            cv_lbl, _ = _catalyst_verdict_badge(c_it.impact, c_it.severity)
             conflict_box = (
                 f'<div class="cat-warn" style="margin-bottom:6px;">'
-                f'⚠️ <b>反向催化警示</b>：{html.escape(sym)} 目前為<b>{d_zh}</b>，'
+                f'⚠️ <b>反向催化警示（{html.escape(cv_lbl)}）</b>：{html.escape(sym)} 目前為<b>{d_zh}</b>，'
                 f'但近期有「{html.escape(c_it.category_zh)}」訊號！</div>'
             )
 
         if prof.items:
             li_parts = []
             for it in prof.items:
+                v_lbl, v_cls = _catalyst_verdict_badge(it.impact, it.severity)
                 urg = '<span class="badge badge-amber" style="font-size:0.60rem;padding:1px 4px;">72H</span> ' if it.age_hours <= 72.0 else ""
                 url_esc = html.escape(it.url, quote=True)
-                t_esc = html.escape(it.title)
-                link_t = f'<a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="cat-link">{t_esc}</a>' if it.url else t_esc
+                disp_t = it.title_zh or it.title
+                t_esc = html.escape(disp_t)
+                en_tip = html.escape(it.title, quote=True)
+                link_t = f'<a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="cat-link" title="{en_tip}">{t_esc}</a>' if it.url else f'<span title="{en_tip}">{t_esc}</span>'
+                orig_line = (
+                    f'<div class="muted" style="font-size:0.68rem;margin-top:2px;line-height:1.3;">原文：{html.escape(it.title)}</div>'
+                    if (it.title_zh and it.title_zh.strip() != it.title.strip())
+                    else ""
+                )
                 li_parts.append(
                     f'<div class="cat-item">'
                     f'<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:2px;">'
-                    f'<span class="badge {it.impact_cls}" style="font-size:0.62rem;padding:1px 5px;">{html.escape(it.category_zh)}</span>'
+                    f'<span class="badge {v_cls}" style="font-size:0.62rem;padding:1px 6px;">{html.escape(v_lbl)}</span>'
+                    f'<span class="badge badge-slate" style="font-size:0.62rem;padding:1px 5px;">{html.escape(it.category_zh)}</span>'
                     f'{urg}<span class="muted" style="font-size:0.69rem;">{html.escape(it.published_tw_str)} · {html.escape(it.source)}</span>'
                     f'</div>'
-                    f'<div style="font-size:0.78rem;line-height:1.42;">{link_t}</div>'
+                    f'<div style="font-size:0.80rem;font-weight:600;line-height:1.45;">{link_t}</div>'
+                    f'{orig_line}'
                     f'</div>'
                 )
             items_html = "".join(li_parts)
