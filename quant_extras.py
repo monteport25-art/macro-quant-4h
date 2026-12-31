@@ -9119,7 +9119,10 @@ COIN_CATALYST_CONFIGS: Dict[str, Dict[str, Any]] = {
             "(\"Bitcoin\" OR \"BTC\") (\"ETF inflow\" OR \"ETF outflow\" OR \"spot ETF\" OR BlackRock OR MicroStrategy OR Strategy OR MSTR OR \"strategic reserve\" OR sovereign OR \"Mt. Gox\" OR \"government\" sell OR liquidation OR \"short squeeze\") when:4d",
         ],
         "extra_rss": [
-            ("Bitcoin Optech", "https://bitcoinops.org/feed.xml"),
+            ("Delving Bitcoin [一級]", "https://delvingbitcoin.org/latest.rss", r"\b(quantum|post-quantum|waystone|hashstone|p2mr|bip|soft\s*fork|consensus|covenant|op_cat|vulnerability|sha-?256)\b"),
+            ("GitHub BIPs [一級]", "https://github.com/bitcoin/bips/commits/master.atom", r"\b(quantum|post-quantum|p2mr|waystone|hashstone|bip-?36[03]|taproot|soft\s*fork|consensus|add\s+bip|new\s+bip)\b"),
+            ("Bitcoin Core [一級]", "https://github.com/bitcoin/bitcoin/releases.atom", r"\b(bitcoin\s+core\s+\d+\.\d+(?!.*rc)|security|vulnerability|critical)\b"),
+            ("Bitcoin Optech", "https://bitcoinops.org/feed.xml", r"\b(quantum|post-quantum|bip|soft\s*fork|vulnerability|consensus|security)\b"),
         ],
         "match_terms": ("bitcoin", "btc", "ibit", "fbtc", "bip-", "bip ", "waystone", "hashstone", "taproot", "satoshi", "optech"),
         "tokenomics_note_zh": "總量上限 2,100 萬枚・6 大追蹤催化：協議/抗量子共識、現貨 ETF 與主權/企業儲備、政府/巨鯨拋壓、監管法案、爆倉軋空、地緣突發",
@@ -9131,6 +9134,10 @@ COIN_CATALYST_CONFIGS: Dict[str, Dict[str, Any]] = {
             "(\"Ethereum\" OR \"ETH\") (upgrade OR quantum OR EIP OR Pectra OR Fusaka OR Hegota OR Vitalik OR Buterin OR staking OR Lido OR slashing OR consensus) when:4d",
             "(\"Ethereum\" OR \"ETH\") (\"ETF inflow\" OR \"ETF outflow\" OR \"spot ETF\" OR BlackRock OR SEC OR hack OR exploit OR liquidation OR \"short squeeze\") when:4d",
         ],
+        "extra_rss": [
+            ("Ethereum Blog [一級]", "https://blog.ethereum.org/feed.xml", r"\b(upgrade|mainnet|quantum|post-quantum|hegota|fusaka|pectra|glamsterdam|consensus|slashing|eip-\d+|security|vulnerability|hard\s*fork)\b"),
+            ("EthMagicians [一級]", "https://ethereum-magicians.org/latest.rss", r"\b(upgrade|mainnet|quantum|post-quantum|hegota|fusaka|pectra|glamsterdam|consensus|slashing|eip-\d+|hard\s*fork)\b"),
+        ],
         "match_terms": ("ethereum", "eth", "ether", "pectra", "fusaka", "hegota", "vitalik", "buterin", "eip-", "lido"),
         "tokenomics_note_zh": "EIP-1559 銷毀機制・6 大追蹤催化：主網/抗量子升級、現貨 ETF 申贖、質押/Lido 異動、監管動態、DeFi/安全事故、爆倉擠壓",
     },
@@ -9141,10 +9148,12 @@ COIN_CATALYST_CONFIGS: Dict[str, Dict[str, Any]] = {
             "(crypto OR Bitcoin OR Ethereum) (SEC OR CFTC OR Congress OR \"crypto bill\" OR \"Clarity Act\" OR stablecoin OR tariff OR war OR ceasefire OR \"oil surge\" OR hack OR exploit OR bankrupt OR insolvent OR \"short squeeze\" OR liquidation) when:3d",
         ],
         "extra_rss": [
-            ("Cointelegraph", "https://cointelegraph.com/rss"),
-            ("Decrypt", "https://decrypt.co/feed"),
+            ("SEC 官網 [一級]", "https://www.sec.gov/news/pressreleases.rss", r"\b(crypto|bitcoin|btc|ethereum|eth|digital\s+asset|etf|stablecoin|binance|coinbase|kraken|ripple|blockchain|defi)\b"),
+            ("Fed 官網 [一級]", "https://www.federalreserve.gov/feeds/press_all.xml", r"\b(fomc|minutes|federal\s+funds|interest\s+rate|emergency|liquidity|balance\s+sheet|bank\s+failure)\b"),
+            ("Cointelegraph", "https://cointelegraph.com/rss", None),
+            ("Decrypt", "https://decrypt.co/feed", None),
         ],
-        "match_terms": ("bitcoin", "btc", "ethereum", "eth", "crypto", "stablecoin", "sec ", "cftc", "clarity act", "etf", "tether", "usdc", "binance", "coinbase", "okx"),
+        "match_terms": ("bitcoin", "btc", "ethereum", "eth", "crypto", "digital asset", "stablecoin", "clarity act", "etf", "tether", "usdc", "binance", "coinbase", "okx", "fomc", "federal reserve", "interest rate", "tariff"),
         "tokenomics_note_zh": "涵蓋全市場重大突發：美國加密立法/監管、大型交易所/協議安全事故、全網大額爆倉軋空、關稅/地緣/油價衝擊",
     },
     "SOL": {
@@ -9659,34 +9668,43 @@ def fetch_coin_catalysts_radar(
     """
     target_syms = [s for s in (symbols or list(COIN_CATALYST_CONFIGS.keys())) if s in COIN_CATALYST_CONFIGS]
     cache_path = BASE_DIR / ".cache" / "fred" / "coin_catalysts_cache.json"
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; MacroQuantBot/3.0)"}
+    headers = {"User-Agent": "MacroQuantBot/3.0 (research@example.com)"}
     cutoff_utc = now_utc - timedelta(days=14)
 
-    def _fetch_feed(sym: str, src_label: str, url: str) -> Tuple[str, List[Dict[str, Any]], bool]:
+    def _fetch_feed(sym: str, src_label: str, url: str, req_re: Optional[str] = None) -> Tuple[str, List[Dict[str, Any]], bool]:
         try:
             sess_loc = requests.Session() if session is None else session
             resp = sess_loc.get(url, timeout=7, headers=headers)
             if resp.status_code != 200 or not resp.content:
                 return sym, [], False
-            return sym, _parse_feed_xml(resp.content, src_label, now_utc), True
+            parsed = _parse_feed_xml(resp.content, src_label, now_utc)
+            if req_re:
+                rx = re.compile(req_re, re.I)
+                parsed = [e for e in parsed if rx.search(f"{e.get('title', '')} {e.get('desc', '')}")]
+            return sym, parsed, True
         except Exception as exc:
             logger.debug("Catalyst feed skipped (%s / %s): %s", sym, src_label, exc)
             return sym, [], False
 
-    jobs: List[Tuple[str, str, str]] = []
+    jobs: List[Tuple[str, str, str, Optional[str]]] = []
     for sym in target_syms:
         cfg = COIN_CATALYST_CONFIGS[sym]
         q_list = list(cfg.get("queries") or ([cfg["query"]] if cfg.get("query") else []))
         for q_str in q_list:
             q_enc = requests.utils.quote(str(q_str), safe="")
-            jobs.append((sym, "", f"https://news.google.com/rss/search?q={q_enc}&hl=en-US&gl=US&ceid=US:en"))
-        for src_label, rss_url in cfg.get("extra_rss", []):
-            jobs.append((sym, str(src_label), str(rss_url)))
+            jobs.append((sym, "", f"https://news.google.com/rss/search?q={q_enc}&hl=en-US&gl=US&ceid=US:en", None))
+        for item in cfg.get("extra_rss", []):
+            if len(item) == 3:
+                src_label, rss_url, req_pat = item
+                jobs.append((sym, str(src_label), str(rss_url), str(req_pat) if req_pat else None))
+            else:
+                src_label, rss_url = item[0], item[1]
+                jobs.append((sym, str(src_label), str(rss_url), None))
 
     raw_pool_by_sym: Dict[str, List[Dict[str, Any]]] = {s: [] for s in target_syms}
     ok_by_sym: Dict[str, bool] = {s: False for s in target_syms}
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        futs = [pool.submit(_fetch_feed, s, lbl, u) for s, lbl, u in jobs]
+        futs = [pool.submit(_fetch_feed, s, lbl, u, rpat) for s, lbl, u, rpat in jobs]
         for fut in concurrent.futures.as_completed(futs):
             sym, entries, ok = fut.result()
             if ok:
@@ -9975,6 +9993,7 @@ def render_breaking_catalysts_strip_html(
     for it in radar.breaking_24h[:5]:
         s_lbl, s_cls = sym_zh_map.get(it.symbol, (it.symbol, "badge-slate"))
         v_lbl, v_cls = _catalyst_verdict_badge(it.impact, it.severity)
+        tier1_pill = '<span class="badge badge-cyan" style="font-size:0.62rem;padding:1px 5px;">🏛️ 一級源</span>' if "[一級]" in it.source else ""
         disp_t = it.title_zh or it.title
         t_esc = html.escape(disp_t[:105] + ("…" if len(disp_t) > 105 else ""))
         en_tip = html.escape(it.title, quote=True)
@@ -9987,6 +10006,7 @@ def render_breaking_catalysts_strip_html(
             f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 0;border-top:1px dashed rgba(148,163,184,0.18);font-size:0.79rem;">'
             f'<span class="badge {s_cls}" style="font-size:0.63rem;padding:1px 6px;">{html.escape(s_lbl)}</span>'
             f'<span class="badge {v_cls}" style="font-size:0.63rem;padding:1px 6px;">{html.escape(v_lbl)}</span>'
+            f'{tier1_pill}'
             f'<span class="badge badge-slate" style="font-size:0.63rem;padding:1px 6px;">{html.escape(it.category_zh)}</span>'
             f'<span style="flex:1;min-width:200px;">{link_html}</span>'
             f'<span class="muted num-nw" style="font-size:0.70rem;">{html.escape(it.published_tw_str)} · {html.escape(it.source)}</span>'
@@ -10126,7 +10146,7 @@ def render_coin_catalysts_section_html(
     <div class="sec-head">
       <div>
         <h2>⚡ 幣價突發消息與 6 大催化雷達（協議共識 / ETF 籌碼 / 巨鯨拋壓 / 監管 / 清算 / 地緣）</h2>
-        <div class="muted">聚焦 {len(radar.profiles)} 大核心標的（BTC / ETH / 全市場）｜資料來源：{html.escape(src_zh)}（Google News 多組專搜 + Cointelegraph / Decrypt / Bitcoin Optech）｜更新：{html.escape(fetched_tw)}</div>
+        <div class="muted">聚焦 {len(radar.profiles)} 大核心標的（BTC / ETH / 全市場）｜資料來源：{html.escape(src_zh)}（一級官方：Delving Bitcoin / GitHub BIPs / EthBlog / EthMagicians / SEC・Fed 官網 ＋ Google News / Cointelegraph / Decrypt）｜更新：{html.escape(fetched_tw)}</div>
       </div>
     </div>
     <div class="kpi-row">
@@ -10140,6 +10160,341 @@ def render_coin_catalysts_section_html(
       {''.join(cards_html)}
     </div>
     """
+
+
+# ==============================================================================
+# 9. Tier-2 Real-Time Price / Volume / Box-Breach / OKX OI Shock Detector
+# ==============================================================================
+
+@dataclass(frozen=True)
+class SymbolDerivativesTelemetry:
+    symbol: str
+    price: float
+    ret_15m_pct: float
+    ret_1h_pct: float
+    vol_ratio_15m: float
+    oi_usd: Optional[float]
+    oi_chg_15m_pct: Optional[float]
+    oi_chg_1h_pct: Optional[float]
+    funding_pct: Optional[float]
+    long_short_ratio: Optional[float]
+    flow_label_zh: str
+    flow_cls: str
+
+
+@dataclass(frozen=True)
+class MarketShockAlert:
+    shock_id: str
+    symbol: str
+    kind: str            # "BOX_BREACH" | "PRICE_VOL_SHOCK" | "OI_SQUEEZE" | "FUNDING_EXTREME"
+    direction: str       # "UP" | "DN"
+    verdict_zh: str
+    verdict_cls: str
+    title_zh: str
+    detail_zh: str
+
+
+@dataclass(frozen=True)
+class MarketShockSnapshot:
+    fetched_at_utc: datetime
+    telemetry: Dict[str, SymbolDerivativesTelemetry]
+    alerts: List[MarketShockAlert]
+
+
+def _okx_get_json_with_fallback(
+    sess: requests.Session,
+    path: str,
+    params: Dict[str, Any],
+    okx_base_urls: Sequence[str],
+    timeout: int = 6,
+) -> Optional[Dict[str, Any]]:
+    for host in okx_base_urls:
+        try:
+            url = host.rstrip("/") + path
+            r = sess.get(url, params=params, timeout=timeout, headers={"User-Agent": "MacroQuantBot/3.0"})
+            if r.status_code == 200:
+                j = r.json()
+                if isinstance(j, dict) and str(j.get("code", "")) == "0":
+                    return j
+        except Exception:
+            continue
+    return None
+
+
+def _parse_break_time_age_min(time_tw_str: str, now_utc: datetime) -> Optional[float]:
+    m = re.match(r"^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})", str(time_tw_str or "").strip())
+    if not m:
+        return None
+    try:
+        dt_tw = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M").replace(tzinfo=TW_TZ)
+        return (now_utc - dt_tw.astimezone(UTC_TZ)).total_seconds() / 60.0
+    except Exception:
+        return None
+
+
+def detect_market_microstructure_shocks(
+    session: Optional[requests.Session],
+    btc_15m: pd.DataFrame,
+    eth_15m: pd.DataFrame,
+    btc_snap: Any,
+    eth_snap: Any,
+    now_utc: datetime,
+    okx_base_urls: Sequence[str] = ("https://www.okx.com", "https://aws.okx.com"),
+) -> MarketShockSnapshot:
+    """
+    Zero-news-lag Tier-2 physical market-microstructure detector using Binance Spot 15m
+    + OKX public derivatives APIs (5m OI, funding rate, long/short account ratio).
+    """
+    syms = (("BTC", btc_15m, btc_snap), ("ETH", eth_15m, eth_snap))
+    raw_okx: Dict[str, Dict[str, Any]] = {"BTC": {}, "ETH": {}}
+
+    def _fetch_one(sym: str, field_name: str, path: str, params: Dict[str, Any]) -> Tuple[str, str, Optional[Dict[str, Any]]]:
+        sess_loc = requests.Session() if session is None else session
+        return sym, field_name, _okx_get_json_with_fallback(sess_loc, path, params, okx_base_urls, timeout=6)
+
+    jobs: List[Tuple[str, str, str, Dict[str, Any]]] = []
+    for sym, _, _ in syms:
+        jobs.append((sym, "oi", "/api/v5/rubik/stat/contracts/open-interest-volume", {"ccy": sym, "period": "5m"}))
+        jobs.append((sym, "funding", "/api/v5/public/funding-rate", {"instId": f"{sym}-USDT-SWAP"}))
+        jobs.append((sym, "lsr", "/api/v5/rubik/stat/contracts/long-short-account-ratio", {"ccy": sym, "period": "5m"}))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [pool.submit(_fetch_one, s, fn, p, pm) for s, fn, p, pm in jobs]
+        for fut in concurrent.futures.as_completed(futs):
+            s, fn, data = fut.result()
+            if data is not None:
+                raw_okx[s][fn] = data
+
+    telemetry: Dict[str, SymbolDerivativesTelemetry] = {}
+    alerts: List[MarketShockAlert] = []
+    hour_bucket = now_utc.strftime("%Y%m%d_%H")
+
+    for sym, df15, snap in syms:
+        live_px = float(getattr(snap, "live_price", 0.0) or 0.0)
+        ret_15m_pct = 0.0
+        ret_1h_pct = 0.0
+        vol_ratio_15m = 1.0
+        if df15 is not None and len(df15) >= 1:
+            o_arr = df15["open"].to_numpy(dtype=np.float64)
+            c_arr = df15["close"].to_numpy(dtype=np.float64)
+            v_arr = df15["volume"].to_numpy(dtype=np.float64)
+            if live_px <= 0.0:
+                live_px = float(c_arr[-1])
+            ret_settled = (float(c_arr[-1]) - float(o_arr[-1])) / max(float(o_arr[-1]), 1e-9) * 100.0
+            ret_live = (live_px - float(c_arr[-1])) / max(float(c_arr[-1]), 1e-9) * 100.0
+            ret_15m_pct = ret_live if abs(ret_live) > abs(ret_settled) else ret_settled
+            if len(c_arr) >= 5:
+                ret_1h_pct = (live_px - float(c_arr[-5])) / max(float(c_arr[-5]), 1e-9) * 100.0
+            if len(v_arr) >= 21:
+                avg_v = float(np.mean(v_arr[-21:-1]))
+                if avg_v > 0.0:
+                    vol_ratio_15m = float(v_arr[-1]) / avg_v
+
+        # Parse OKX OI (sort ascending by timestamp since OKX returns newest-first)
+        oi_usd: Optional[float] = None
+        oi_chg_15m_pct: Optional[float] = None
+        oi_chg_1h_pct: Optional[float] = None
+        oi_j = raw_okx[sym].get("oi")
+        if oi_j and isinstance(oi_j.get("data"), list):
+            pts: List[Tuple[int, float]] = []
+            for row in oi_j["data"]:
+                if isinstance(row, list) and len(row) >= 2:
+                    try:
+                        pts.append((int(row[0]), float(row[1])))
+                    except Exception:
+                        continue
+            pts.sort(key=lambda x: x[0])
+            if pts:
+                oi_usd = pts[-1][1]
+                if len(pts) >= 4 and pts[-4][1] > 0.0:
+                    oi_chg_15m_pct = (oi_usd - pts[-4][1]) / pts[-4][1] * 100.0
+                if len(pts) >= 13 and pts[-13][1] > 0.0:
+                    oi_chg_1h_pct = (oi_usd - pts[-13][1]) / pts[-13][1] * 100.0
+
+        funding_pct: Optional[float] = None
+        f_j = raw_okx[sym].get("funding")
+        if f_j and isinstance(f_j.get("data"), list) and f_j["data"]:
+            try:
+                funding_pct = float(f_j["data"][0]["fundingRate"]) * 100.0
+            except Exception:
+                funding_pct = None
+
+        lsr: Optional[float] = None
+        l_j = raw_okx[sym].get("lsr")
+        if l_j and isinstance(l_j.get("data"), list):
+            l_pts: List[Tuple[int, float]] = []
+            for row in l_j["data"]:
+                if isinstance(row, list) and len(row) >= 2:
+                    try:
+                        l_pts.append((int(row[0]), float(row[1])))
+                    except Exception:
+                        continue
+            if l_pts:
+                l_pts.sort(key=lambda x: x[0])
+                lsr = l_pts[-1][1]
+
+        # Physical flow / OI attribution
+        flow_label_zh, flow_cls = "⚖️ 盤口資金平穩", "badge-slate"
+        if oi_chg_1h_pct is not None and ret_1h_pct >= 0.8 and oi_chg_1h_pct <= -1.2:
+            flow_label_zh, flow_cls = "⚡ 空單軋空爆倉", "badge-green"
+        elif oi_chg_1h_pct is not None and ret_1h_pct >= 0.8 and oi_chg_1h_pct >= 1.5:
+            flow_label_zh, flow_cls = "🐋 大資金突襲建多", "badge-green"
+        elif oi_chg_1h_pct is not None and ret_1h_pct <= -0.8 and oi_chg_1h_pct <= -1.2:
+            flow_label_zh, flow_cls = "💥 多單連鎖清算", "badge-red"
+        elif oi_chg_1h_pct is not None and ret_1h_pct <= -0.8 and oi_chg_1h_pct >= 1.5:
+            flow_label_zh, flow_cls = "🐻 主力突襲開空", "badge-red"
+        elif funding_pct is not None and funding_pct >= 0.05:
+            flow_label_zh, flow_cls = "⚠️ 資金費率過熱（多頭擁擠）", "badge-amber"
+        elif funding_pct is not None and funding_pct <= -0.03:
+            flow_label_zh, flow_cls = "⚡ 負費率（空頭擁擠易軋空）", "badge-cyan"
+
+        telemetry[sym] = SymbolDerivativesTelemetry(
+            symbol=sym,
+            price=live_px,
+            ret_15m_pct=ret_15m_pct,
+            ret_1h_pct=ret_1h_pct,
+            vol_ratio_15m=vol_ratio_15m,
+            oi_usd=oi_usd,
+            oi_chg_15m_pct=oi_chg_15m_pct,
+            oi_chg_1h_pct=oi_chg_1h_pct,
+            funding_pct=funding_pct,
+            long_short_ratio=lsr,
+            flow_label_zh=flow_label_zh,
+            flow_cls=flow_cls,
+        )
+
+        # Rule 1: BTC Box Breach (live threshold breach OR fresh 4H invalidation <= 65 min ago)
+        if sym == "BTC" and snap is not None:
+            b_act = bool(getattr(snap, "box_active", False))
+            b_hi = getattr(snap, "box_hi", None)
+            b_lo = getattr(snap, "box_lo", None)
+            b_id = int(getattr(snap, "box_id", -1))
+            if b_act and b_hi and live_px > float(b_hi) * 1.008:
+                alerts.append(MarketShockAlert(
+                    shock_id=f"SHOCK_BTC_BOX_BREACH_UP_{hour_bucket}",
+                    symbol="BTC", kind="BOX_BREACH", direction="UP",
+                    verdict_zh="⚡ 破箱向上", verdict_cls="badge-green",
+                    title_zh=f"BTC 盤中衝破 Box #{b_id} 箱頂門檻（現價 ${live_px:,.1f} > ${float(b_hi)*1.008:,.1f}）",
+                    detail_zh=f"15m {ret_15m_pct:+.2f}% / 1H {ret_1h_pct:+.2f}% / 量能 {vol_ratio_15m:.1f}x｜{flow_label_zh}",
+                ))
+            elif b_act and b_lo and live_px < float(b_lo) * 0.992:
+                alerts.append(MarketShockAlert(
+                    shock_id=f"SHOCK_BTC_BOX_BREACH_DN_{hour_bucket}",
+                    symbol="BTC", kind="BOX_BREACH", direction="DN",
+                    verdict_zh="⚡ 破箱向下", verdict_cls="badge-red",
+                    title_zh=f"BTC 盤中跌破 Box #{b_id} 箱底門檻（現價 ${live_px:,.1f} < ${float(b_lo)*0.992:,.1f}）",
+                    detail_zh=f"15m {ret_15m_pct:+.2f}% / 1H {ret_1h_pct:+.2f}% / 量能 {vol_ratio_15m:.1f}x｜{flow_label_zh}",
+                ))
+            else:
+                ib_dir = str(getattr(snap, "intraday_break_dir", "") or "")
+                ib_tw = str(getattr(snap, "intraday_break_time_tw", "") or "")
+                ib_age = _parse_break_time_age_min(ib_tw, now_utc)
+                if ib_dir in ("UP", "DN") and ib_age is not None and 0.0 <= ib_age <= 65.0:
+                    ib_id = int(getattr(snap, "intraday_break_box_id", -1))
+                    ib_px = float(getattr(snap, "intraday_break_price", 0.0) or 0.0)
+                    alerts.append(MarketShockAlert(
+                        shock_id=f"SHOCK_BTC_BOX_BREACH_{ib_dir}_{ib_id}",
+                        symbol="BTC", kind="BOX_BREACH", direction=ib_dir,
+                        verdict_zh="⚡ 破箱向上" if ib_dir == "UP" else "⚡ 破箱向下",
+                        verdict_cls="badge-green" if ib_dir == "UP" else "badge-red",
+                        title_zh=f"BTC 舊箱體 Box #{ib_id} 剛於 4H 收盤{'向上突破' if ib_dir=='UP' else '向下跌破'}作廢（${ib_px:,.1f}）",
+                        detail_zh=f"1H {ret_1h_pct:+.2f}% / 量能 {vol_ratio_15m:.1f}x｜{flow_label_zh}",
+                    ))
+
+        # Rule 2: 15m/1H Price + Volume Shock
+        p15_thr = 1.5 if sym == "BTC" else 2.0
+        p1h_thr = 2.5 if sym == "BTC" else 3.2
+        pv_triggered = abs(ret_15m_pct) >= p15_thr or (abs(ret_1h_pct) >= p1h_thr and vol_ratio_15m >= 2.5)
+        if pv_triggered:
+            dir_s = "UP" if (ret_15m_pct if abs(ret_15m_pct) >= p15_thr else ret_1h_pct) >= 0 else "DN"
+            oi_txt = f"OI 1H {oi_chg_1h_pct:+.2f}%" if oi_chg_1h_pct is not None else "OI 暫缺"
+            alerts.append(MarketShockAlert(
+                shock_id=f"SHOCK_{sym}_PRICE_VOL_SHOCK_{dir_s}_{hour_bucket}",
+                symbol=sym, kind="PRICE_VOL_SHOCK", direction=dir_s,
+                verdict_zh="🟢 急漲異動" if dir_s == "UP" else "🔴 急殺異動",
+                verdict_cls="badge-green" if dir_s == "UP" else "badge-red",
+                title_zh=f"{sym} 盤中急{'漲' if dir_s=='UP' else '殺'}（15m {ret_15m_pct:+.2f}%｜1H {ret_1h_pct:+.2f}%｜量 {vol_ratio_15m:.1f}x）",
+                detail_zh=f"{oi_txt}｜{flow_label_zh}（不等媒體出稿即時偵測）",
+            ))
+        # Rule 3: Pure OI Squeeze / Big Build
+        elif oi_chg_1h_pct is not None and abs(oi_chg_1h_pct) >= 3.5 and abs(ret_1h_pct) >= 1.0:
+            dir_s = "UP" if ret_1h_pct >= 0 else "DN"
+            alerts.append(MarketShockAlert(
+                shock_id=f"SHOCK_{sym}_OI_SQUEEZE_{dir_s}_{hour_bucket}",
+                symbol=sym, kind="OI_SQUEEZE", direction=dir_s,
+                verdict_zh="🟢 籌碼劇變" if dir_s == "UP" else "🔴 籌碼劇變",
+                verdict_cls="badge-green" if dir_s == "UP" else "badge-red",
+                title_zh=f"{sym} OKX 合約未平倉量 1H 驟變 {oi_chg_1h_pct:+.2f}%（價格 {ret_1h_pct:+.2f}%）",
+                detail_zh=f"{flow_label_zh}｜量能 {vol_ratio_15m:.1f}x",
+            ))
+
+    logger.info(
+        "Tier-2 Microstructure Radar: BTC(15m=%+.2f%% OI1H=%s) ETH(15m=%+.2f%% OI1H=%s) alerts=%d",
+        telemetry["BTC"].ret_15m_pct,
+        f"{telemetry['BTC'].oi_chg_1h_pct:+.2f}%" if telemetry["BTC"].oi_chg_1h_pct is not None else "n/a",
+        telemetry["ETH"].ret_15m_pct,
+        f"{telemetry['ETH'].oi_chg_1h_pct:+.2f}%" if telemetry["ETH"].oi_chg_1h_pct is not None else "n/a",
+        len(alerts),
+    )
+    return MarketShockSnapshot(fetched_at_utc=now_utc, telemetry=telemetry, alerts=alerts)
+
+
+def render_market_microstructure_strip_html(shock_snap: Optional[MarketShockSnapshot]) -> str:
+    """Compact real-time Tier-2 price/volume/OKX-OI telemetry strip & zero-lag shock banner."""
+    if shock_snap is None or not shock_snap.telemetry:
+        return ""
+
+    pills_html: List[str] = []
+    for sym in ("BTC", "ETH"):
+        t = shock_snap.telemetry.get(sym)
+        if t is None:
+            continue
+        r15_cls = "pos" if t.ret_15m_pct > 0 else ("neg" if t.ret_15m_pct < 0 else "muted")
+        r1h_cls = "pos" if t.ret_1h_pct > 0 else ("neg" if t.ret_1h_pct < 0 else "muted")
+        oi_s = f"{t.oi_chg_1h_pct:+.2f}%" if t.oi_chg_1h_pct is not None else "—"
+        oi_b_s = f" (${t.oi_usd/1e9:.2f}B)" if (t.oi_usd is not None and t.oi_usd > 0) else ""
+        fd_s = f"{t.funding_pct:+.4f}%" if t.funding_pct is not None else "—"
+        lsr_s = f"{t.long_short_ratio:.2f}" if t.long_short_ratio is not None else "—"
+        pills_html.append(
+            f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 9px;'
+            f'border-radius:8px;background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.20);font-size:0.74rem;flex:1;min-width:250px;">'
+            f'<strong>{"₿" if sym=="BTC" else "Ξ"} {sym}</strong>'
+            f'<span>15m <b class="{r15_cls}">{t.ret_15m_pct:+.2f}%</b></span>'
+            f'<span>1H <b class="{r1h_cls}">{t.ret_1h_pct:+.2f}%</b></span>'
+            f'<span>量 <b>{t.vol_ratio_15m:.1f}x</b></span>'
+            f'<span>OI(1H) <b>{oi_s}</b><span class="muted">{oi_b_s}</span></span>'
+            f'<span>費率 <b>{fd_s}</b></span>'
+            f'<span>多空比 <b>{lsr_s}</b></span>'
+            f'<span class="badge {t.flow_cls}" style="font-size:0.62rem;padding:1px 6px;">{html.escape(t.flow_label_zh)}</span>'
+            f'</div>'
+        )
+
+    alert_rows = "".join(
+        f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;margin-top:6px;'
+        f'border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.40);font-size:0.79rem;">'
+        f'<span class="badge {a.verdict_cls}" style="font-size:0.64rem;padding:1px 6px;">{html.escape(a.verdict_zh)}</span>'
+        f'<strong>{html.escape(a.title_zh)}</strong>'
+        f'<span class="muted" style="font-size:0.72rem;">{html.escape(a.detail_zh)}</span>'
+        f'</div>'
+        for a in shock_snap.alerts
+    )
+
+    bd_col = "rgba(239,68,68,0.55)" if shock_snap.alerts else "rgba(56,189,248,0.32)"
+    head_badge = (
+        f'<span class="badge badge-red" style="font-size:0.66rem;">🚨 {len(shock_snap.alerts)} 則盤中異動</span>'
+        if shock_snap.alerts
+        else '<span class="badge badge-green" style="font-size:0.66rem;">✅ 盤口正常</span>'
+    )
+    return (
+        f'<section class="card" id="microstructure-shock-strip" style="margin-bottom:12px;padding:10px 14px;border-color:{bd_col};">'
+        f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">'
+        f'<strong style="font-size:0.84rem;">📡 二級即時資金指紋（幣安 15m 價量 ＋ OKX 5m OI / 費率 / 多空比・0 延遲不等新聞）</strong>'
+        f'{head_badge}'
+        f'</div>'
+        f'<div style="display:flex;flex-wrap:wrap;gap:8px;">{"".join(pills_html)}</div>'
+        f'{alert_rows}'
+        f'</section>'
+    )
 
 
 

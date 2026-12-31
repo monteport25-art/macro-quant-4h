@@ -733,6 +733,7 @@ def generate_html_report(
     blackout: BlackoutStatus,
     coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot],
     btc_4h_df: pd.DataFrame,
+    market_shocks: Optional[qx.MarketShockSnapshot] = None,
 ) -> None:
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     esc = html.escape
@@ -749,6 +750,7 @@ def generate_html_report(
     btc_op = btc_stats["open_pos"]
     eth_op = eth_stats["open_pos"]
     top_entry_hero_html = _render_top_entry_hero_html(snap, eth_snap, btc_stats, eth_stats, blackout, esc, coin_catalysts=coin_catalysts)
+    market_shocks_html = qx.render_market_microstructure_strip_html(market_shocks)
     breaking_catalysts_html = qx.render_breaking_catalysts_strip_html(coin_catalysts, snap, eth_snap)
 
     # Original top macro diff & next event forecast cards (red/green BTC light chart removed as requested)
@@ -1144,6 +1146,8 @@ def generate_html_report(
 
     {top_entry_hero_html}
 
+    {market_shocks_html}
+
     {breaking_catalysts_html}
 
     {top_macro_diff_html}
@@ -1334,6 +1338,7 @@ def send_notifications(
     blackout: BlackoutStatus,
     now_utc: datetime,
     coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
+    market_shocks: Optional[qx.MarketShockSnapshot] = None,
 ) -> bool:
     discord_webhook = os.getenv("DISCORD_WEBHOOK", "").strip()
     tg_token = os.getenv("TG_BOT_TOKEN", "").strip()
@@ -1359,11 +1364,18 @@ def send_notifications(
             if it.severity == "HIGH" and it.age_hours <= 12.0 and it.item_id and it.item_id not in seen_news_set
         ][:3]
 
+    new_shocks: List[qx.MarketShockAlert] = []
+    if market_shocks is not None and market_shocks.alerts:
+        new_shocks = [
+            a for a in market_shocks.alerts
+            if a.shock_id and a.shock_id not in seen_news_set
+        ][:3]
+
     if not discord_webhook and not (tg_token and tg_chat_id):
         logger.info("Notifications skipped (no webhook/TG configured).")
         return False
-    if not (is_manual or is_new_4h or has_trade or bool(new_breaking) or force_notify):
-        logger.info("Notifications skipped (same 4H bar %s and no new BTC/ETH trade or breaking news).", bar_4h_key)
+    if not (is_manual or is_new_4h or has_trade or bool(new_breaking) or bool(new_shocks) or force_notify):
+        logger.info("Notifications skipped (same 4H bar %s and no new BTC/ETH trade, shock, or breaking news).", bar_4h_key)
         return False
 
     bar_4h_close_utc = snap.last_bar_close_utc.replace(minute=0, second=0, microsecond=0, hour=(snap.last_bar_close_utc.hour // 4) * 4)
@@ -1401,6 +1413,20 @@ def send_notifications(
         rs = row.get("symbol", "BTCUSDT")
         dec = 2 if rs == "ETHUSDT" else 1
         lines.append(f"🧾 **結算**：{rs} {row['direction']} 出場 ${float(row['exit_price']):,.{dec}f} → **${float(row['realized_pnl_usd']):+.2f} ({row['realized_r']}R)**")
+    if new_shocks:
+        lines.append("🚨 **盤中即時異動警報（0 延遲・價量／OI）**：")
+        for a in new_shocks:
+            lines.append(f"• [{a.symbol}｜{a.verdict_zh}] {a.title_zh}（{a.detail_zh}）")
+    if market_shocks is not None and market_shocks.telemetry:
+        t_parts = []
+        for s_k in ("BTC", "ETH"):
+            tm = market_shocks.telemetry.get(s_k)
+            if tm is not None:
+                oi_s = f"{tm.oi_chg_1h_pct:+.2f}%" if tm.oi_chg_1h_pct is not None else "—"
+                fd_s = f"{tm.funding_pct:+.4f}%" if tm.funding_pct is not None else "—"
+                t_parts.append(f"{s_k} 15m:{tm.ret_15m_pct:+.2f}% / OI1H:{oi_s} / 費率:{fd_s} ({tm.flow_label_zh})")
+        if t_parts:
+            lines.append("📡 盤口指紋：" + " ｜ ".join(t_parts))
     if new_breaking:
         lines.append("⚡ **突發高衝擊消息**：")
         for it in new_breaking:
@@ -1448,7 +1474,11 @@ def send_notifications(
 
     if sent:
         saved_bar = bar_4h_key if (is_new_4h or is_manual or force_notify) else prev_last_bar
-        updated_news_ids = seen_news_ids + [it.item_id for it in new_breaking if it.item_id]
+        updated_news_ids = (
+            seen_news_ids
+            + [it.item_id for it in new_breaking if it.item_id]
+            + [a.shock_id for a in new_shocks if a.shock_id]
+        )
         _save_notify_state(saved_bar, now_utc, event_name, updated_news_ids)
     return sent
 
@@ -1581,12 +1611,27 @@ def main() -> int:
     eth_stats = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.ETH_SYMBOL, eth_alloc, eth_snap.live_price)
     port_stats = bbe.compute_portfolio_stats(btc_stats, eth_stats)
 
+    market_shocks: Optional[qx.MarketShockSnapshot] = None
+    try:
+        market_shocks = qx.detect_market_microstructure_shocks(
+            session=session,
+            btc_15m=df_15m,
+            eth_15m=eth_15m,
+            btc_snap=snap,
+            eth_snap=eth_snap,
+            now_utc=now_utc,
+            okx_base_urls=OKX_BASE_URLS,
+        )
+    except Exception as exc:
+        logger.warning("Tier-2 microstructure shock radar skipped: %s", exc)
+
     generate_html_report(
         now_utc=now_utc, snap=snap, eth_snap=eth_snap,
         btc_stats=btc_stats, eth_stats=eth_stats, port_stats=port_stats,
         ledger_rows=ledger_rows, macro_snap=macro_snap, radar_snap=radar_snap,
         gold_radar_snap=gold_radar_snap, vix_snap=vix_snap, blackout=blackout,
         coin_catalysts=coin_catalysts, btc_4h_df=df_4h,
+        market_shocks=market_shocks,
     )
     send_notifications(
         session=session, snap=snap, eth_snap=eth_snap,
@@ -1595,6 +1640,7 @@ def main() -> int:
         macro_snap=macro_snap, radar_snap=radar_snap, gold_radar_snap=gold_radar_snap,
         vix_snap=vix_snap, blackout=blackout, now_utc=now_utc,
         coin_catalysts=coin_catalysts,
+        market_shocks=market_shocks,
     )
 
     print("=" * 72)
