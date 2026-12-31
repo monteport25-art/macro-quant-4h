@@ -17,6 +17,7 @@ import concurrent.futures
 import datetime as dt
 from email.utils import parsedate_to_datetime
 import html
+import hashlib
 import io
 import json
 import logging
@@ -9068,12 +9069,15 @@ class CoinCatalystItem:
     title: str
     source: str
     url: str
-    category: str          # SECURITY_REG | UNLOCK_DILUTION | BUYBACK_BURN | UPGRADE_ETF | GOVERNANCE_OTHER
+    category: str          # PROTOCOL_CONSENSUS | SECURITY_SQUEEZE | SECURITY_REG | UNLOCK_DILUTION | BUYBACK_BURN | UPGRADE_ETF | REGULATION_POLICY | MACRO_GEOPOLITICS | GOVERNANCE_OTHER
     category_zh: str
     impact: str            # BULLISH | BEARISH | NEUTRAL
     impact_zh: str
     impact_cls: str
     age_hours: float
+    severity: str = "MEDIUM"   # "HIGH" | "MEDIUM" | "LOW"
+    pillar_zh: str = ""
+    item_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -9096,6 +9100,7 @@ class CoinCatalystRadarSnapshot:
     profiles: Dict[str, CoinCatalystProfile]
     total_hits: int
     urgent_count: int
+    breaking_24h: List[CoinCatalystItem] = field(default_factory=list)
 
 
 _CATALYST_KW_QUERY = (
@@ -9108,14 +9113,38 @@ COIN_CATALYST_CONFIGS: Dict[str, Dict[str, Any]] = {
     "BTC": {
         "name_zh": "比特幣 Bitcoin",
         "query": f"(\"Bitcoin\" OR \"BTC ETF\") {_CATALYST_KW_QUERY}",
-        "match_terms": ("bitcoin", "btc", "ibit", "fbtc"),
-        "tokenomics_note_zh": "總量上限 2,100 萬枚・每 4 年減半通縮｜核心催化：現貨 ETF 淨流向、企業/主權儲備配置",
+        "queries": [
+            "(\"Bitcoin\" OR \"BTC\") (quantum OR \"post-quantum\" OR BIP OR \"soft fork\" OR Waystone OR Hashstone OR \"Bitcoin Core\" OR Taproot OR vulnerability OR bug) when:4d",
+            "(\"Bitcoin\" OR \"BTC\") (\"ETF inflow\" OR \"ETF outflow\" OR \"spot ETF\" OR BlackRock OR MicroStrategy OR Strategy OR MSTR OR \"strategic reserve\" OR sovereign OR \"Mt. Gox\" OR \"government\" sell OR liquidation OR \"short squeeze\") when:4d",
+        ],
+        "extra_rss": [
+            ("Bitcoin Optech", "https://bitcoinops.org/feed.xml"),
+        ],
+        "match_terms": ("bitcoin", "btc", "ibit", "fbtc", "bip-", "bip ", "waystone", "hashstone", "taproot", "satoshi", "optech"),
+        "tokenomics_note_zh": "總量上限 2,100 萬枚・6 大追蹤催化：協議/抗量子共識、現貨 ETF 與主權/企業儲備、政府/巨鯨拋壓、監管法案、爆倉軋空、地緣突發",
     },
     "ETH": {
         "name_zh": "以太坊 Ethereum",
         "query": f"(\"Ethereum\" OR \"ETH ETF\") {_CATALYST_KW_QUERY}",
-        "match_terms": ("ethereum", "eth", "ether", "pectra", "fusaka"),
-        "tokenomics_note_zh": "EIP-1559 基礎費銷毀（鏈上活躍則轉通縮）｜核心催化：主網升級、現貨 ETF 申贖、質押費率提案",
+        "queries": [
+            "(\"Ethereum\" OR \"ETH\") (upgrade OR quantum OR EIP OR Pectra OR Fusaka OR Hegota OR Vitalik OR Buterin OR staking OR Lido OR slashing OR consensus) when:4d",
+            "(\"Ethereum\" OR \"ETH\") (\"ETF inflow\" OR \"ETF outflow\" OR \"spot ETF\" OR BlackRock OR SEC OR hack OR exploit OR liquidation OR \"short squeeze\") when:4d",
+        ],
+        "match_terms": ("ethereum", "eth", "ether", "pectra", "fusaka", "hegota", "vitalik", "buterin", "eip-", "lido"),
+        "tokenomics_note_zh": "EIP-1559 銷毀機制・6 大追蹤催化：主網/抗量子升級、現貨 ETF 申贖、質押/Lido 異動、監管動態、DeFi/安全事故、爆倉擠壓",
+    },
+    "MARKET": {
+        "name_zh": "加密全市場突發（監管 / 清算 / 安全 / 地緣）",
+        "query": "(crypto OR Bitcoin OR Ethereum) (SEC OR CFTC OR Congress OR \"crypto bill\" OR \"Clarity Act\" OR stablecoin OR tariff OR war OR ceasefire OR \"oil surge\" OR hack OR exploit OR bankrupt OR insolvent OR \"short squeeze\" OR liquidation) when:3d",
+        "queries": [
+            "(crypto OR Bitcoin OR Ethereum) (SEC OR CFTC OR Congress OR \"crypto bill\" OR \"Clarity Act\" OR stablecoin OR tariff OR war OR ceasefire OR \"oil surge\" OR hack OR exploit OR bankrupt OR insolvent OR \"short squeeze\" OR liquidation) when:3d",
+        ],
+        "extra_rss": [
+            ("Cointelegraph", "https://cointelegraph.com/rss"),
+            ("Decrypt", "https://decrypt.co/feed"),
+        ],
+        "match_terms": ("bitcoin", "btc", "ethereum", "eth", "crypto", "stablecoin", "sec ", "cftc", "clarity act", "etf", "tether", "usdc", "binance", "coinbase", "okx"),
+        "tokenomics_note_zh": "涵蓋全市場重大突發：美國加密立法/監管、大型交易所/協議安全事故、全網大額爆倉軋空、關稅/地緣/油價衝擊",
     },
     "SOL": {
         "name_zh": "Solana",
@@ -9211,7 +9240,7 @@ _BUYBACK_BURN_RE = re.compile(
     re.I,
 )
 _ETF_OUTFLOW_RE = re.compile(
-    r"\b(etf\s+outflows?|outflows?\s+hit|record\s+outflows?|bleeds?\s+\$)\b",
+    r"\b(etf\s+(?:suffers?\s+)?(?:record\s+)?(?:\$[\d.,]+[mkb]?\s+)?outflows?|outflows?\s+hit|record\s+outflows?|bleeds?\s+\$)\b",
     re.I,
 )
 _UPGRADE_ETF_RE = re.compile(
@@ -9227,38 +9256,198 @@ _GOV_OTHER_RE = re.compile(
     r"\b(governance|proposal|vote|voting|simd|foundation|roadmap|unlock|emission|treasury|staking)\b",
     re.I,
 )
+_NOISE_HEADLINE_RE = re.compile(
+    r"\b("
+    r"price\s+prediction|could\s+hit\s+\$|top\s+\d+\s+cryptos?|here'?s\s+why\s+you\s+should|"
+    r"peter\s+schiff|jim\s+cramer|recap\s+podcast|what\s+happened\s+in\s+crypto\s+today|"
+    r"research,\s*news\s*&\s*fundraising|year-in-review|crystal\s+ball|motley\s+fool"
+    r")\b",
+    re.I,
+)
 _RELEVANCE_CHECK_RE = re.compile(
-    r"\b(buyback|buybacks|buy\s*back|burn|burned|burns|burning|fee\s*switch|unlock|unlocks|unlocked|vesting|escrow|"
-    r"emission|emissions|inflation|deflation|halving|upgrade|mainnet|hard\s*fork|etf|hack|hacked|exploit|breach|"
-    r"sec|lawsuit|sued|delist|delisting|partnership|partners|governance|proposal|staking|vault|repurchase|outflow|inflow|simd)\b",
+    r"\b("
+    r"quantum|post-quantum|waystone|hashstone|p2mr|bip|eip|soft\s*fork|hard\s*fork|consensus|taproot|"
+    r"hegota|fusaka|pectra|slashing|short\s*squeeze|liquidation|liquidated|strategic\s*reserve|sovereign|"
+    r"mt\.?\s*gox|seized|clarity\s*act|crypto\s*bill|stablecoin\s*bill|cftc|tariff|trade\s*war|ceasefire|"
+    r"oil\s*surge|bank\s*crisis|treasury\s*yield|strategy|microstrategy|blackrock|ibit|lido|vitalik|buterin|"
+    r"vulnerability|critical\s*bug|"
+    r"buyback|buybacks|buy\s*back|burn|burned|burns|burning|fee\s*switch|unlock|unlocks|unlocked|vesting|escrow|"
+    r"emission|emissions|inflation|deflation|halving|upgrade|mainnet|etf|hack|hacked|exploit|breach|"
+    r"sec|lawsuit|sued|delist|delisting|partnership|partners|governance|proposal|staking|vault|repurchase|outflow|inflow|simd|"
+    r"bankrupt|insolvent|outage|halt"
+    r")\b",
     re.I,
 )
 
+_QUANTUM_PROTO_RE = re.compile(
+    r"\b(quantum|post-quantum|waystone|hashstone|p2mr|bip-?36[03]|bip-?\d+|eip-?\d+|hegota|fusaka|pectra|soft\s*fork|hard\s*fork|protocol\s*upgrade|signature\s*scheme|shrincs)\b",
+    re.I,
+)
+_PROTO_POS_RE = re.compile(
+    r"\b(consensus|compromise|agreement|breakthrough|rally|boost|surge|protection|resistance|upgrade|roadmap|signature\s*scheme|draft|solution|approv\w*|live|launch\w*|speed\s*up|quantum[- ]safe|quantum[- ]resistant)\b",
+    re.I,
+)
+_PROTO_NEG_RE = re.compile(
+    r"\b(threat|crack\w*|break\w*|risk\w*|panic|fear\w*|vulnerable|vulnerability|delay\w*|split|conflict)\b",
+    re.I,
+)
+_SLASH_BUG_RE = re.compile(
+    r"\b(slashing|validator.*without\s*rewards|consensus\s*bug|critical\s*bug)\b",
+    re.I,
+)
+_SHORT_SQUEEZE_RE = re.compile(
+    r"\b(short\s*squeeze|shorts?\s+liquidated|bears?\s+liquidated)\b",
+    re.I,
+)
+_LONG_LIQ_RE = re.compile(
+    r"\b(longs?\s+liquidated|liquidation\s+cascade|liquidations?\s+(?:hit|top|exceed)|wiped\s+out)\b",
+    re.I,
+)
+_ETF_BULL_RE = re.compile(
+    r"\b(etf\s+inflows?|approves?\s+etf|spot\s+etf|strategic\s+reserve|sovereign.*bitcoin|acquires?\s+.*bitcoin|buys?\s+\$[\d.,]+[mb]?\s+.*(?:bitcoin|btc|eth))\b",
+    re.I,
+)
+_ETF_BEAR_EXTRA_RE = re.compile(
+    r"\b(forced\s+share|sells?\s+bitcoin|dumps?\s+bitcoin)\b",
+    re.I,
+)
+_GOV_SUPPLY_RE = re.compile(
+    r"\b(mt\.?\s*gox|government\s+(?:sells?|transfers?|moves?)|doj\s+sells?|seized\s+bitcoin|silk\s+road)\b",
+    re.I,
+)
+_REG_BULL_RE = re.compile(
+    r"\b((?:sec|cftc|congress).*(?:approves?|passes?|signs?|drops?|dismisses?)|(?<!will congress ever )(?:clarity\s*act|stablecoin\s*bill|crypto\s*bill)\s+(?:has\s+)?(?:pass(?:es|ed)|sign(?:s|ed)|approv(?:es|ed)))\b",
+    re.I,
+)
+_REG_BEAR_RE = re.compile(
+    r"\b((?:sec|cftc).*(?:rejects?|delays?|blocks?|sues|charges|bans?))\b",
+    re.I,
+)
+_REG_NEU_RE = re.compile(
+    r"\b(clarity\s*act|crypto\s*bill|stablecoin\s*bill|congress|sec|cftc)\b",
+    re.I,
+)
+_MACRO_GEO_BEAR_RE = re.compile(
+    r"\b(tariff|trade\s*war|war\s+escalat\w*|oil\s+surge\w*|oil\s+shock|treasury\s+yields?\s+top|bank\s+crisis)\b",
+    re.I,
+)
+_MACRO_GEO_BULL_RE = re.compile(
+    r"\b(ceasefire|tariff\s+pause|trade\s+deal|emergency\s+cut)\b",
+    re.I,
+)
+_STOPWORDS = frozenset(("the", "a", "an", "in", "on", "of", "to", "for", "and", "or", "as", "at", "by", "with", "is", "are", "from", "over", "into", "after", "its", "their"))
+
+
+def _make_catalyst_item_id(title: str) -> str:
+    norm = re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()[:80]
+    return hashlib.sha1(norm.encode("utf-8")).hexdigest()[:12]
+
+
+def _headline_tokens(title: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9]{2,}", (title or "").lower()) if w not in _STOPWORDS}
+
+
+def _is_duplicate_headline(title: str, seen_prefixes: set, seen_token_sets: List[set]) -> bool:
+    pref = re.sub(r"[^a-z0-9]", "", (title or "").lower())[:44]
+    if pref and pref in seen_prefixes:
+        return True
+    toks = _headline_tokens(title)
+    if len(toks) >= 4:
+        for st in seen_token_sets:
+            if not st:
+                continue
+            inter = len(toks & st)
+            union = len(toks | st)
+            if union > 0 and (inter / union) >= 0.60:
+                return True
+    return False
+
+
+def _classify_coin_catalyst_v2(title: str, desc: str) -> Tuple[str, str, str, str, str, str, str]:
+    """
+    Classify a headline across the 6 BTC/ETH/Market price-moving pillars:
+    returns (category, category_zh, impact, impact_zh, impact_cls, severity, pillar_zh).
+    """
+    # Use title primarily to avoid Google News desc boilerplate / outlet names triggering false matches
+    title_s = (title or "").strip()
+    text = f"{title_s} {(desc or '')[:120]}".strip()
+
+    # 1) Protocol / Quantum Consensus (checked before generic security/vulnerability)
+    if _QUANTUM_PROTO_RE.search(title_s) or _QUANTUM_PROTO_RE.search(text):
+        has_pos = bool(_PROTO_POS_RE.search(title_s))
+        has_neg = bool(_PROTO_NEG_RE.search(title_s))
+        if has_pos and (not has_neg or re.search(r"\b(consensus|compromise|agreement|breakthrough|rally|surge|quantum[- ]safe|quantum[- ]resistant|waystone|hashstone|protection|speed\s*up|devnet|upgrade\s+drafts?)\b", title_s, re.I)):
+            sev = "HIGH" if re.search(r"\b(consensus|breakthrough|rally|surge|live|approv\w*|agreement|waystone|hashstone|hegota|devnet|tops?\s+\$)\b", title_s, re.I) else "MEDIUM"
+            return ("PROTOCOL_CONSENSUS", "🧬 協議/抗量子共識", "BULLISH", "偏多催化", "badge-green", sev, "🧬 協議共識")
+        if _SLASH_BUG_RE.search(title_s):
+            return ("PROTOCOL_CONSENSUS", "🧬 協議升級風險", "BEARISH", "偏空風險", "badge-red", "MEDIUM", "🧬 協議共識")
+        if has_neg and not re.search(r"\b(long\s+way\s+off|explains?\s+his\s+plan|weigh\s+quantum)\b", title_s, re.I):
+            sev = "HIGH" if re.search(r"\b(crack\w*|break\w*|panic|vulnerable|vulnerability)\b", title_s, re.I) else "MEDIUM"
+            return ("PROTOCOL_CONSENSUS", "🧬 協議/量子風險", "BEARISH", "偏空風險", "badge-red", sev, "🧬 協議共識")
+    if _SLASH_BUG_RE.search(title_s):
+        return ("PROTOCOL_CONSENSUS", "🧬 協議升級風險", "BEARISH", "偏空風險", "badge-red", "MEDIUM", "🧬 協議共識")
+
+    # 2) Short Squeeze / Liquidation Cascade
+    if _SHORT_SQUEEZE_RE.search(title_s):
+        sev = "HIGH" if re.search(r"\b(million|billion|surge\w*|rally|bursts?)\b", title_s, re.I) else "MEDIUM"
+        return ("SECURITY_SQUEEZE", "⚡ 空單軋空", "BULLISH", "偏多軋空", "badge-green", sev, "🚨 安全/清算擠壓")
+    if _LONG_LIQ_RE.search(title_s):
+        return ("SECURITY_SQUEEZE", "💥 多單連鎖清算", "BEARISH", "偏空清算", "badge-red", "HIGH", "🚨 安全/清算擠壓")
+
+    # 3) Negated Buybacks & Security Hacks / Insolvency
+    if _NEG_BUYBACK_RE.search(title_s):
+        return ("GOVERNANCE_OTHER", "⚠️ 未啟動/暫停回購", "BEARISH", "偏空疑慮", "badge-red", "MEDIUM", "🐋 供給/巨鯨拋壓")
+    if _SECURITY_REG_RE.search(title_s):
+        sev = "HIGH" if re.search(r"\b(billion|\$\d{2,}m|bitcoin|ethereum|binance|coinbase|okx|tether|usdc|lido|record|bankrupt|insolvent|outage|halt|sec\s+(?:sues|charges))\b", title_s, re.I) else "MEDIUM"
+        return ("SECURITY_REG", "🚨 安全/監管風險", "BEARISH", "偏空風險", "badge-red", sev, "🚨 安全/清算擠壓")
+
+    # 4) Supply / Gov / Whale Selling & Token Unlocks
+    if _GOV_SUPPLY_RE.search(title_s):
+        sev = "HIGH" if re.search(r"\b(mt\.?\s*gox|government|doj|seized|billion)\b", title_s, re.I) else "MEDIUM"
+        return ("UNLOCK_DILUTION", "🐋 政府/巨鯨拋壓", "BEARISH", "偏空供給", "badge-red", sev, "🐋 供給/巨鯨拋壓")
+    if _UNLOCK_DILUTION_RE.search(title_s):
+        sev = "HIGH" if re.search(r"\b(billion|\$\d{2,}m|massive|major)\b", title_s, re.I) else "MEDIUM"
+        return ("UNLOCK_DILUTION", "🔓 解鎖/增發拋壓", "BEARISH", "偏空供給", "badge-red", sev, "🐋 供給/巨鯨拋壓")
+
+    # 5) ETF / Institutional / Sovereign Flows
+    if _ETF_OUTFLOW_RE.search(title_s) or _ETF_BEAR_EXTRA_RE.search(title_s):
+        sev = "HIGH" if re.search(r"\b(record|billion|massive|surges?|plunges?)\b", title_s, re.I) else "MEDIUM"
+        return ("UPGRADE_ETF", "📉 ETF/機構流出拋壓", "BEARISH", "偏空拋壓", "badge-red", sev, "🏦 ETF/機構籌碼")
+    if _ETF_BULL_RE.search(title_s):
+        sev = "HIGH" if re.search(r"\b(record|billion|approv\w*|strategic\s+reserve|sovereign)\b", title_s, re.I) else "MEDIUM"
+        return ("UPGRADE_ETF", "🏦 ETF/機構/主權買盤", "BULLISH", "偏多籌碼", "badge-green", sev, "🏦 ETF/機構籌碼")
+
+    # 6) Macro / Geopolitical Shocks
+    if _MACRO_GEO_BEAR_RE.search(title_s):
+        sev = "HIGH" if re.search(r"\b(tariff|war|oil\s+surge\w*|crisis|top\s*5%)\b", title_s, re.I) else "MEDIUM"
+        return ("MACRO_GEOPOLITICS", "🌍 總經/地緣利空", "BEARISH", "偏空衝擊", "badge-red", sev, "🌍 總經/地緣突發")
+    if _MACRO_GEO_BULL_RE.search(title_s):
+        return ("MACRO_GEOPOLITICS", "🌍 總經/地緣緩解", "BULLISH", "偏多緩解", "badge-green", "HIGH", "🌍 總經/地緣突發")
+
+    # 7) Regulation / Policy Legislation
+    if _REG_BULL_RE.search(title_s):
+        return ("REGULATION_POLICY", "⚖️ 監管/立法利多", "BULLISH", "偏多政策", "badge-green", "HIGH", "⚖️ 監管立法")
+    if _REG_BEAR_RE.search(title_s):
+        return ("REGULATION_POLICY", "⚖️ 監管/執法逆風", "BEARISH", "偏空監管", "badge-red", "HIGH", "⚖️ 監管立法")
+    if _REG_NEU_RE.search(title_s):
+        return ("REGULATION_POLICY", "⚖️ 監管/立法動態", "NEUTRAL", "中性觀察", "badge-slate", "LOW", "⚖️ 監管立法")
+
+    # Legacy fallbacks
+    if _BUYBACK_BURN_RE.search(title_s):
+        return ("BUYBACK_BURN", "🔥 回購/銷毀/通縮", "BULLISH", "偏多催化", "badge-green", "MEDIUM", "🏦 ETF/機構籌碼")
+    if _UPGRADE_ETF_RE.search(title_s):
+        if re.search(r"\b(etf\s+outflow|sec\s+sues|sec\s+charges|rejects?\s+etf|delays?\s+etf)\b", title_s, re.I):
+            return ("UPGRADE_ETF", "📉 ETF/監管逆風", "BEARISH", "偏空逆風", "badge-red", "MEDIUM", "🏦 ETF/機構籌碼")
+        return ("UPGRADE_ETF", "⚡ 升級/ETF/合作", "BULLISH", "偏多利好", "badge-green", "MEDIUM", "🏦 ETF/機構籌碼")
+    if _GOV_OTHER_RE.search(title_s):
+        return ("GOVERNANCE_OTHER", "🗳️ 治理/焦點動態", "NEUTRAL", "中性觀察", "badge-amber", "LOW", "🧬 協議共識")
+    return ("GOVERNANCE_OTHER", "📰 個別幣焦點", "NEUTRAL", "中性觀察", "badge-slate", "LOW", "🌍 總經/地緣突發")
+
 
 def _classify_coin_catalyst(title: str, desc: str) -> Tuple[str, str, str, str, str]:
-    """
-    Classify a per-coin news headline into (category, category_zh, impact, impact_zh, impact_cls).
-    Handles negations (e.g., 'without buybacks', 'no buyback', 'ETF outflow') so skeptical headlines
-    are never misclassified as bullish buyback/burn catalysts.
-    """
-    text = f"{title or ''} {desc or ''}".strip()
-    if _NEG_BUYBACK_RE.search(text):
-        return ("GOVERNANCE_OTHER", "⚠️ 未啟動/暫停回購", "BEARISH", "偏空疑慮", "badge-red")
-    if _SECURITY_REG_RE.search(text):
-        return ("SECURITY_REG", "🚨 安全/監管風險", "BEARISH", "偏空風險", "badge-red")
-    if _ETF_OUTFLOW_RE.search(text):
-        return ("UPGRADE_ETF", "📉 ETF資金流出", "BEARISH", "偏空拋壓", "badge-red")
-    if _UNLOCK_DILUTION_RE.search(text):
-        return ("UNLOCK_DILUTION", "🔓 解鎖/增發拋壓", "BEARISH", "偏空供給", "badge-red")
-    if _BUYBACK_BURN_RE.search(text):
-        return ("BUYBACK_BURN", "🔥 回購/銷毀/通縮", "BULLISH", "偏多催化", "badge-green")
-    if _UPGRADE_ETF_RE.search(text):
-        if re.search(r"\b(etf\s+outflow|sec\s+sues|sec\s+charges|rejects?\s+etf|delays?\s+etf)\b", text, re.I):
-            return ("UPGRADE_ETF", "📉 ETF/監管逆風", "BEARISH", "偏空逆風", "badge-red")
-        return ("UPGRADE_ETF", "⚡ 升級/ETF/合作", "BULLISH", "偏多利好", "badge-green")
-    if _GOV_OTHER_RE.search(text):
-        return ("GOVERNANCE_OTHER", "🗳️ 治理/焦點動態", "NEUTRAL", "中性觀察", "badge-amber")
-    return ("GOVERNANCE_OTHER", "📰 個別幣焦點", "NEUTRAL", "中性觀察", "badge-slate")
+    """Backwards-compatible 5-tuple wrapper for _classify_coin_catalyst_v2."""
+    cat, cat_zh, imp, imp_zh, imp_cls, _, _ = _classify_coin_catalyst_v2(title, desc)
+    return (cat, cat_zh, imp, imp_zh, imp_cls)
 
 
 def _clean_rss_source_title(raw_title: str, source_el: Optional[ET.Element]) -> Tuple[str, str]:
@@ -9311,86 +9500,158 @@ def _build_coin_catalyst_profile(
     )
 
 
+def _parse_feed_xml(xml_bytes: bytes, default_source: str, now_utc: datetime) -> List[Dict[str, Any]]:
+    """Parse both RSS 2.0 <item> and Atom <entry> XML feeds into normalized dict records."""
+    txt = xml_bytes.decode("utf-8-sig", errors="ignore").strip()
+    root = ET.fromstring(txt)
+    atom_ns = "{http://www.w3.org/2005/Atom}"
+    out: List[Dict[str, Any]] = []
+
+    rss_items = root.findall(".//item")
+    if rss_items:
+        for it in rss_items[:30]:
+            raw_title = it.findtext("title") or ""
+            title, src_name = _clean_rss_source_title(raw_title, it.find("source"))
+            if src_name == "Crypto News" and default_source:
+                src_name = default_source
+            link = (it.findtext("link") or "").strip()
+            desc = re.sub(r"<[^>]+>", " ", (it.findtext("description") or "")).strip()
+            pub_raw = (it.findtext("pubDate") or "").strip()
+            if not title:
+                continue
+            try:
+                pub_dt = parsedate_to_datetime(pub_raw)
+                pub_dt = pub_dt.replace(tzinfo=UTC_TZ) if pub_dt.tzinfo is None else pub_dt.astimezone(UTC_TZ)
+            except Exception:
+                pub_dt = now_utc
+            out.append({
+                "pub_dt": pub_dt,
+                "title": html.unescape(title)[:180],
+                "desc": html.unescape(desc)[:260],
+                "source": src_name[:40],
+                "url": link,
+            })
+        return out
+
+    atom_entries = root.findall(f".//{atom_ns}entry")
+    for en in atom_entries[:25]:
+        raw_title = (en.findtext(f"{atom_ns}title") or "").strip()
+        if not raw_title:
+            continue
+        link_el = en.find(f"{atom_ns}link")
+        link = (link_el.get("href") if link_el is not None else "") or (en.findtext(f"{atom_ns}id") or "")
+        desc_raw = en.findtext(f"{atom_ns}summary") or en.findtext(f"{atom_ns}content") or ""
+        desc = re.sub(r"<[^>]+>", " ", desc_raw).strip()
+        pub_raw = (en.findtext(f"{atom_ns}published") or en.findtext(f"{atom_ns}updated") or "").strip()
+        try:
+            pub_dt = datetime.fromisoformat(pub_raw.replace("Z", "+00:00"))
+            pub_dt = pub_dt.replace(tzinfo=UTC_TZ) if pub_dt.tzinfo is None else pub_dt.astimezone(UTC_TZ)
+        except Exception:
+            pub_dt = now_utc
+        out.append({
+            "pub_dt": pub_dt,
+            "title": html.unescape(raw_title)[:180],
+            "desc": html.unescape(desc)[:260],
+            "source": (default_source or "Feed")[:40],
+            "url": link.strip(),
+        })
+    return out
+
+
 def fetch_coin_catalysts_radar(
     session: Optional[requests.Session],
     now_utc: datetime,
     symbols: Optional[Sequence[str]] = None,
 ) -> CoinCatalystRadarSnapshot:
     """
-    Live zero-API-key Per-Coin Catalyst & Tokenomics Event Radar via Google News RSS.
-    Concurrently fetches news for all 11 tracked crypto coins (buybacks, burns, unlocks,
-    emissions, upgrades, ETF flows, hacks/exploits, SEC/regulatory risks, governance).
-    Caches raw headlines locally with graceful cache/fallback degradation.
+    Live zero-API-key BTC/ETH/Market 6-Pillar Catalyst & Breaking News Radar.
+    Concurrently pulls targeted Google News RSS queries + verified direct crypto RSS
+    (Cointelegraph, Decrypt, Bitcoin Optech) with noise filtering, cross-outlet dedup,
+    and severity scoring. Caches raw headlines locally with graceful fallback.
     """
     target_syms = [s for s in (symbols or list(COIN_CATALYST_CONFIGS.keys())) if s in COIN_CATALYST_CONFIGS]
     cache_path = BASE_DIR / ".cache" / "fred" / "coin_catalysts_cache.json"
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; MacroQuantBot/2.5)"}
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; MacroQuantBot/3.0)"}
     cutoff_utc = now_utc - timedelta(days=14)
 
-    def _fetch_one(sym: str) -> Tuple[str, List[Dict[str, str]], bool]:
-        cfg = COIN_CATALYST_CONFIGS[sym]
-        q_enc = requests.utils.quote(str(cfg["query"]), safe="")
-        url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-US&gl=US&ceid=US:en"
-        match_terms = tuple(str(t).lower() for t in cfg.get("match_terms", (sym.lower(),)))
-        rows: List[Dict[str, str]] = []
-        seen: set = set()
+    def _fetch_feed(sym: str, src_label: str, url: str) -> Tuple[str, List[Dict[str, Any]], bool]:
         try:
             sess_loc = requests.Session() if session is None else session
-            resp = sess_loc.get(url, timeout=6, headers=headers)
-            if resp.status_code != 200 or not resp.text:
+            resp = sess_loc.get(url, timeout=7, headers=headers)
+            if resp.status_code != 200 or not resp.content:
                 return sym, [], False
-            txt = resp.content.decode("utf-8-sig", errors="ignore").strip()
-            root = ET.fromstring(txt)
-            for it in root.findall(".//item")[:8]:
-                raw_title = it.findtext("title") or ""
-                title, src_name = _clean_rss_source_title(raw_title, it.find("source"))
-                link = (it.findtext("link") or "").strip()
-                desc = re.sub(r"<[^>]+>", " ", (it.findtext("description") or "")).strip()
-                pub_raw = (it.findtext("pubDate") or "").strip()
-                if not title:
-                    continue
-                hay = f" {title.lower()} {desc.lower()} "
-                if not any(term in hay for term in match_terms):
-                    continue
-                if not _RELEVANCE_CHECK_RE.search(hay):
-                    continue
-                try:
-                    pub_dt = parsedate_to_datetime(pub_raw)
-                    pub_dt = pub_dt.replace(tzinfo=UTC_TZ) if pub_dt.tzinfo is None else pub_dt.astimezone(UTC_TZ)
-                except Exception:
-                    pub_dt = now_utc
-                if pub_dt < cutoff_utc:
-                    continue
-                dedup = re.sub(r"[^a-z0-9]", "", title.lower())[:44]
-                if dedup in seen:
-                    continue
-                seen.add(dedup)
-                rows.append({
-                    "published_iso": pub_dt.isoformat(),
-                    "title": title[:160],
-                    "desc": desc[:240],
-                    "source": src_name[:40],
-                    "url": link,
-                })
-            rows.sort(key=lambda r: r["published_iso"], reverse=True)
-            return sym, rows[:4], True
+            return sym, _parse_feed_xml(resp.content, src_label, now_utc), True
         except Exception as exc:
-            logger.debug("Coin catalyst RSS skipped (%s): %s", sym, exc)
+            logger.debug("Catalyst feed skipped (%s / %s): %s", sym, src_label, exc)
             return sym, [], False
 
-    raw_by_sym: Dict[str, List[Dict[str, str]]] = {}
-    ok_count = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        futs = [pool.submit(_fetch_one, s) for s in target_syms]
+    jobs: List[Tuple[str, str, str]] = []
+    for sym in target_syms:
+        cfg = COIN_CATALYST_CONFIGS[sym]
+        q_list = list(cfg.get("queries") or ([cfg["query"]] if cfg.get("query") else []))
+        for q_str in q_list:
+            q_enc = requests.utils.quote(str(q_str), safe="")
+            jobs.append((sym, "", f"https://news.google.com/rss/search?q={q_enc}&hl=en-US&gl=US&ceid=US:en"))
+        for src_label, rss_url in cfg.get("extra_rss", []):
+            jobs.append((sym, str(src_label), str(rss_url)))
+
+    raw_pool_by_sym: Dict[str, List[Dict[str, Any]]] = {s: [] for s in target_syms}
+    ok_by_sym: Dict[str, bool] = {s: False for s in target_syms}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [pool.submit(_fetch_feed, s, lbl, u) for s, lbl, u in jobs]
         for fut in concurrent.futures.as_completed(futs):
-            sym, rows, ok = fut.result()
+            sym, entries, ok = fut.result()
             if ok:
-                ok_count += 1
-                raw_by_sym[sym] = rows
+                ok_by_sym[sym] = True
+                raw_pool_by_sym[sym].extend(entries)
+
+    raw_by_sym: Dict[str, List[Dict[str, str]]] = {}
+    ok_count = sum(1 for v in ok_by_sym.values() if v)
+    for sym in target_syms:
+        if not ok_by_sym[sym]:
+            continue
+        cfg = COIN_CATALYST_CONFIGS[sym]
+        match_terms = tuple(str(t).lower() for t in cfg.get("match_terms", (sym.lower(),)))
+        pool_sorted = sorted(raw_pool_by_sym[sym], key=lambda x: x["pub_dt"], reverse=True)
+        rows: List[Dict[str, str]] = []
+        seen_prefixes: set = set()
+        seen_token_sets: List[set] = []
+        for entry in pool_sorted:
+            title = str(entry["title"]).strip()
+            desc = str(entry["desc"]).strip()
+            pub_dt = entry["pub_dt"]
+            if not title or pub_dt < cutoff_utc:
+                continue
+            if _NOISE_HEADLINE_RE.search(title) or _NOISE_HEADLINE_RE.search(str(entry.get("source", ""))):
+                continue
+            hay = f" {title.lower()} {desc.lower()} "
+            if not any(term in hay for term in match_terms):
+                continue
+            if not _RELEVANCE_CHECK_RE.search(hay):
+                continue
+            if _is_duplicate_headline(title, seen_prefixes, seen_token_sets):
+                continue
+            seen_prefixes.add(re.sub(r"[^a-z0-9]", "", title.lower())[:44])
+            seen_token_sets.append(_headline_tokens(title))
+            rows.append({
+                "published_iso": pub_dt.isoformat(),
+                "title": title[:160],
+                "desc": desc[:240],
+                "source": str(entry.get("source", "Crypto News"))[:40],
+                "url": str(entry.get("url", "")),
+            })
+        # Prefer <=24h stories first, then newest
+        rows.sort(
+            key=lambda r: (
+                (now_utc - datetime.fromisoformat(r["published_iso"]).astimezone(UTC_TZ)).total_seconds() <= 86400.0,
+                r["published_iso"],
+            ),
+            reverse=True,
+        )
+        raw_by_sym[sym] = rows[:6]
 
     source_mode = "live"
     if ok_count > 0:
-        # Merge with existing cache for any individual coin that transiently failed
         merged_cache: Dict[str, List[Dict[str, str]]] = {}
         if cache_path.exists():
             try:
@@ -9441,14 +9702,15 @@ def fetch_coin_catalysts_radar(
             if pub_dt < cutoff_utc:
                 continue
             age_h = max(0.0, (now_utc - pub_dt).total_seconds() / 3600.0)
-            cat, cat_zh, imp, imp_zh, imp_cls = _classify_coin_catalyst(
-                str(entry.get("title", "")), str(entry.get("desc", ""))
+            title_s = str(entry.get("title", ""))
+            cat, cat_zh, imp, imp_zh, imp_cls, sev, pillar_zh = _classify_coin_catalyst_v2(
+                title_s, str(entry.get("desc", ""))
             )
             items.append(CoinCatalystItem(
                 symbol=sym,
                 published_utc=pub_dt,
                 published_tw_str=pub_dt.astimezone(TW_TZ).strftime("%m-%d %H:%M"),
-                title=str(entry.get("title", "")),
+                title=title_s,
                 source=str(entry.get("source", "News")),
                 url=str(entry.get("url", "")),
                 category=cat,
@@ -9457,18 +9719,43 @@ def fetch_coin_catalysts_radar(
                 impact_zh=imp_zh,
                 impact_cls=imp_cls,
                 age_hours=age_h,
+                severity=sev,
+                pillar_zh=pillar_zh,
+                item_id=_make_catalyst_item_id(title_s),
             ))
-        items.sort(key=lambda x: x.published_utc, reverse=True)
-        items = items[:4]
+        items.sort(key=lambda x: (x.age_hours <= 24.0, x.severity == "HIGH", x.published_utc), reverse=True)
+        items = items[:6]
         prof = _build_coin_catalyst_profile(sym, cfg, items)
         profiles[sym] = prof
         total_hits += len(items)
         if prof.has_urgent_72h:
             urgent_count += 1
 
+    # Cross-profile deduplicated 24H breaking list (prefer specific BTC/ETH over MARKET)
+    sym_priority = {"BTC": 0, "ETH": 1, "MARKET": 2}
+    ordered_syms = sorted(profiles.keys(), key=lambda s: sym_priority.get(s, 3))
+    br_candidates: List[CoinCatalystItem] = []
+    for s in ordered_syms:
+        for it in profiles[s].items:
+            if it.age_hours <= 24.0 and (it.severity == "HIGH" or it.impact in ("BULLISH", "BEARISH")):
+                br_candidates.append(it)
+
+    br_candidates.sort(key=lambda x: (sym_priority.get(x.symbol, 3), 0 if x.severity == "HIGH" else 1, -x.published_utc.timestamp()))
+    br_dedup: List[CoinCatalystItem] = []
+    br_prefixes: set = set()
+    br_toks: List[set] = []
+    for it in br_candidates:
+        if _is_duplicate_headline(it.title, br_prefixes, br_toks):
+            continue
+        br_prefixes.add(re.sub(r"[^a-z0-9]", "", it.title.lower())[:44])
+        br_toks.append(_headline_tokens(it.title))
+        br_dedup.append(it)
+    br_dedup.sort(key=lambda x: (x.severity == "HIGH", x.published_utc), reverse=True)
+    breaking_24h = br_dedup[:6]
+
     logger.info(
-        "Coin Catalyst Radar (%s): %d coins scanned, %d headlines, %d urgent(72h).",
-        source_mode, len(profiles), total_hits, urgent_count,
+        "Coin Catalyst Radar (%s): %d feeds (%d buckets ok), %d headlines, %d breaking(24h).",
+        source_mode, len(jobs), ok_count, total_hits, len(breaking_24h),
     )
     return CoinCatalystRadarSnapshot(
         fetched_at_utc=now_utc,
@@ -9476,6 +9763,7 @@ def fetch_coin_catalysts_radar(
         profiles=profiles,
         total_hits=total_hits,
         urgent_count=urgent_count,
+        breaking_24h=breaking_24h,
     )
 
 
@@ -9535,6 +9823,61 @@ def render_coin_catalyst_inline_html(
         f'{news_row}'
         f'<div class="cat-memo muted">📌 {html.escape(prof.tokenomics_note_zh)}</div>'
         f'</div>'
+    )
+
+
+def render_breaking_catalysts_strip_html(
+    radar: Optional[CoinCatalystRadarSnapshot],
+    btc_snap: Any = None,
+    eth_snap: Any = None,
+) -> str:
+    """Compact high-visibility Top-of-Page 24H breaking catalyst strip for BTC/ETH/Market."""
+    if radar is None or not radar.breaking_24h:
+        return (
+            '<section class="card" id="breaking-catalysts-strip" style="margin-bottom:12px;padding:10px 14px;'
+            'border-color:rgba(148,163,184,0.28);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">'
+            '<div style="font-size:0.80rem;color:#cbd5e1;">'
+            '<strong>⚡ 近 24H 影響幣價突發消息雷達：</strong>'
+            '<span class="muted">6 大催化監控中（協議/抗量子共識・ETF/機構・巨鯨拋壓・監管立法・安全/清算・地緣突發），目前無重大突發。</span>'
+            '</div>'
+            '<button type="button" class="btn" onclick="switchTab(\'catalysts\', true)">查看完整催化雷達 ›</button>'
+            '</section>'
+        )
+
+    sym_zh_map = {"BTC": ("BTC", "badge-amber"), "ETH": ("ETH", "badge-cyan"), "MARKET": ("全市場", "badge-slate")}
+    rows_html: List[str] = []
+    for it in radar.breaking_24h[:5]:
+        s_lbl, s_cls = sym_zh_map.get(it.symbol, (it.symbol, "badge-slate"))
+        sev_pill = '<span class="badge badge-red" style="font-size:0.62rem;padding:1px 6px;">🔥 高衝擊</span>' if it.severity == "HIGH" else ""
+        t_esc = html.escape(it.title[:105] + ("…" if len(it.title) > 105 else ""))
+        url_esc = html.escape(it.url, quote=True)
+        link_html = (
+            f'<a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="cat-link">{t_esc}</a>'
+            if it.url else f'<span>{t_esc}</span>'
+        )
+        rows_html.append(
+            f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 0;border-top:1px dashed rgba(148,163,184,0.18);font-size:0.79rem;">'
+            f'<span class="badge {s_cls}" style="font-size:0.63rem;padding:1px 6px;">{html.escape(s_lbl)}</span>'
+            f'{sev_pill}'
+            f'<span class="badge {it.impact_cls}" style="font-size:0.63rem;padding:1px 6px;">{html.escape(it.category_zh)}</span>'
+            f'<span style="flex:1;min-width:200px;">{link_html}</span>'
+            f'<span class="muted num-nw" style="font-size:0.70rem;">{html.escape(it.published_tw_str)} · {html.escape(it.source)}</span>'
+            f'</div>'
+        )
+
+    high_cnt = sum(1 for it in radar.breaking_24h if it.severity == "HIGH")
+    bd_col = "rgba(239,68,68,0.45)" if high_cnt > 0 else "rgba(56,189,248,0.40)"
+    return (
+        f'<section class="card" id="breaking-catalysts-strip" style="margin-bottom:12px;padding:12px 14px;border-color:{bd_col};">'
+        f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">'
+        f'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+        f'<strong>⚡ 近 24H 影響幣價突發消息雷達（BTC / ETH / 全市場 6 大催化）</strong>'
+        f'<span class="badge {"badge-red" if high_cnt > 0 else "badge-blue"}" style="font-size:0.67rem;">{len(radar.breaking_24h)} 則（高衝擊 {high_cnt}）</span>'
+        f'</div>'
+        f'<button type="button" class="btn" onclick="switchTab(\'catalysts\', true)">查看完整催化雷達 ›</button>'
+        f'</div>'
+        f'{"".join(rows_html)}'
+        f'</section>'
     )
 
 
@@ -9641,14 +9984,14 @@ def render_coin_catalysts_section_html(
     return f"""
     <div class="sec-head">
       <div>
-        <h2>🪙 個別幣催化劑與代幣事件雷達（回購 / 銷毀 / 解鎖 / 升級 / 安全風險）</h2>
-        <div class="muted">涵蓋 11 檔追蹤幣種（BTC/ETH/SOL + 擴充 8 幣）｜資料來源：{html.escape(src_zh)}（Google News RSS 14 日滾動）｜更新：{html.escape(fetched_tw)}</div>
+        <h2>⚡ 幣價突發消息與 6 大催化雷達（協議共識 / ETF 籌碼 / 巨鯨拋壓 / 監管 / 清算 / 地緣）</h2>
+        <div class="muted">聚焦 {len(radar.profiles)} 大核心標的（BTC / ETH / 全市場）｜資料來源：{html.escape(src_zh)}（Google News 多組專搜 + Cointelegraph / Decrypt / Bitcoin Optech）｜更新：{html.escape(fetched_tw)}</div>
       </div>
     </div>
     <div class="kpi-row">
-      <div class="kpi"><div class="k-lbl">追蹤幣種數</div><div class="k-val cyan">{len(radar.profiles)}</div></div>
+      <div class="kpi"><div class="k-lbl">監控面向</div><div class="k-val cyan">{len(radar.profiles)}</div></div>
+      <div class="kpi"><div class="k-lbl">近 24H 突發焦點</div><div class="k-val {'neu' if radar.breaking_24h else ''}">{len(radar.breaking_24h)}</div></div>
       <div class="kpi"><div class="k-lbl">14日命中催化快訊</div><div class="k-val">{radar.total_hits}</div></div>
-      <div class="kpi"><div class="k-lbl">72H 高關注幣種</div><div class="k-val {'neu' if radar.urgent_count > 0 else ''}">{radar.urgent_count}</div></div>
       <div class="kpi"><div class="k-lbl">反向催化衝突警示</div><div class="k-val {'neg' if conflict_alerts else 'pos'}">{len(conflict_alerts)}</div></div>
     </div>
     {alert_strip}

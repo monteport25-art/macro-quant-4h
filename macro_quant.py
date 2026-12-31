@@ -395,6 +395,7 @@ def _render_top_entry_hero_html(
     eth_stats: Dict[str, Any],
     blackout: BlackoutStatus,
     esc_fn,
+    coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
 ) -> str:
     """Prominent top-of-page Entry Decision Box showing WHEN BTC/ETH will open trades."""
     btc_op = btc_stats.get("open_pos")
@@ -645,6 +646,36 @@ def _render_top_entry_hero_html(
               {confirm_row}
             </div>"""
 
+        conflict_warn_html = ""
+        if coin_catalysts is not None and coin_catalysts.breaking_24h:
+            bearish_exp = (
+                (op is not None and op["direction"] == "SHORT")
+                or (pe is not None and pe.direction == "SHORT")
+                or s.expectation_bias == "BEARISH"
+                or (sym == "BTC" and s.box_active and (s.box_pos_pct or 0.0) >= 65.0)
+            )
+            bullish_exp = (
+                (op is not None and op["direction"] == "LONG")
+                or (pe is not None and pe.direction == "LONG")
+                or s.expectation_bias == "BULLISH"
+                or (sym == "BTC" and s.box_active and (s.box_pos_pct or 100.0) <= 35.0)
+            )
+            rel_high = [it for it in coin_catalysts.breaking_24h if it.severity == "HIGH" and it.symbol in (sym, "MARKET")]
+            if bearish_exp:
+                hit = next((it for it in rel_high if it.impact == "BULLISH"), None)
+                if hit is not None:
+                    conflict_warn_html = (
+                        f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>反向偏多突發警示</b>：'
+                        f'{esc_fn(hit.category_zh)} — {esc_fn(hit.title[:68])}（提防軋空／破箱）</div>'
+                    )
+            if not conflict_warn_html and bullish_exp:
+                hit = next((it for it in rel_high if it.impact == "BEARISH"), None)
+                if hit is not None:
+                    conflict_warn_html = (
+                        f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>反向偏空突發警示</b>：'
+                        f'{esc_fn(hit.category_zh)} — {esc_fn(hit.title[:68])}（提防急殺／破底）</div>'
+                    )
+
         return f"""
         <div class="entry-slot {slot_cls}">
           <div class="entry-slot-top">
@@ -656,6 +687,7 @@ def _render_top_entry_hero_html(
             <span class="entry-action-pill {pill_cls}">{pill_txt}</span>
           </div>
           {body}
+          {conflict_warn_html}
         </div>"""
 
     btc_slot = _slot_card("BTC", snap, btc_op, 1)
@@ -712,7 +744,8 @@ def generate_html_report(
     # Top Entry Decision Box (replaces single-line callout)
     btc_op = btc_stats["open_pos"]
     eth_op = eth_stats["open_pos"]
-    top_entry_hero_html = _render_top_entry_hero_html(snap, eth_snap, btc_stats, eth_stats, blackout, esc)
+    top_entry_hero_html = _render_top_entry_hero_html(snap, eth_snap, btc_stats, eth_stats, blackout, esc, coin_catalysts=coin_catalysts)
+    breaking_catalysts_html = qx.render_breaking_catalysts_strip_html(coin_catalysts, snap, eth_snap)
 
     # Original top macro diff & next event forecast cards (red/green BTC light chart removed as requested)
     top_macro_diff_html = qx.render_top_macro_diff_card_html(
@@ -838,7 +871,7 @@ def generate_html_report(
     if eth_op is not None:
         active_dir_map["ETH"] = eth_op["direction"]
     coin_catalysts_section_html = qx.render_coin_catalysts_section_html(coin_catalysts, active_dir_map)
-    cat_tab_cnt = sum(1 for p in coin_catalysts.profiles.values() if p.has_urgent_72h) if coin_catalysts else 0
+    cat_tab_cnt = len(coin_catalysts.breaking_24h) if coin_catalysts else 0
     btc_cat_inline = qx.render_coin_catalyst_inline_html("BTC", coin_catalysts, active_dir_map.get("BTC", ""))
     eth_cat_inline = qx.render_coin_catalyst_inline_html("ETH", coin_catalysts, active_dir_map.get("ETH", ""))
     system_guide_html = qx.render_system_guide_html()
@@ -1107,6 +1140,8 @@ def generate_html_report(
 
     {top_entry_hero_html}
 
+    {breaking_catalysts_html}
+
     {top_macro_diff_html}
 
     {next_event_forecast_html}
@@ -1124,7 +1159,7 @@ def generate_html_report(
       <button class="tab-btn active" id="tab-ledger" onclick="switchTab('ledger')">📒 BTC＋ETH 實盤帳本 (持倉 {len(open_rows)})</button>
       <button class="tab-btn" onclick="scrollToCalendar()">📅 跳至財經日曆 ({len(blackout.calendar_items)})</button>
       <button class="tab-btn" id="tab-macro" onclick="switchTab('macro')">🌐 總經與恐慌指標 ({macro_snap.lag1_score:+.1f}分)</button>
-      <button class="tab-btn" id="tab-catalysts" onclick="switchTab('catalysts')">🪙 個別幣事件雷達 (72H:{cat_tab_cnt})</button>
+      <button class="tab-btn" id="tab-catalysts" onclick="switchTab('catalysts')">⚡ 幣價突發消息雷達 (24H:{cat_tab_cnt})</button>
       <button class="tab-btn" id="tab-guide" onclick="switchTab('guide')">📖 指標白話百科與指南</button>
     </div>
 
@@ -1234,19 +1269,47 @@ def _append_cache_bust_url(url: str, now_utc: datetime) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(q), parts.fragment))
 
 
-def _load_last_notified_bar() -> str:
+def _load_notify_state() -> Dict[str, Any]:
     if not NOTIFY_STATE_PATH.exists():
-        return ""
+        return {"last_bar": "", "notified_news_ids": []}
     try:
-        return str(json.loads(NOTIFY_STATE_PATH.read_text(encoding="utf-8")).get("last_bar", ""))
+        raw = json.loads(NOTIFY_STATE_PATH.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return {"last_bar": "", "notified_news_ids": []}
+        ids = raw.get("notified_news_ids")
+        return {
+            "last_bar": str(raw.get("last_bar", "")),
+            "notified_news_ids": [str(x) for x in ids if x] if isinstance(ids, list) else [],
+        }
     except Exception:
-        return ""
+        return {"last_bar": "", "notified_news_ids": []}
 
 
-def _save_last_notified_bar(bar_key: str, now_utc: datetime, event_name: str) -> None:
+def _save_notify_state(
+    bar_key: str,
+    now_utc: datetime,
+    event_name: str,
+    notified_news_ids: List[str],
+) -> None:
     NOTIFY_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    dedup_ids: List[str] = []
+    seen: set = set()
+    for x in notified_news_ids:
+        sx = str(x)
+        if sx and sx not in seen:
+            seen.add(sx)
+            dedup_ids.append(sx)
     NOTIFY_STATE_PATH.write_text(
-        json.dumps({"last_bar": bar_key, "updated_tw": fmt_tw(now_utc), "event": event_name}, ensure_ascii=False, indent=2),
+        json.dumps(
+            {
+                "last_bar": bar_key,
+                "updated_tw": fmt_tw(now_utc),
+                "event": event_name,
+                "notified_news_ids": dedup_ids[-50:],
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
 
@@ -1266,6 +1329,7 @@ def send_notifications(
     vix_snap: Optional[qx.VixSnapshot],
     blackout: BlackoutStatus,
     now_utc: datetime,
+    coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
 ) -> bool:
     discord_webhook = os.getenv("DISCORD_WEBHOOK", "").strip()
     tg_token = os.getenv("TG_BOT_TOKEN", "").strip()
@@ -1274,16 +1338,28 @@ def send_notifications(
     pages_url = _append_cache_bust_url(os.getenv("PAGES_URL", "").strip(), now_utc)
     force_notify = os.getenv("FORCE_NOTIFY", "").strip() == "1"
 
+    notify_state = _load_notify_state()
+    prev_last_bar = str(notify_state.get("last_bar", ""))
+    seen_news_ids: List[str] = list(notify_state.get("notified_news_ids", []))
+    seen_news_set = set(seen_news_ids)
+
     bar_4h_key = snap.last_bar_close_utc.replace(minute=0, second=0, microsecond=0, hour=(snap.last_bar_close_utc.hour // 4) * 4).strftime("%Y-%m-%d_%H")
-    is_new_4h = bar_4h_key != _load_last_notified_bar()
+    is_new_4h = bar_4h_key != prev_last_bar
     is_manual = event_name == "workflow_dispatch"
     has_trade = bool(newly_opened or newly_closed)
+
+    new_breaking: List[qx.CoinCatalystItem] = []
+    if coin_catalysts is not None and coin_catalysts.breaking_24h:
+        new_breaking = [
+            it for it in coin_catalysts.breaking_24h
+            if it.severity == "HIGH" and it.age_hours <= 12.0 and it.item_id and it.item_id not in seen_news_set
+        ][:3]
 
     if not discord_webhook and not (tg_token and tg_chat_id):
         logger.info("Notifications skipped (no webhook/TG configured).")
         return False
-    if not (is_manual or is_new_4h or has_trade or force_notify):
-        logger.info("Notifications skipped (same 4H bar %s and no new BTC/ETH trade).", bar_4h_key)
+    if not (is_manual or is_new_4h or has_trade or bool(new_breaking) or force_notify):
+        logger.info("Notifications skipped (same 4H bar %s and no new BTC/ETH trade or breaking news).", bar_4h_key)
         return False
 
     bar_4h_close_utc = snap.last_bar_close_utc.replace(minute=0, second=0, microsecond=0, hour=(snap.last_bar_close_utc.hour // 4) * 4)
@@ -1321,6 +1397,17 @@ def send_notifications(
         rs = row.get("symbol", "BTCUSDT")
         dec = 2 if rs == "ETHUSDT" else 1
         lines.append(f"🧾 **結算**：{rs} {row['direction']} 出場 ${float(row['exit_price']):,.{dec}f} → **${float(row['realized_pnl_usd']):+.2f} ({row['realized_r']}R)**")
+    if new_breaking:
+        lines.append("⚡ **突發高衝擊消息**：")
+        for it in new_breaking:
+            sym_lbl = "全市場" if it.symbol == "MARKET" else it.symbol
+            lines.append(f"• [{sym_lbl}｜{it.category_zh}] {it.title[:95]} ({it.published_tw_str})")
+    elif coin_catalysts is not None and coin_catalysts.breaking_24h:
+        top_refs = "；".join(
+            f"[{'全市場' if it.symbol=='MARKET' else it.symbol}] {it.category_zh}：{it.title[:58]}"
+            for it in coin_catalysts.breaking_24h[:2]
+        )
+        lines.append(f"📰 **近24H焦點消息**：{top_refs}")
     if blackout.is_blackout and blackout.active_event:
         lines.append(f"🚨 數據鎖倉：{blackout.active_event.display_title}（約 {blackout.minutes_to_unlock}m 後解鎖）")
 
@@ -1352,7 +1439,9 @@ def send_notifications(
             logger.warning("Telegram push failed: %s", exc)
 
     if sent:
-        _save_last_notified_bar(bar_4h_key, now_utc, event_name)
+        saved_bar = bar_4h_key if (is_new_4h or is_manual or force_notify) else prev_last_bar
+        updated_news_ids = seen_news_ids + [it.item_id for it in new_breaking if it.item_id]
+        _save_notify_state(saved_bar, now_utc, event_name, updated_news_ids)
     return sent
 
 
@@ -1397,7 +1486,7 @@ def main() -> int:
 
     coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None
     try:
-        coin_catalysts = qx.fetch_coin_catalysts_radar(session=None, now_utc=now_utc)
+        coin_catalysts = qx.fetch_coin_catalysts_radar(session=None, now_utc=now_utc, symbols=("BTC", "ETH", "MARKET"))
     except Exception as exc:
         logger.warning("Coin Catalyst Radar skipped: %s", exc)
 
@@ -1495,6 +1584,7 @@ def main() -> int:
         newly_opened=newly_opened, newly_closed=newly_closed,
         macro_snap=macro_snap, radar_snap=radar_snap, gold_radar_snap=gold_radar_snap,
         vix_snap=vix_snap, blackout=blackout, now_utc=now_utc,
+        coin_catalysts=coin_catalysts,
     )
 
     print("=" * 72)
