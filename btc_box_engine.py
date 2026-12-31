@@ -1152,6 +1152,7 @@ def evaluate_btc_state(
     open_pos_gear: str = "",
     open_pos_tp_done: bool = False,
     macro_daily: Optional[pd.DataFrame] = None,
+    open_pos_be_done: bool = False,
 ) -> BTCStateSnapshot:
     idx15 = df_15m.index
     bfl15, bfs15 = align_radar_to_index(idx15, pd.Timedelta(minutes=15), radar_daily, override_mode)
@@ -1170,7 +1171,9 @@ def evaluate_btc_state(
     live_price = float(active_15m["close"]) if active_15m else last_close
     last_a1d = float(atr1d_15[t_last]) if math.isfinite(atr1d_15[t_last]) else float(last_close * 0.04)
     cur_mac_reg = str(mac_reg_15m[t_last]) if len(mac_reg_15m) > 0 else "NEUTRAL"
+    is_locked_runner = bool(has_open_pos and open_pos_gear in ("BIG_FISH", "EXP_RUNNER") and open_pos_be_done)
     is_chop_runner_open = bool(has_open_pos and open_pos_gear == "CHOP_BOX" and open_pos_tp_done)
+    can_reverse_open = bool(has_open_pos and (not is_locked_runner) and (not is_chop_runner_open))
 
     c1_arr = df_1d["close"].to_numpy(dtype=np.float64)
     ema20_arr = compute_ema(c1_arr, 20)
@@ -1278,23 +1281,25 @@ def evaluate_btc_state(
     action = "WAIT"
     reason = ""
 
-    if has_open_pos and not is_chop_runner_open:
+    if is_locked_runner:
         action = "HOLD"
-        reason = f"目前持有 BTC {open_pos_dir} 倉位，嚴格依照止損／破箱保本／移動止損規則管理中。"
+        reason = f"目前持有 BTC {'做多' if open_pos_dir == 'LONG' else '做空'} 保本長抱單（已鎖定不反手），嚴格依照移動止損／雷達翻轉管理中。"
     elif is_blackout:
-        action = "HOLD" if is_chop_runner_open else "BLACKOUT"
+        action = "HOLD" if has_open_pos else "BLACKOUT"
         reason = "重磅美元數據鎖倉中（公布前 2 小時～後 1 小時），暫停開新單以避開亂插針。"
     elif is_hol:
-        action = "HOLD" if is_chop_runner_open else "HOLIDAY"
+        action = "HOLD" if has_open_pos else "HOLIDAY"
         reason = "聖誕／元旦美股休市低流動性期間，暫停開新單以避開假突破。"
     elif not is_fresh_bar:
-        action = "HOLD" if is_chop_runner_open else "WAIT"
+        action = "HOLD" if has_open_pos else "WAIT"
         reason = f"最新已收盤 15m K 線距今 {bar_age_min:.0f} 分鐘（超過 {MAX_ENTRY_BAR_AGE_MIN:.0f} 分鐘新鮮度），僅供參考不追單。"
     elif in_bf:
         bf_cands = [e for e in bf_a12 if catchup_lo <= e.bar_index <= t_last]
         for cand_bf in reversed(bf_cands):
             d = cand_bf.direction
             d_str = "LONG" if d == 1 else "SHORT"
+            if can_reverse_open and d_str == open_pos_dir:
+                continue
             is_catchup = cand_bf.bar_index < t_last
             sig_ts_ms = int(idx15[cand_bf.bar_index].to_pydatetime().timestamp() * 1000)
             sig_id = f"BTC_{sig_ts_ms}_BF_{d_str}"
@@ -1336,7 +1341,11 @@ def evaluate_btc_state(
                     f"（安全網補抓：距原訊號 {(t_last - cand_bf.bar_index) * 15}m，偏離 {adv_pct*100:+.2f}%）"
                     if is_catchup else ""
                 )
-                yield_suffix = "（順勢尾倉自動讓位給 6% 大魚）" if is_chop_runner_open else ""
+                yield_suffix = (
+                    "（順勢尾倉自動讓位給 6% 大魚）"
+                    if is_chop_runner_open
+                    else ("（平舊倉反手切換 6% 大魚）" if can_reverse_open else "")
+                )
                 action = d_str
                 reason = f"觸發大魚 {d_str} 訊號（4H 壓力/支撐＋15m 背離＋放量≥1.2x），100% 長抱不設止盈。{yield_suffix}{cu_suffix}"
                 pending_sig_bar_idx = cand_bf.bar_index
@@ -1358,7 +1367,7 @@ def evaluate_btc_state(
                     risk_usd=risk_usd,
                     rr_ratio=None,
                     sl_note=f"{sl_note}{yield_suffix}{cu_suffix}",
-                    replaces_open_reason="YIELD_BF" if is_chop_runner_open else "",
+                    replaces_open_reason="YIELD_BF" if is_chop_runner_open else ("REVERSE" if can_reverse_open else ""),
                 )
                 break
         if pending is None:
@@ -1380,7 +1389,7 @@ def evaluate_btc_state(
             exp_sl_ref = (cur_hi * (1.0 + BF_BOX_SL_PCT_BUF)) if want_d == -1 else (cur_lo * (1.0 - BF_BOX_SL_PCT_BUF))
 
             for b in range(t_last, catchup_lo - 1, -1):
-                if is_chop_runner_open and d_str == open_pos_dir:
+                if (is_chop_runner_open or can_reverse_open) and d_str == open_pos_dir:
                     break
                 if b == t_last and not in_edge:
                     continue
@@ -1439,7 +1448,11 @@ def evaluate_btc_state(
                         f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
                         if is_catchup else ""
                     )
-                    rev_suffix = "（順勢尾倉反手讓位）" if is_chop_runner_open else ""
+                    rev_suffix = (
+                        "（順勢尾倉反手讓位）"
+                        if is_chop_runner_open
+                        else ("（平舊倉反手）" if can_reverse_open else "")
+                    )
                     action = d_str
                     strat_code = "EXP_BEAR_BOX_TOP" if want_d == -1 else "EXP_BULL_BOX_BOT"
                     reason = (
@@ -1465,7 +1478,7 @@ def evaluate_btc_state(
                         risk_usd=risk_usd,
                         rr_ratio=None,
                         sl_note=f"{sl_note}{rev_suffix}{cu_suffix}",
-                        replaces_open_reason="REVERSE" if is_chop_runner_open else "",
+                        replaces_open_reason="REVERSE" if (is_chop_runner_open or can_reverse_open) else "",
                     )
                     break
 
@@ -1516,7 +1529,7 @@ def evaluate_btc_state(
 
                 d = cand.direction
                 d_str = "LONG" if d == 1 else "SHORT"
-                if is_chop_runner_open and d_str == open_pos_dir:
+                if (is_chop_runner_open or can_reverse_open) and d_str == open_pos_dir:
                     continue
                 is_catchup = b < t_last
                 sig_ts_ms = int(idx15[b].to_pydatetime().timestamp() * 1000)
@@ -1554,7 +1567,11 @@ def evaluate_btc_state(
                             f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
                             if is_catchup else ""
                         )
-                        rev_suffix = "（順勢尾倉反手讓位）" if is_chop_runner_open else ""
+                        rev_suffix = (
+                            "（順勢尾倉反手讓位）"
+                            if is_chop_runner_open
+                            else ("（平舊倉反手）" if can_reverse_open else "")
+                        )
                         tp_rule_hint = (
                             f"｜順大環境/中性：到對邊先鎖{int(round(CHOP_SPLIT_TP_RATIO*100))}%留尾倉追趨勢"
                             if should_split_chop_tp(d, cur_mac_reg)
@@ -1589,7 +1606,7 @@ def evaluate_btc_state(
                             risk_usd=risk_usd,
                             rr_ratio=rr,
                             sl_note=sl_note_s,
-                            replaces_open_reason="REVERSE" if is_chop_runner_open else "",
+                            replaces_open_reason="REVERSE" if (is_chop_runner_open or can_reverse_open) else "",
                         )
                         break
                 else:
@@ -1643,13 +1660,19 @@ def evaluate_btc_state(
         else:
             reason = "大魚雷達未亮燈，且目前沒有乾淨動態平移箱體（寬度 ≤ 10% 橫盤 ≥ 5 天），空手休息。"
 
-    if is_chop_runner_open and pending is None:
+    if has_open_pos and pending is None:
         action = "HOLD"
-        reason = (
-            f"目前持有 BTC {'做多' if open_pos_dir == 'LONG' else '做空'} 順勢尾倉"
-            f"（已鎖定 {int(round(CHOP_SPLIT_TP_RATIO * 100))}% 利潤，剩餘移保本＋{CHOP_RUNNER_TRAIL_ATR_MULT:.1f}×日ATR 追蹤中；"
-            "若出現大魚或反向訊號將自動讓位）。"
-        )
+        if is_chop_runner_open:
+            reason = (
+                f"目前持有 BTC {'做多' if open_pos_dir == 'LONG' else '做空'} 順勢尾倉"
+                f"（已鎖定 {int(round(CHOP_SPLIT_TP_RATIO * 100))}% 利潤，剩餘移保本＋{CHOP_RUNNER_TRAIL_ATR_MULT:.1f}×日ATR 追蹤中；"
+                "若出現大魚或反向訊號將自動讓位）。"
+            )
+        elif can_reverse_open:
+            reason = (
+                f"目前持有 BTC {'做多' if open_pos_dir == 'LONG' else '做空'} 倉位管理中"
+                "（尚未進入保本長抱，若出現反向大魚或反向箱體訊號將自動平倉反手）。"
+            )
 
     # Build display-only filter status for each raw signal in recent_evs
     m6_long_48h = any(e.direction == 1 for e in chop_m6 if e.bar_index >= lookback)
@@ -1671,7 +1694,7 @@ def evaluate_btc_state(
         elif e.bar_index in catchup_reject_reasons:
             status_txt = f"未補單：{catchup_reject_reasons[e.bar_index]}"
             status_cls = "badge-amber"
-        elif has_open_pos and not is_chop_runner_open:
+        elif has_open_pos and not is_chop_runner_open and (is_locked_runner or d_str_e == open_pos_dir):
             status_txt = "⏸ 已有持倉（未開新單）"
             status_cls = "badge-slate"
         elif in_bf:
@@ -1860,6 +1883,8 @@ def evaluate_eth_v1_state(
     open_pos_dir: str = "",
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot] = None,
     existing_signal_ids: Optional[Set[str]] = None,
+    open_pos_gear: str = "",
+    open_pos_be_done: bool = False,
 ) -> BTCStateSnapshot:
     """ETHUSDT Old V1 Champion engine (exact parity with backtest: 2Y +412.9% / 5Y +671.5%).
 
@@ -1944,23 +1969,28 @@ def evaluate_eth_v1_state(
     pending: Optional[PendingEntry] = None
     action = "WAIT"
     reason = ""
+    is_locked_runner = bool(has_open_pos and open_pos_gear in ("BIG_FISH", "EXP_RUNNER") and open_pos_be_done)
+    can_reverse_open = bool(has_open_pos and not is_locked_runner)
 
-    if has_open_pos:
+    if is_locked_runner:
         action = "HOLD"
-        reason = f"目前持有 ETH {open_pos_dir} 倉位，嚴格依照緊貼止損／+2R 保本／3.5x 日ATR 追蹤管理中。"
+        reason = f"目前持有 ETH {'做多' if open_pos_dir == 'LONG' else '做空'} 保本長抱單（已鎖定不反手），嚴格依照 3.5x 日ATR 追蹤／雷達翻轉管理中。"
     elif is_blackout:
-        action = "BLACKOUT"
+        action = "HOLD" if has_open_pos else "BLACKOUT"
         reason = "重磅美元數據鎖倉中（公布前 2 小時～後 1 小時），ETH 暫停開新單防插針。"
     elif is_hol:
-        action = "HOLIDAY"
+        action = "HOLD" if has_open_pos else "HOLIDAY"
         reason = "聖誕／元旦美股休市低流動性期間，ETH 暫停開新單。"
     elif not is_fresh_bar:
+        action = "HOLD" if has_open_pos else "WAIT"
         reason = f"最新已收盤 15m K 線距今 {bar_age_min:.0f} 分鐘（超過 {MAX_ENTRY_BAR_AGE_MIN:.0f} 分鐘新鮮度），僅供參考不追單。"
     elif in_bf:
         bf_cands = [e for e in bf_a12 if catchup_lo <= e.bar_index <= t_last]
         for cand_bf in reversed(bf_cands):
             d = cand_bf.direction
             d_str = "LONG" if d == 1 else "SHORT"
+            if can_reverse_open and d_str == open_pos_dir:
+                continue
             is_catchup = cand_bf.bar_index < t_last
             sig_ts_ms = int(idx15[cand_bf.bar_index].to_pydatetime().timestamp() * 1000)
             sig_id = f"ETH_{sig_ts_ms}_V1BF_{d_str}"
@@ -1987,8 +2017,9 @@ def evaluate_eth_v1_state(
                     f"（安全網補抓：距原訊號 {(t_last - cand_bf.bar_index) * 15}m，偏離 {adv_pct*100:+.2f}%）"
                     if is_catchup else ""
                 )
+                rev_suffix = "（平舊倉反手切換大魚）" if can_reverse_open else ""
                 action = d_str
-                reason = f"ETH V1 觸發大魚 {d_str}（緊貼 15m 壓力/支撐，停損 {abs(entry-sl)/entry*100:.2f}% ≤ 1.2%），100% 長抱不設止盈。{cu_suffix}"
+                reason = f"ETH V1 觸發大魚 {d_str}（緊貼 15m 壓力/支撐，停損 {abs(entry-sl)/entry*100:.2f}% ≤ 1.2%），100% 長抱不設止盈。{rev_suffix}{cu_suffix}"
                 pending_sig_bar_idx = cand_bf.bar_index
                 pending = PendingEntry(
                     signal_id=sig_id,
@@ -2007,8 +2038,9 @@ def evaluate_eth_v1_state(
                     leverage=eff_lev,
                     risk_usd=risk_usd,
                     rr_ratio=None,
-                    sl_note=f"ETH V1 緊貼壓力/支撐窄停損（≤1.2%，+2R保本＋3.5x日ATR長抱）{cu_suffix}",
+                    sl_note=f"ETH V1 緊貼壓力/支撐窄停損（≤1.2%，+2R保本＋3.5x日ATR長抱）{rev_suffix}{cu_suffix}",
                     symbol=ETH_SYMBOL,
+                    replaces_open_reason="REVERSE" if can_reverse_open else "",
                 )
                 break
         if pending is None:
@@ -2020,6 +2052,8 @@ def evaluate_eth_v1_state(
         want_d = -1 if exp_bias == "BEARISH" else 1
         d_str = "SHORT" if want_d == -1 else "LONG"
         for b in range(t_last, catchup_lo - 1, -1):
+            if can_reverse_open and d_str == open_pos_dir:
+                break
             w_lo_b = max(0, b - ARM_WINDOW_15M_BARS)
             m6_recent_dirs_b = {e.direction for e in chop_m6 if w_lo_b <= e.bar_index <= b}
             htf_same = [e for e in chop_htf if e.bar_index == b and e.direction == want_d]
@@ -2060,9 +2094,10 @@ def evaluate_eth_v1_state(
                     f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
                     if is_catchup else ""
                 )
+                rev_suffix = "（平舊倉反手）" if can_reverse_open else ""
                 action = d_str
                 strat_code = "ETH_EXP_BEAR_A12" if want_d == -1 else "ETH_EXP_BULL_A12"
-                reason = f"前瞻預期鎖觸發 ETH V1 {d_str}（{cand_exp.signal_type}，緊貼止損 {abs(entry-sl)/entry*100:.2f}%），不設止盈長抱。{cu_suffix}"
+                reason = f"前瞻預期鎖觸發 ETH V1 {d_str}（{cand_exp.signal_type}，緊貼止損 {abs(entry-sl)/entry*100:.2f}%），不設止盈長抱。{rev_suffix}{cu_suffix}"
                 pending_sig_bar_idx = b
                 pending = PendingEntry(
                     signal_id=sig_id,
@@ -2081,8 +2116,9 @@ def evaluate_eth_v1_state(
                     leverage=eff_lev,
                     risk_usd=risk_usd,
                     rr_ratio=None,
-                    sl_note=f"ETH 前瞻預期鎖緊貼窄停損（+2R保本＋3.5x日ATR長抱）{cu_suffix}",
+                    sl_note=f"ETH 前瞻預期鎖緊貼窄停損（+2R保本＋3.5x日ATR長抱）{rev_suffix}{cu_suffix}",
                     symbol=ETH_SYMBOL,
+                    replaces_open_reason="REVERSE" if can_reverse_open else "",
                 )
                 break
         if pending is None:
@@ -2110,6 +2146,8 @@ def evaluate_eth_v1_state(
 
             d = cand.direction
             d_str = "LONG" if d == 1 else "SHORT"
+            if can_reverse_open and d_str == open_pos_dir:
+                continue
             is_catchup = b < t_last
             sig_ts_ms = int(idx15[b].to_pydatetime().timestamp() * 1000)
             sig_id = f"ETH_{sig_ts_ms}_V1CHOP_{d_str}"
@@ -2140,8 +2178,9 @@ def evaluate_eth_v1_state(
                         f"（安全網補抓：距原訊號 {(t_last - b) * 15}m，偏離 {adv_pct*100:+.2f}%）"
                         if is_catchup else ""
                     )
+                    rev_suffix = "（平舊倉反手）" if can_reverse_open else ""
                     action = d_str
-                    reason = f"ETH V1 震盪觸發雙重確認 {d_str}（固定 3R 止盈 ${tp:,.2f}）。{cu_suffix}"
+                    reason = f"ETH V1 震盪觸發雙重確認 {d_str}（固定 3R 止盈 ${tp:,.2f}）。{rev_suffix}{cu_suffix}"
                     pending_sig_bar_idx = b
                     pending = PendingEntry(
                         signal_id=sig_id,
@@ -2160,12 +2199,20 @@ def evaluate_eth_v1_state(
                         leverage=eff_lev,
                         risk_usd=risk_usd,
                         rr_ratio=ETH_CHOP_TP_R,
-                        sl_note=f"ETH V1 緊貼原始停損・3R 限價止盈{cu_suffix}",
+                        sl_note=f"ETH V1 緊貼原始停損・3R 限價止盈{rev_suffix}{cu_suffix}",
                         symbol=ETH_SYMBOL,
+                        replaces_open_reason="REVERSE" if can_reverse_open else "",
                     )
                     break
         if pending is None:
             reason = "ETH V1 震盪待機中，等待 48h 內同時出現 15m MACD 背離＋4H 2B/1-2-3 雙重確認（固定 3R）。"
+
+    if can_reverse_open and pending is None:
+        action = "HOLD"
+        reason = (
+            f"目前持有 ETH {'做多' if open_pos_dir == 'LONG' else '做空'} 倉位管理中"
+            "（尚未進入保本長抱，若出現反向大魚或反向雙重確認訊號將自動平倉反手）。"
+        )
 
     # Build display-only filter status for each raw ETH signal
     eth_m6_long_48h = any(e.direction == 1 for e in chop_m6 if e.bar_index >= lookback)
@@ -2187,7 +2234,7 @@ def evaluate_eth_v1_state(
         elif e.bar_index in catchup_reject_reasons:
             status_txt = f"未補單：{catchup_reject_reasons[e.bar_index]}"
             status_cls = "badge-amber"
-        elif has_open_pos:
+        elif is_locked_runner or (can_reverse_open and d_str_e == open_pos_dir):
             status_txt = "⏸ 已有持倉（未開新單）"
             status_cls = "badge-slate"
         elif in_bf:

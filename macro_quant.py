@@ -411,6 +411,182 @@ def _render_pos_detail_html(
     return ""
 
 
+def _build_macro_news_playbook(
+    macro_snap: MacroSnapshot,
+    coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot],
+    market_shocks: Optional[qx.MarketShockSnapshot],
+) -> Dict[str, str]:
+    """Synthesize '大環境 × 突發消息/盤口異動' into a plain-Chinese 4-quadrant playbook."""
+    macro_reg = (macro_snap.lag1_regime or "NEUTRAL").strip().upper()
+    score = float(macro_snap.lag1_score)
+
+    bull_cnt = 0
+    bear_cnt = 0
+    has_bull_shock = False
+    has_bear_shock = False
+    ev_parts: List[str] = []
+
+    if market_shocks is not None and market_shocks.alerts:
+        for a in market_shocks.alerts:
+            blob = f"{a.verdict_zh} {a.title_zh}"
+            if any(k in blob for k in ("利多", "向上", "軋空", "急拉")):
+                bull_cnt += 1
+                has_bull_shock = True
+            elif any(k in blob for k in ("利空", "向下", "急殺", "多殺多")):
+                bear_cnt += 1
+                has_bear_shock = True
+            if len(ev_parts) < 2:
+                ev_parts.append(f"盤口：{a.symbol} {a.title_zh[:32]}")
+
+    if coin_catalysts is not None and coin_catalysts.breaking_24h:
+        for it in coin_catalysts.breaking_24h:
+            if it.severity != "HIGH" or it.symbol not in ("BTC", "ETH", "MARKET"):
+                continue
+            if it.impact == "BULLISH":
+                bull_cnt += 1
+            elif it.impact == "BEARISH":
+                bear_cnt += 1
+            else:
+                continue
+            if len(ev_parts) < 3:
+                t_s = (it.title_zh or it.title)[:34]
+                ev_parts.append(f"{'利多' if it.impact=='BULLISH' else '利空'}：{t_s}")
+
+    if bull_cnt > 0 and bear_cnt == 0:
+        impulse = "BULLISH"
+    elif bear_cnt > 0 and bull_cnt == 0:
+        impulse = "BEARISH"
+    elif bull_cnt > 0 and bear_cnt > 0:
+        if bull_cnt > bear_cnt and (has_bull_shock or (bull_cnt - bear_cnt) >= 2):
+            impulse = "BULLISH"
+        elif bear_cnt > bull_cnt and (has_bear_shock or (bear_cnt - bull_cnt) >= 2):
+            impulse = "BEARISH"
+        else:
+            impulse = "MIXED"
+    else:
+        impulse = "QUIET"
+
+    if impulse == "MIXED":
+        d = {
+            "quadrant_id": "MIXED",
+            "badge_txt": "🔀 多空消息混戰（提防雙向洗盤）",
+            "badge_cls": "badge-amber",
+            "border_col": "rgba(245,158,11,0.52)",
+            "bg_col": "rgba(245,158,11,0.08)",
+            "headline": f"高衝擊利多（{bull_cnt}）與利空（{bear_cnt}）同時出現，短線易上下插針",
+            "summary": f"目前總經評分 {score:+.1f} 分，但消息面多空互相抵消，價格容易假突破又急拉回。",
+            "action_guide": "嚴守箱體邊界與止損，不追高殺低；逆大環境單達目標即落袋。",
+        }
+    elif macro_reg == "RISK_OFF" and impulse == "BULLISH":
+        d = {
+            "quadrant_id": "BEAR_BULL_SQUEEZE",
+            "badge_txt": "⚠️ 短線軋空反彈劇本（撐不久）",
+            "badge_cls": "badge-amber",
+            "border_col": "rgba(245,158,11,0.55)",
+            "bg_col": "rgba(245,158,11,0.10)",
+            "headline": "大環境偏空 × 突發利多／急拉 → 小心空軍踩踏後沒人接盤",
+            "summary": f"總經大環境仍偏空（{score:+.1f} 分），突發利多容易點火軋空，但大資金保守、常常衝一波就撐不住跌回。",
+            "action_guide": "不盲目追多！BTC 箱體多單打到對邊直接 100% 全平落袋，絕不留尾倉。",
+        }
+    elif macro_reg == "RISK_OFF" and impulse == "BEARISH":
+        d = {
+            "quadrant_id": "BEAR_BEAR_TREND",
+            "badge_txt": "🔥 順勢加速殺盤劇本（能走遠）",
+            "badge_cls": "badge-red",
+            "border_col": "rgba(239,68,68,0.55)",
+            "bg_col": "rgba(239,68,68,0.10)",
+            "headline": "大環境偏空 × 突發利空／賣壓共振 → 下跌較有延續力",
+            "summary": f"總經大環境偏空（{score:+.1f} 分）再疊加利空點火，大資金與消息同方向，跌破箱底容易走波段。",
+            "action_guide": "順勢空單不急著全跑！BTC 箱體空單到對邊採 50/50 拆單（先鎖一半、留一半追崩盤）。",
+        }
+    elif macro_reg == "RISK_ON" and impulse == "BEARISH":
+        d = {
+            "quadrant_id": "BULL_BEAR_FLUSH",
+            "badge_txt": "⚠️ 牛市洗盤急殺劇本（撐不久）",
+            "badge_cls": "badge-amber",
+            "border_col": "rgba(245,158,11,0.55)",
+            "bg_col": "rgba(245,158,11,0.10)",
+            "headline": "大環境偏多 × 突發利空／急殺 → 小心短線插針洗盤後又拉回",
+            "summary": f"總經大環境偏多（{score:+.1f} 分），突發利空砸盤常是多單止損踩踏，洗完通常容易被大資金接回來。",
+            "action_guide": "不盲目追空！BTC 箱體空單打到對邊直接 100% 全平落袋，絕不留尾倉。",
+        }
+    elif macro_reg == "RISK_ON" and impulse == "BULLISH":
+        d = {
+            "quadrant_id": "BULL_BULL_TREND",
+            "badge_txt": "🔥 順勢主升段劇本（能走遠）",
+            "badge_cls": "badge-green",
+            "border_col": "rgba(16,185,129,0.55)",
+            "bg_col": "rgba(16,185,129,0.10)",
+            "headline": "大環境偏多 × 突發利多／買盤共振 → 上漲較有延續力",
+            "summary": f"總經大環境偏多（{score:+.1f} 分）再疊加利多點火，大資金與消息同方向，突破箱頂容易走主升段。",
+            "action_guide": "順勢多單不急著全跑！BTC 箱體多單到對邊採 50/50 拆單（先鎖一半、留一半追大漲）。",
+        }
+    elif macro_reg == "NEUTRAL" and impulse in ("BULLISH", "BEARISH"):
+        imp_zh = "利多" if impulse == "BULLISH" else "利空"
+        d = {
+            "quadrant_id": f"NEUTRAL_{impulse}",
+            "badge_txt": "⚖️ 中性震盪＋單邊催化",
+            "badge_cls": "badge-cyan",
+            "border_col": "rgba(56,189,248,0.45)",
+            "bg_col": "rgba(56,189,248,0.08)",
+            "headline": f"大環境中性（{score:+.1f} 分），短線出現偏{imp_zh}催化",
+            "summary": "目前大資金尚未明確選邊，觀察 4H 收盤是否真的突破箱體邊界再確認方向。",
+            "action_guide": "BTC 箱體單打到對邊維持 50/50 拆單，遇大魚或反向訊號自動讓位。",
+        }
+    elif macro_reg == "RISK_ON":
+        d = {
+            "quadrant_id": "QUIET_BULL",
+            "badge_txt": "🐂 大環境偏多・暫無突發干擾",
+            "badge_cls": "badge-green",
+            "border_col": "rgba(16,185,129,0.38)",
+            "bg_col": "rgba(16,185,129,0.06)",
+            "headline": f"總經評分 {score:+.1f} 分（偏多），近 24H 無高衝擊突發消息",
+            "summary": "盤面照原本節奏走：順大環境的多單更有延續力，逆勢空單見好就收。",
+            "action_guide": "BTC 箱體預設：多單 50/50 順勢拆單 ｜ 空單 100% 全平落袋。",
+        }
+    elif macro_reg == "RISK_OFF":
+        d = {
+            "quadrant_id": "QUIET_BEAR",
+            "badge_txt": "🐻 大環境偏空・暫無突發干擾",
+            "badge_cls": "badge-red",
+            "border_col": "rgba(239,68,68,0.38)",
+            "bg_col": "rgba(239,68,68,0.06)",
+            "headline": f"總經評分 {score:+.1f} 分（偏空），近 24H 無高衝擊突發消息",
+            "summary": "盤面照原本節奏走：順大環境的空單更有延續力，逆勢多單見好就收。",
+            "action_guide": "BTC 箱體預設：空單 50/50 順勢拆單 ｜ 多單 100% 全平落袋。",
+        }
+    else:
+        d = {
+            "quadrant_id": "QUIET_NEUTRAL",
+            "badge_txt": "⚖️ 大環境中性・暫無突發干擾",
+            "badge_cls": "badge-slate",
+            "border_col": "rgba(148,163,184,0.35)",
+            "bg_col": "rgba(15,23,42,0.72)",
+            "headline": f"總經評分 {score:+.1f} 分（中性），近 24H 無高衝擊突發消息",
+            "summary": "目前無明顯大環境壓力或消息面衝突，嚴格照箱體邊界與確認訊號操作。",
+            "action_guide": "BTC 箱體預設：到對邊維持 50/50 拆單。",
+        }
+
+    d["evidence_txt"] = " ｜ ".join(ev_parts) if ev_parts else "依據：隔日生效總經評分 ＋ 近 24H 高衝擊消息 ＋ 即時盤口異動雷達"
+    d["push_line"] = f"🧭 劇本速判：**{d['badge_txt']}** — {d['action_guide']}"
+    return d
+
+
+def _render_macro_news_playbook_strip_html(playbook: Dict[str, str], esc_fn) -> str:
+    return (
+        f'<section class="card" id="macro-news-playbook-strip" '
+        f'style="margin-bottom:12px;padding:10px 14px;border-color:{playbook["border_col"]};background:{playbook["bg_col"]};">'
+        f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:5px;">'
+        f'<strong style="font-size:0.84rem;">🧭 1 秒看懂今天是什麼局（大環境 × 突發消息 4 劇本速判）</strong>'
+        f'<span class="badge {playbook["badge_cls"]}" style="font-size:0.70rem;padding:2px 8px;">{esc_fn(playbook["badge_txt"])}</span>'
+        f'</div>'
+        f'<div style="font-size:0.88rem;font-weight:700;color:#f8fafc;margin-bottom:3px;">{esc_fn(playbook["headline"])}</div>'
+        f'<div style="font-size:0.78rem;color:#e2e8f0;line-height:1.5;">{esc_fn(playbook["summary"])} <strong>👉 應對：</strong>{esc_fn(playbook["action_guide"])}</div>'
+        f'<div class="muted" style="font-size:0.71rem;margin-top:5px;">{esc_fn(playbook["evidence_txt"])}</div>'
+        f'</section>'
+    )
+
+
 def _render_top_entry_hero_html(
     snap: bbe.BTCStateSnapshot,
     eth_snap: bbe.BTCStateSnapshot,
@@ -793,6 +969,8 @@ def generate_html_report(
     btc_op = btc_stats["open_pos"]
     eth_op = eth_stats["open_pos"]
     top_entry_hero_html = _render_top_entry_hero_html(snap, eth_snap, btc_stats, eth_stats, blackout, esc, coin_catalysts=coin_catalysts)
+    playbook = _build_macro_news_playbook(macro_snap, coin_catalysts, market_shocks)
+    playbook_strip_html = _render_macro_news_playbook_strip_html(playbook, esc)
     market_shocks_html = qx.render_market_microstructure_strip_html(market_shocks)
     breaking_catalysts_html = qx.render_breaking_catalysts_strip_html(coin_catalysts, snap, eth_snap)
 
@@ -1197,6 +1375,8 @@ def generate_html_report(
 
     {top_entry_hero_html}
 
+    {playbook_strip_html}
+
     {market_shocks_html}
 
     {breaking_catalysts_html}
@@ -1236,8 +1416,8 @@ def generate_html_report(
         <summary>💡 BTC 新箱體 ＋ ETH 舊版 V1 混搭雙引擎規則（點擊展開）</summary>
         <div class="guide-body">
           <div><b>① 50/50 獨立子帳本（不互相救濟）：</b>BTC 配置 <b>${btc_stats['base_capital']:,.0f}</b>、ETH 配置 <b>${eth_stats['base_capital']:,.0f}</b>（合計 <b>${port_stats['base_capital']:,.0f}</b>），各自複利與控風險。</div>
-          <div><b>② BTC（動態平移箱體 × 箱外止損 × 50/50 順勢拆單）：</b>日線橫盤 ≥ 5 天、寬度 3.5%～10%；震盪 <b>{CHOP_RISK_PCT*100:.0f}%</b>（止損箱外 0.25×日ATR、對側箱邊止盈 ≥1.2R；<b>逆大環境</b>直接 100% 全平落袋防軋空／撐不久，<b>順大環境／中性</b>先鎖 50%、剩餘 50% 移保本＋3.5×日ATR 追蹤，遇 6% 大魚或反向訊號立即讓位）；大魚 <b>{BF_RISK_PCT*100:.0f}%</b>（箱內放箱外 0.5%、破箱後啟動 +2R 保本＋3.5×日ATR 長抱）。</div>
-          <div><b>③ ETH（舊版 V1 緊貼 A ＋ 震盪 C 3R）：</b>共用 BTC 大魚雷達與自身日線 EMA20 防接飛刀；大魚 <b>{bbe.ETH_BF_RISK_PCT*100:.0f}%</b>（緊貼 15m 壓力/支撐 ≤1.2% 不放箱外，+2R 保本＋3.5×日ATR 長抱）；震盪中性 <b>{bbe.ETH_CHOP_RISK_PCT*100:.0f}%</b>（固定 3R）。</div>
+          <div><b>② BTC（動態平移箱體 × 箱外止損 × 50/50 順勢拆單）：</b>日線橫盤 ≥ 5 天、寬度 3.5%～10%；震盪 <b>{CHOP_RISK_PCT*100:.0f}%</b>（止損箱外 0.25×日ATR、對側箱邊止盈 ≥1.2R；<b>逆大環境</b>直接 100% 全平落袋防軋空／牛市洗盤撐不久，<b>順大環境／中性</b>先鎖 50%、剩餘 50% 移保本＋3.5×日ATR 追蹤，遇 6% 大魚或反向訊號立即讓位）；大魚 <b>{BF_RISK_PCT*100:.0f}%</b>（箱內放箱外 0.5%、破箱後啟動 +2R 保本＋3.5×日ATR 長抱）。非保本長抱單遇反向大魚／反向訊號自動平倉反手。</div>
+          <div><b>③ ETH（舊版 V1 緊貼 A ＋ 震盪 C 3R）：</b>共用 BTC 大魚雷達與自身日線 EMA20 防接飛刀；大魚 <b>{bbe.ETH_BF_RISK_PCT*100:.0f}%</b>（緊貼 15m 壓力/支撐 ≤1.2% 不放箱外，+2R 保本＋3.5×日ATR 長抱）；震盪中性 <b>{bbe.ETH_CHOP_RISK_PCT*100:.0f}%</b>（固定 3R 全平；實測拆單反而不如 100% 3R）。非保本長抱單遇反向大魚／反向雙重確認自動平倉反手。</div>
           <div><b>④ 前瞻預期偏向鎖（共用）：</b>CME FedWatch ＋ Fed 官員語氣 ＋ 總經壓力 3/3 共振時，自動鎖定順勢邊（BTC 箱頂/箱底 4%、ETH 緊貼 A12/C 2.5%，皆破箱/順勢長抱）。</div>
         </div>
       </details>
@@ -1444,10 +1624,12 @@ def send_notifications(
         box_txt = f"Box #{snap.intraday_break_box_id} 今日 4H {brk_zh}作廢（${snap.intraday_break_price:,.1f}，等待新箱體）"
     else:
         box_txt = f"未成型（距上次破箱 {snap.days_since_last_box} 天）"
+    playbook = _build_macro_news_playbook(macro_snap, coin_catalysts, market_shocks)
     lines = [
         f"組合總淨值：**${port_stats['mtm_equity']:,.2f}**（BTC **${btc_stats['mtm_equity']:,.2f}** ｜ ETH **${eth_stats['mtm_equity']:,.2f}**）",
         f"BTC 即時：**${snap.live_price:,.1f}** ｜ ETH 即時：**${eth_snap.live_price:,.2f}**",
         f"🎯 多空速判：**{tg_bias.get('dir_lbl','')}** ｜ 總經分：**{macro_snap.lag1_score:+.1f}/±8.0**",
+        playbook["push_line"],
         f"大魚雷達：**{gear_txt}** ｜ BTC 箱體：**{box_txt}**",
         f"前瞻預期鎖：BTC **{snap.expectation_bias}** / ETH **{eth_snap.expectation_bias}**（{snap.expectation_votes}）",
         f"BTC 結論：{snap.action_reason}",
@@ -1629,6 +1811,7 @@ def main() -> int:
         open_pos_gear=pre_btc["open_pos"]["gear"] if pre_btc["open_pos"] else "",
         open_pos_tp_done=(pre_btc["open_pos"].get("tp_done") == "1") if pre_btc["open_pos"] else False,
         macro_daily=macro_snap.daily_df,
+        open_pos_be_done=(pre_btc["open_pos"].get("be_done") == "1") if pre_btc["open_pos"] else False,
     )
     eth_snap = bbe.evaluate_eth_v1_state(
         df_15m=eth_15m, df_4h=eth_4h, df_1d=eth_1d, active_15m=eth_active_15m,
@@ -1639,6 +1822,8 @@ def main() -> int:
         open_pos_dir=pre_eth["open_pos"]["direction"] if pre_eth["open_pos"] else "",
         radar_snap=radar_snap,
         existing_signal_ids=existing_ids,
+        open_pos_gear=pre_eth["open_pos"]["gear"] if pre_eth["open_pos"] else "",
+        open_pos_be_done=(pre_eth["open_pos"].get("be_done") == "1") if pre_eth["open_pos"] else False,
     )
 
     newly_partial_tp: List[Dict[str, str]] = []
@@ -1661,18 +1846,24 @@ def main() -> int:
             open_pos_gear=post_op["gear"] if post_op else "",
             open_pos_tp_done=(post_op.get("tp_done") == "1") if post_op else False,
             macro_daily=macro_snap.daily_df,
+            open_pos_be_done=(post_op.get("be_done") == "1") if post_op else False,
         )
 
     ledger_rows, closed_eth = bbe.reconcile_btc_ledger(ledger_rows, eth_15m, eth_active_15m, eth_snap, now_utc, target_symbol=bbe.ETH_SYMBOL)
     if closed_eth:
         post_eth = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.ETH_SYMBOL, eth_alloc, eth_snap.live_price)
+        post_eth_op = post_eth["open_pos"]
         eth_snap = bbe.evaluate_eth_v1_state(
             df_15m=eth_15m, df_4h=eth_4h, df_1d=eth_1d, active_15m=eth_active_15m,
             radar_daily=radar_snap.daily_df, override_mode=radar_snap.override_mode,
             is_blackout=blackout.is_blackout, now_utc=now_utc,
-            sizing_equity=post_eth["sizing_equity"], has_open_pos=False,
+            sizing_equity=post_eth["sizing_equity"],
+            has_open_pos=post_eth_op is not None,
+            open_pos_dir=post_eth_op["direction"] if post_eth_op else "",
             radar_snap=radar_snap,
             existing_signal_ids=existing_ids,
+            open_pos_gear=post_eth_op["gear"] if post_eth_op else "",
+            open_pos_be_done=(post_eth_op.get("be_done") == "1") if post_eth_op else False,
         )
 
     if snap.pending_entry is not None and snap.pending_entry.replaces_open_reason:
@@ -1689,6 +1880,21 @@ def main() -> int:
             snap.pending_entry.notional_usd = notional
             snap.pending_entry.leverage = eff_lev
             snap.pending_entry.risk_usd = risk_usd
+
+    if eth_snap.pending_entry is not None and eth_snap.pending_entry.replaces_open_reason:
+        ledger_rows, replaced_eth_row = bbe.close_open_position_for_replacement(
+            ledger_rows, bbe.ETH_SYMBOL, eth_snap.live_price, eth_snap.pending_entry.replaces_open_reason, now_utc
+        )
+        if replaced_eth_row is not None:
+            closed_eth.append(replaced_eth_row)
+            post_eth_eq = bbe.compute_symbol_ledger_stats(ledger_rows, bbe.ETH_SYMBOL, eth_alloc, eth_snap.live_price)["sizing_equity"]
+            qty, notional, eff_lev, risk_usd = bbe.calc_position_size(
+                post_eth_eq, eth_snap.pending_entry.risk_pct, eth_snap.pending_entry.entry_price, eth_snap.pending_entry.initial_sl
+            )
+            eth_snap.pending_entry.qty = qty
+            eth_snap.pending_entry.notional_usd = notional
+            eth_snap.pending_entry.leverage = eff_lev
+            eth_snap.pending_entry.risk_usd = risk_usd
 
     newly_closed = closed_btc + closed_eth
     btc_news_tag = bbe.format_entry_news_tag(bbe.SYMBOL, snap.pending_entry.direction, coin_catalysts) if snap.pending_entry else ""
