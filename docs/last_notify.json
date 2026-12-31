@@ -1,5 +1,10 @@
 {
   "last_bar": "2026-12-31_12",
-  "updated_tw": "2026-12-31 20:01 UTC+8",
-  "event": "schedule"
+  "updated_tw": "2026-12-31 22:31 UTC+8",
+  "event": "schedule",
+  "notified_news_ids": [
+    "ba1b977c7a92",
+    "778b7735d84e",
+    "54b642ddfe1c"
+  ]
 }
