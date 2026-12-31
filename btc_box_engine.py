@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import math
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -2358,16 +2359,52 @@ def reconcile_btc_ledger(
             r["realized_pnl_usd"] = f"{net:.2f}"
             r["realized_r"] = f"{r_mult:+.2f}"
             r["cum_pnl_usd"] = f"{_cum_realized(rows):.2f}"
-            r["notes"] = f"CLOSED: {rsn}"
+            news_m = re.search(r"\[NEWS_(?:CONFLICT|ALIGN|CLEAR|UNAVAILABLE)[^\]]*\]", r.get("notes", ""))
+            r["notes"] = f"CLOSED: {rsn} | {news_m.group(0)}" if news_m else f"CLOSED: {rsn}"
             newly_closed.append(dict(r))
 
     return rows, newly_closed
+
+
+def format_entry_news_tag(
+    symbol: str,
+    direction: str,
+    coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot],
+) -> str:
+    """Zero-lookahead entry-time breaking-news shadow tag stored in ledger notes."""
+    if coin_catalysts is None:
+        return "[NEWS_UNAVAILABLE]"
+    sym_short = "ETH" if (symbol or "").strip().upper().startswith("ETH") else "BTC"
+    rel_high = [
+        it for it in (coin_catalysts.breaking_24h or [])
+        if it.severity == "HIGH" and it.symbol in (sym_short, "MARKET")
+    ]
+    if not rel_high:
+        return "[NEWS_CLEAR]"
+
+    # Prefer coin-specific catalyst over MARKET when multiple high-impact items exist
+    rel_high.sort(key=lambda it: (0 if it.symbol == sym_short else 1, -it.published_utc.timestamp()))
+
+    def _clean(s: str) -> str:
+        return str(s or "").replace("|", "/").replace("[", "(").replace("]", ")").strip()
+
+    dir_u = (direction or "").strip().upper()
+    for it in rel_high:
+        if (dir_u == "SHORT" and it.impact == "BULLISH") or (dir_u == "LONG" and it.impact == "BEARISH"):
+            t_txt = _clean(it.title_zh or it.title)[:36]
+            return f"[NEWS_CONFLICT: {it.symbol}|{_clean(it.category_zh)}|{t_txt}]"
+    for it in rel_high:
+        if (dir_u == "LONG" and it.impact == "BULLISH") or (dir_u == "SHORT" and it.impact == "BEARISH"):
+            t_txt = _clean(it.title_zh or it.title)[:36]
+            return f"[NEWS_ALIGN: {it.symbol}|{_clean(it.category_zh)}|{t_txt}]"
+    return "[NEWS_CLEAR]"
 
 
 def append_new_btc_entry(
     rows: List[Dict[str, str]],
     pending: Optional[PendingEntry],
     now_utc: datetime,
+    news_tag: str = "",
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     if pending is None:
         return rows, []
@@ -2377,6 +2414,7 @@ def append_new_btc_entry(
     if any(r.get("signal_id") == pending.signal_id for r in rows):
         return rows, []
 
+    notes_val = f"{pending.sl_note} | {news_tag}" if news_tag else f"{pending.sl_note}"
     row = {
         "signal_id": pending.signal_id,
         "recorded_at_tw": fmt_tw(now_utc),
@@ -2406,7 +2444,7 @@ def append_new_btc_entry(
         "realized_r": "",
         "cum_pnl_usd": "",
         "last_updated_tw": fmt_tw(now_utc),
-        "notes": f"{pending.sl_note}",
+        "notes": notes_val,
     }
     rows.append(row)
     return rows, [dict(row)]

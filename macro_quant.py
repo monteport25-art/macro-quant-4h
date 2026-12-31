@@ -1570,8 +1570,10 @@ def main() -> int:
         )
 
     newly_closed = closed_btc + closed_eth
-    ledger_rows, opened_btc = bbe.append_new_btc_entry(ledger_rows, snap.pending_entry, now_utc)
-    ledger_rows, opened_eth = bbe.append_new_btc_entry(ledger_rows, eth_snap.pending_entry, now_utc)
+    btc_news_tag = bbe.format_entry_news_tag(bbe.SYMBOL, snap.pending_entry.direction, coin_catalysts) if snap.pending_entry else ""
+    eth_news_tag = bbe.format_entry_news_tag(bbe.ETH_SYMBOL, eth_snap.pending_entry.direction, coin_catalysts) if eth_snap.pending_entry else ""
+    ledger_rows, opened_btc = bbe.append_new_btc_entry(ledger_rows, snap.pending_entry, now_utc, news_tag=btc_news_tag)
+    ledger_rows, opened_eth = bbe.append_new_btc_entry(ledger_rows, eth_snap.pending_entry, now_utc, news_tag=eth_news_tag)
     newly_opened = opened_btc + opened_eth
     bbe.save_btc_ledger(ledger_rows, CSV_PATH)
 
