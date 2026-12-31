@@ -71,6 +71,7 @@ BOX_MIN_DAYS = int(os.getenv("BOX_MIN_DAYS", "5"))
 BOX_MAX_WIDTH_PCT = float(os.getenv("BOX_MAX_WIDTH_PCT", "10.0"))
 BOX_MIN_WIDTH_PCT = 3.5
 BOX_BREAK_BUF_PCT = 0.8
+BOX_INTRADAY_4H_BREAK = os.getenv("BOX_INTRADAY_4H_BREAK", "1").strip().lower() not in ("0", "false", "no", "off")
 BOX_IMPULSE_BODY_PCT = 4.5
 BOX_CHOP_SL_ATR_BUF = 0.25
 BOX_CHOP_TP_INSET = 0.10
@@ -375,6 +376,37 @@ def detect_shifting_boxes_1d(
     return active, b_hi, b_lo, b_id, boxes_log
 
 
+def _find_first_4h_box_break(
+    o4_ns: np.ndarray,
+    c4_ns: np.ndarray,
+    close4: np.ndarray,
+    day_start_ns: int,
+    day_end_ns: Optional[int],
+    max_close_ns: int,
+    box_hi: float,
+    box_lo: float,
+    break_buf_pct: float = BOX_BREAK_BUF_PCT,
+) -> Optional[Tuple[int, str, float, float]]:
+    """Return the first settled 4H close beyond +-break_buf_pct of the active box within the UTC day."""
+    up_lvl = box_hi * (1.0 + break_buf_pct / 100.0)
+    dn_lvl = box_lo * (1.0 - break_buf_pct / 100.0)
+    j = int(np.searchsorted(o4_ns, day_start_ns, side="left"))
+    n4 = len(o4_ns)
+    while j < n4:
+        if day_end_ns is not None and int(o4_ns[j]) >= day_end_ns:
+            break
+        c_ts = int(c4_ns[j])
+        if c_ts > max_close_ns:
+            break
+        c_val = float(close4[j])
+        if c_val > up_lvl:
+            return (c_ts, "UP", c_val, float(up_lvl))
+        if c_val < dn_lvl:
+            return (c_ts, "DN", c_val, float(dn_lvl))
+        j += 1
+    return None
+
+
 def align_dynamic_boxes_to_15m(
     bar_idx_15m: pd.DatetimeIndex,
     df_1d: pd.DataFrame,
@@ -382,6 +414,9 @@ def align_dynamic_boxes_to_15m(
     hi_1d: np.ndarray,
     lo_1d: np.ndarray,
     id_1d: np.ndarray,
+    df_4h: Optional[pd.DataFrame] = None,
+    break_buf_pct: float = BOX_BREAK_BUF_PCT,
+    intraday_4h_break: bool = BOX_INTRADAY_4H_BREAK,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     c1_ns = (df_1d.index + pd.Timedelta(hours=24)).as_unit("ns").asi8
     cb_ns = (bar_idx_15m + pd.Timedelta(minutes=15)).as_unit("ns").asi8
@@ -396,6 +431,37 @@ def align_dynamic_boxes_to_15m(
     out_hi[v] = hi_1d[pos[v]]
     out_lo[v] = lo_1d[pos[v]]
     out_id[v] = id_1d[pos[v]]
+
+    if intraday_4h_break and df_4h is not None and len(df_4h) > 0 and n > 0 and np.any(v):
+        o4_ns = df_4h.index.as_unit("ns").asi8
+        c4_ns = (df_4h.index + pd.Timedelta(hours=4)).as_unit("ns").asi8
+        close4 = df_4h["close"].to_numpy(dtype=np.float64)
+        max_cb_ns = int(cb_ns[-1])
+        for p_raw in np.unique(pos[v]):
+            p = int(p_raw)
+            if not active_1d[p]:
+                continue
+            day_start_ns = int(c1_ns[p])
+            day_end_ns = int(c1_ns[p + 1]) if (p + 1) < len(c1_ns) else None
+            brk = _find_first_4h_box_break(
+                o4_ns=o4_ns,
+                c4_ns=c4_ns,
+                close4=close4,
+                day_start_ns=day_start_ns,
+                day_end_ns=day_end_ns,
+                max_close_ns=max_cb_ns,
+                box_hi=float(hi_1d[p]),
+                box_lo=float(lo_1d[p]),
+                break_buf_pct=break_buf_pct,
+            )
+            if brk is not None:
+                brk_ts_ns = brk[0]
+                brk_mask = (pos == p) & (cb_ns >= brk_ts_ns)
+                out_act[brk_mask] = False
+                out_hi[brk_mask] = np.nan
+                out_lo[brk_mask] = np.nan
+                out_id[brk_mask] = -1
+
     return out_act, out_hi, out_lo, out_id
 
 
@@ -785,6 +851,13 @@ class BTCStateSnapshot:
     symbol: str = SYMBOL
     engine_name: str = "BTC 動態平移箱體 × 大魚雷達"
     entry_checklist: Dict[str, Any] = field(default_factory=dict)
+    intraday_break_dir: str = ""
+    intraday_break_box_id: int = -1
+    intraday_break_price: Optional[float] = None
+    intraday_break_level: Optional[float] = None
+    intraday_break_time_tw: str = ""
+    intraday_break_box_lo: Optional[float] = None
+    intraday_break_box_hi: Optional[float] = None
 
 
 def compute_forward_expectation_bias(
@@ -1021,8 +1094,9 @@ def evaluate_btc_state(
     ab15 = align_1d_above_ema(idx15, pd.Timedelta(minutes=15), df_1d, 20)
     atr1d_15 = align_daily_atr_to_bars(idx15, pd.Timedelta(minutes=15), df_1d)
 
-    act1d, hi1d, lo1d, id1d, box_logs = detect_shifting_boxes_1d(df_1d)
-    act15, bhi15, blo15, bid15 = align_dynamic_boxes_to_15m(idx15, df_1d, act1d, hi1d, lo1d, id1d)
+    act1d, hi1d, lo1d, id1d, raw_box_logs = detect_shifting_boxes_1d(df_1d)
+    box_logs = [dict(b) for b in raw_box_logs]
+    act15, bhi15, blo15, bid15 = align_dynamic_boxes_to_15m(idx15, df_1d, act1d, hi1d, lo1d, id1d, df_4h=df_4h)
 
     t_last = len(df_15m) - 1
     last_bar_open = idx15[t_last].to_pydatetime()
@@ -1054,6 +1128,42 @@ def evaluate_btc_state(
     box_pos_pct = ((last_close - cur_lo) / (cur_hi - cur_lo) * 100.0) if (cur_hi and cur_lo and cur_hi > cur_lo) else None
     last_box_end = box_logs[-1]["end"] if box_logs else "—"
     days_since = (df_1d.index[-1] - pd.Timestamp(last_box_end, tz="UTC")).days if box_logs else -1
+
+    intraday_break_dir = ""
+    intraday_break_box_id = -1
+    intraday_break_price: Optional[float] = None
+    intraday_break_level: Optional[float] = None
+    intraday_break_time_tw = ""
+    intraday_break_box_lo: Optional[float] = None
+    intraday_break_box_hi: Optional[float] = None
+    if BOX_INTRADAY_4H_BREAK and (not cur_act) and len(act1d) > 0 and bool(act1d[-1]) and len(df_4h) > 0:
+        o4_ns = df_4h.index.as_unit("ns").asi8
+        c4_ns = (df_4h.index + pd.Timedelta(hours=4)).as_unit("ns").asi8
+        close4 = df_4h["close"].to_numpy(dtype=np.float64)
+        day_start_ns = int(pd.DatetimeIndex([df_1d.index[-1] + pd.Timedelta(hours=24)]).as_unit("ns").asi8[0])
+        max_close_ns = int(pd.DatetimeIndex([idx15[t_last] + pd.Timedelta(minutes=15)]).as_unit("ns").asi8[0])
+        brk = _find_first_4h_box_break(
+            o4_ns=o4_ns,
+            c4_ns=c4_ns,
+            close4=close4,
+            day_start_ns=day_start_ns,
+            day_end_ns=None,
+            max_close_ns=max_close_ns,
+            box_hi=float(hi1d[-1]),
+            box_lo=float(lo1d[-1]),
+            break_buf_pct=BOX_BREAK_BUF_PCT,
+        )
+        if brk is not None:
+            brk_ns, brk_dir, brk_px, brk_lvl = brk
+            intraday_break_dir = brk_dir
+            intraday_break_box_id = int(id1d[-1])
+            intraday_break_price = float(brk_px)
+            intraday_break_level = float(brk_lvl)
+            intraday_break_time_tw = fmt_tw(datetime.fromtimestamp(brk_ns / 1e9, tz=UTC_TZ))
+            intraday_break_box_lo = float(lo1d[-1])
+            intraday_break_box_hi = float(hi1d[-1])
+            if box_logs and int(box_logs[-1]["id"]) == intraday_break_box_id:
+                box_logs[-1]["break_dir"] = "UP_4H" if brk_dir == "UP" else "DN_4H"
 
     exp_info = compute_forward_expectation_bias(radar_snap, above_ema20)
     exp_bias = str(exp_info["bias"])
@@ -1288,8 +1398,14 @@ def evaluate_btc_state(
             if pending is None:
                 mode_zh = "箱頂做空" if want_d == -1 else "箱底做多"
                 block_zh = "已封鎖箱底做多" if want_d == -1 else "已封鎖箱頂做空"
+                if box_pos_pct is not None and box_pos_pct > 100.0:
+                    exp_pos_txt = f"已暫時突破箱頂（{box_pos_pct:.0f}%，待 4H/日線確認）"
+                elif box_pos_pct is not None and box_pos_pct < 0.0:
+                    exp_pos_txt = f"已暫時跌破箱底（{box_pos_pct:.0f}%，待 4H/日線確認）"
+                else:
+                    exp_pos_txt = f"目前位於箱內 {(box_pos_pct or 0.0):.0f}% 處"
                 reason = (
-                    f"🎯 前瞻預期鎖【{mode_zh}】生效中（{block_zh}）｜Box #{cur_bid} 目前位於箱內 {box_pos_pct:.0f}% 處；"
+                    f"🎯 前瞻預期鎖【{mode_zh}】生效中（{block_zh}）｜Box #{cur_bid} {exp_pos_txt}；"
                     f"等待進入{'上緣 35%' if want_d==-1 else '下緣 35%'}（${zone_lo_px:,.0f}～${zone_hi_px:,.0f}）出現背離/2B/1-2-3 確認進場，"
                     f"箱外止損預計 ${exp_sl_ref:,.0f}。"
                 )
@@ -1314,8 +1430,8 @@ def evaluate_btc_state(
                     if (m6_c.risk_dist / max(m6_c.entry_price, 1e-9)) <= BF_MAX_RAW_SL_PCT:
                         sig_pos_frac = (m6_c.entry_price - cur_lo) / bw
                         in_fast_edge = (
-                            (m6_c.direction == -1 and sig_pos_frac >= 1.0 - BOX_FAST15M_EDGE_ZONE)
-                            or (m6_c.direction == 1 and sig_pos_frac <= BOX_FAST15M_EDGE_ZONE)
+                            (m6_c.direction == -1 and (1.0 - BOX_FAST15M_EDGE_ZONE) <= sig_pos_frac <= 1.0)
+                            or (m6_c.direction == 1 and 0.0 <= sig_pos_frac <= BOX_FAST15M_EDGE_ZONE)
                         )
                         if in_fast_edge:
                             cand = m6_c
@@ -1332,6 +1448,11 @@ def evaluate_btc_state(
                 if sig_id in used_ids:
                     if is_catchup:
                         catchup_reject_reasons[b] = "已進場過"
+                    continue
+
+                if cand.entry_price > cur_hi * (1.0 + BOX_BREAK_BUF_PCT / 100.0) or cand.entry_price < cur_lo * (1.0 - BOX_BREAK_BUF_PCT / 100.0):
+                    if is_catchup:
+                        catchup_reject_reasons[b] = "價格已突破箱體邊界"
                     continue
 
                 buf = BOX_CHOP_SL_ATR_BUF * last_a1d
@@ -1404,7 +1525,29 @@ def evaluate_btc_state(
                         f"（或箱體上下緣 {edge_pct_i}% 內出現緊貼 15m MACD 背離 ≤1.2% 免等 4H 快攻）。"
                     )
     else:
-        if exp_bias == "BEARISH":
+        if intraday_break_dir:
+            brk_zh = "向上突破" if intraday_break_dir == "UP" else "向下跌破"
+            brk_px_s = f"${intraday_break_price:,.1f}" if intraday_break_price is not None else "—"
+            brk_lvl_s = f"${intraday_break_level:,.1f}" if intraday_break_level is not None else "—"
+            if exp_bias == "BEARISH":
+                reason = (
+                    f"⚡ 舊箱體 Box #{intraday_break_box_id} 已於 {intraday_break_time_tw} 4H 收盤{brk_zh}"
+                    f"（{brk_px_s} vs 門檻 {brk_lvl_s}）即時作廢；前瞻預期鎖【偏空・箱頂做空模式】已就緒（封鎖做多），"
+                    f"等待日線收盤確認並重新橫盤 ≥ {BOX_MIN_DAYS} 天成型新箱體。"
+                )
+            elif exp_bias == "BULLISH":
+                reason = (
+                    f"⚡ 舊箱體 Box #{intraday_break_box_id} 已於 {intraday_break_time_tw} 4H 收盤{brk_zh}"
+                    f"（{brk_px_s} vs 門檻 {brk_lvl_s}）即時作廢；前瞻預期鎖【偏多・箱底做多模式】已就緒（封鎖做空），"
+                    f"等待日線收盤確認並重新橫盤 ≥ {BOX_MIN_DAYS} 天成型新箱體。"
+                )
+            else:
+                reason = (
+                    f"⚡ 舊箱體 Box #{intraday_break_box_id} 已於 {intraday_break_time_tw} 4H 收盤{brk_zh}"
+                    f"（{brk_px_s} vs 門檻 {brk_lvl_s}）即時作廢；等待日線收盤確認並重新橫盤 ≥ {BOX_MIN_DAYS} 天"
+                    f"（寬度 ≤ {BOX_MAX_WIDTH_PCT:.0f}%）成型新箱體，或等待大魚雷達亮燈。"
+                )
+        elif exp_bias == "BEARISH":
             reason = (
                 "🎯 前瞻預期鎖【偏空・箱頂做空模式】已就緒（封鎖做多），但目前尚無乾淨動態平移箱體"
                 f"（需橫盤 ≥ {BOX_MIN_DAYS} 天、寬度 ≤ {BOX_MAX_WIDTH_PCT:.0f}%），等待新箱體成型後於上緣提前做空。"
@@ -1485,8 +1628,8 @@ def evaluate_btc_state(
                             BOX_FAST15M_EDGE_ZONE > 0.0
                             and (e.risk_dist / max(e.entry_price, 1e-9)) <= BF_MAX_RAW_SL_PCT
                             and (
-                                (d_e == -1 and pos_frac_e >= 1.0 - BOX_FAST15M_EDGE_ZONE)
-                                or (d_e == 1 and pos_frac_e <= BOX_FAST15M_EDGE_ZONE)
+                                (d_e == -1 and (1.0 - BOX_FAST15M_EDGE_ZONE) <= pos_frac_e <= 1.0)
+                                or (d_e == 1 and 0.0 <= pos_frac_e <= BOX_FAST15M_EDGE_ZONE)
                             )
                         )
                         if not fast_edge_ok:
@@ -1510,7 +1653,10 @@ def evaluate_btc_state(
                     status_txt = "歷史參考訊號"
                     status_cls = "badge-slate"
         else:
-            status_txt = "未進場：目前無成型箱體"
+            if intraday_break_dir:
+                status_txt = f"未進場：舊箱體已於盤中 4H {'突破' if intraday_break_dir == 'UP' else '跌破'}作廢"
+            else:
+                status_txt = "未進場：目前無成型箱體"
             status_cls = "badge-slate"
 
         recent_list.append({
@@ -1597,6 +1743,13 @@ def evaluate_btc_state(
         symbol=SYMBOL,
         engine_name="BTC 動態平移箱體 × 大魚雷達",
         entry_checklist=btc_checklist,
+        intraday_break_dir=intraday_break_dir,
+        intraday_break_box_id=intraday_break_box_id,
+        intraday_break_price=intraday_break_price,
+        intraday_break_level=intraday_break_level,
+        intraday_break_time_tw=intraday_break_time_tw,
+        intraday_break_box_lo=intraday_break_box_lo,
+        intraday_break_box_hi=intraday_break_box_hi,
     )
 
 

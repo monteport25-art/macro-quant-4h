@@ -3504,7 +3504,8 @@ def _canonical_4h_ts(bar_close_tw: Optional[str], updated_tw: Optional[str]) -> 
     s = str(bar_close_tw or "").strip().replace(" UTC+8", "")
     m = re.match(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})", s)
     if m:
-        return f"{m.group(1)} {m.group(2)}:{m.group(3)}"
+        h_floor = (int(m.group(2)) // 4) * 4
+        return f"{m.group(1)} {h_floor:02d}:00"
     s2 = str(updated_tw or "").strip().replace(" UTC+8", "")
     m2 = re.match(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})", s2)
     if m2:
@@ -3661,17 +3662,46 @@ def _compute_macro_bias_and_delta(
     prev_state: Optional[Dict[str, Any]] = None
     if loaded is not None:
         nested_prev = loaded.get("prev_4h_snapshot")
+        curr_4h = _canonical_4h_ts(norm_bar_key, None) if norm_bar_key else ""
+        loaded_4h = _canonical_4h_ts(loaded.get("bar_close_tw"), loaded.get("updated_tw"))
         if norm_bar_key:
-            if loaded.get("bar_close_tw") == norm_bar_key:
+            if loaded.get("bar_close_tw") == norm_bar_key or (curr_4h and loaded_4h == curr_4h):
                 if isinstance(nested_prev, dict) and "bias_score" in nested_prev:
-                    prev_state = nested_prev
+                    nested_4h = _canonical_4h_ts(nested_prev.get("bar_close_tw"), nested_prev.get("updated_tw"))
+                    if not curr_4h or nested_4h != curr_4h:
+                        prev_state = dict(nested_prev)
+                    else:
+                        # Self-heal if an earlier 15m run overwrote nested_prev with the same 4H bucket
+                        healed: Optional[Dict[str, Any]] = None
+                        hist_path = BASE_DIR / "docs" / "macro_history.json"
+                        if hist_path.exists():
+                            try:
+                                raw_hist = json.loads(hist_path.read_text(encoding="utf-8"))
+                                if isinstance(raw_hist, list):
+                                    cand_rows: List[Dict[str, Any]] = []
+                                    for item in raw_hist:
+                                        norm = _snapshot_to_history_row(item) if isinstance(item, dict) else None
+                                        if norm is not None and norm["ts"] < curr_4h and norm.get("bias_score") is not None:
+                                            cand_rows.append(norm)
+                                    if cand_rows:
+                                        cand_rows.sort(key=lambda r: r["ts"])
+                                        healed = dict(cand_rows[-1])
+                            except Exception:
+                                healed = None
+                        prev_state = healed if healed is not None else dict(nested_prev)
             elif "bias_score" in loaded:
                 prev_state = {k: v for k, v in loaded.items() if k != "prev_4h_snapshot"}
         else:
             if isinstance(nested_prev, dict) and "bias_score" in nested_prev:
-                prev_state = nested_prev
+                prev_state = dict(nested_prev)
             elif "bias_score" in loaded:
                 prev_state = {k: v for k, v in loaded.items() if k != "prev_4h_snapshot"}
+
+    if prev_state is not None and prev_state.get("bar_close_tw"):
+        p4 = _canonical_4h_ts(prev_state.get("bar_close_tw"), prev_state.get("updated_tw"))
+        if p4:
+            prev_state = dict(prev_state)
+            prev_state["bar_close_tw"] = f"{p4} UTC+8"
 
     if persist:
         try:

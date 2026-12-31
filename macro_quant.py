@@ -513,15 +513,29 @@ def _render_top_entry_hero_html(
                     if s.bf_dir == 1 and not s.above_ema20_1d:
                         mode_txt += "（日線在 EMA20 下方，防接飛刀禁開多）"
                 elif s.box_active and s.box_lo is not None and s.box_hi is not None:
-                    bp = s.box_pos_pct or 0.0
+                    bp = s.box_pos_pct if s.box_pos_pct is not None else 0.0
+                    if bp > 100.0:
+                        pos_html = f'已暫時突破箱頂（<strong class="pos">{bp:.0f}%</strong>，待 4H/日線收盤確認破箱）'
+                    elif bp < 0.0:
+                        pos_html = f'已暫時跌破箱底（<strong class="neg">{bp:.0f}%</strong>，待 4H/日線收盤確認破箱）'
+                    else:
+                        pos_html = f'目前在箱內 <strong class="cyan">{bp:.0f}%</strong> 處'
                     mode_txt = (
                         f"動態箱體 <b>Box #{s.box_id}</b>（{fmt(s.box_lo)} ～ {fmt(s.box_hi)}，寬 {s.box_width_pct:.1f}%）"
-                        f"｜目前在箱內 <strong class=\"cyan\">{bp:.0f}%</strong> 處"
+                        f"｜{pos_html}"
                     )
                     if s.expectation_bias == "BEARISH":
                         mode_txt += '｜前瞻鎖：<b class="neg num-nw">只做空</b>'
                     elif s.expectation_bias == "BULLISH":
                         mode_txt += '｜前瞻鎖：<b class="pos num-nw">只做多</b>'
+                elif s.intraday_break_dir and s.intraday_break_box_lo is not None and s.intraday_break_box_hi is not None:
+                    brk_cls = "pos" if s.intraday_break_dir == "UP" else "neg"
+                    brk_zh = "向上突破" if s.intraday_break_dir == "UP" else "向下跌破"
+                    brk_px_s = fmt_px(s.intraday_break_price) if s.intraday_break_price is not None else "—"
+                    mode_txt = (
+                        f"⚡ 舊箱體 <b>Box #{s.intraday_break_box_id}</b>（{fmt(s.intraday_break_box_lo)} ～ {fmt(s.intraday_break_box_hi)}）"
+                        f"已於今日 4H 收盤<b class=\"{brk_cls}\">{brk_zh}</b>（{brk_px_s}）｜舊箱體即時作廢"
+                    )
                 else:
                     mode_txt = f"震盪待機・目前無成型箱體（上次破箱已過 {s.days_since_last_box} 天）"
             else:
@@ -589,6 +603,11 @@ def _render_top_entry_hero_html(
                         trig_txt = f"<div>{s_line}</div><div style=\"margin-top:3px;\">{l_line}</div>{fast_line}"
                     else:
                         trig_txt = "等待價格來到箱體上下緣並出現 48h 雙重確認。"
+                elif s.intraday_break_dir:
+                    trig_txt = (
+                        f"舊箱體已破箱作廢，等待日線收盤確認並重新橫盤 ≥ {bbe.BOX_MIN_DAYS} 天"
+                        f"（寬度 {bbe.BOX_MIN_WIDTH_PCT:.1f}%～{bbe.BOX_MAX_WIDTH_PCT:.0f}%）成型新箱體，或等待大魚雷達亮燈。"
+                    )
                 else:
                     trig_txt = f"等待日線橫盤 ≥ {bbe.BOX_MIN_DAYS} 天（寬度 {bbe.BOX_MIN_WIDTH_PCT:.1f}%～{bbe.BOX_MAX_WIDTH_PCT:.0f}%）成型新箱體，或大魚雷達亮燈。"
             else:
@@ -683,6 +702,10 @@ def generate_html_report(
     esc = html.escape
     updated_tw = fmt_tw(now_utc)
     latest_bar_tw = fmt_tw(snap.last_bar_close_utc)
+    bar_4h_close_utc = snap.last_bar_close_utc.replace(
+        minute=0, second=0, microsecond=0, hour=(snap.last_bar_close_utc.hour // 4) * 4
+    )
+    bar_4h_tw = fmt_tw(bar_4h_close_utc)
     eth_latest_bar_tw = fmt_tw(eth_snap.last_bar_close_utc)
     gear_txt, gear_cls = _gear_zh(snap.gear_code)
 
@@ -697,7 +720,7 @@ def generate_html_report(
         gold_radar=gold_radar_snap,
         macro_snap=macro_snap,
         vix_snap=vix_snap,
-        bar_key=latest_bar_tw,
+        bar_key=bar_4h_tw,
         persist=True,
         btc_4h_df=None,
         include_trend_chart=False,
@@ -716,7 +739,7 @@ def generate_html_report(
         radar_snap,
         macro_snap=macro_snap,
         vix_snap=vix_snap,
-        bar_key=latest_bar_tw,
+        bar_key=bar_4h_tw,
         persist=False,
         gold_radar=gold_radar_snap,
     )
@@ -822,19 +845,46 @@ def generate_html_report(
 
     # BTC-ONLY Main Entry & Dynamic Shifting Box Card (replaces old GOLD/SOL/ETH/bStocks cards)
     if snap.box_active and snap.box_lo is not None and snap.box_hi is not None:
-        bp = max(0.0, min(100.0, snap.box_pos_pct or 50.0))
+        raw_bp = snap.box_pos_pct if snap.box_pos_pct is not None else 50.0
+        bp = max(0.0, min(100.0, raw_bp))
+        if raw_bp > 100.0:
+            box_badge_cls, box_badge_txt = "badge-amber", f"⚠️ 暫時突破箱頂 ({raw_bp:.0f}%，待 4H/日線確認)"
+        elif raw_bp < 0.0:
+            box_badge_cls, box_badge_txt = "badge-amber", f"⚠️ 暫時跌破箱底 ({raw_bp:.0f}%，待 4H/日線確認)"
+        else:
+            box_badge_cls, box_badge_txt = "badge-green", f"寬度 {snap.box_width_pct:.1f}% ｜ 箱內 {bp:.0f}% 處"
         box_block = f"""
         <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
             <strong>✅ 動態平移箱體成型中（Box #{snap.box_id}）</strong>
-            <span class="badge badge-green">寬度 {snap.box_width_pct:.1f}% ｜ 箱內 {bp:.0f}% 處</span>
+            <span class="badge {box_badge_cls}">{box_badge_txt}</span>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:0.84rem;margin:8px 0 4px;">
             <span>下緣 <b>${snap.box_lo:,.1f}</b></span>
             <span>上緣 <b>${snap.box_hi:,.1f}</b></span>
           </div>
           <div class="gauge-wrap" style="margin:6px 0;"><div class="gauge-pin" style="left:{bp:.1f}%;background:var(--cyan);"></div></div>
-          <div class="muted" style="font-size:0.74rem;">日線收盤若突破 <b>${snap.box_hi*1.008:,.1f}</b> 或跌破 <b>${snap.box_lo*0.992:,.1f}</b>，舊箱體立刻作廢重畫。</div>
+          <div class="muted" style="font-size:0.74rem;">4H 或日線收盤若突破 <b>${snap.box_hi*1.008:,.1f}</b> 或跌破 <b>${snap.box_lo*0.992:,.1f}</b>，舊箱體立刻作廢重畫。</div>
+        </div>"""
+    elif snap.intraday_break_dir and snap.intraday_break_box_lo is not None and snap.intraday_break_box_hi is not None:
+        is_up = snap.intraday_break_dir == "UP"
+        brk_zh = "向上突破" if is_up else "向下跌破"
+        brk_badge_cls = "badge-blue" if is_up else "badge-red"
+        brk_bg = "rgba(56,189,248,0.10)" if is_up else "rgba(239,68,68,0.10)"
+        brk_bd = "rgba(56,189,248,0.40)" if is_up else "rgba(239,68,68,0.40)"
+        brk_px_s = f"${snap.intraday_break_price:,.1f}" if snap.intraday_break_price is not None else "—"
+        brk_lvl_s = f"${snap.intraday_break_level:,.1f}" if snap.intraday_break_level is not None else "—"
+        box_block = f"""
+        <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:{brk_bg};border:1px solid {brk_bd};">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+            <strong>⚡ 盤中 4H 已{brk_zh}舊箱體（Box #{snap.intraday_break_box_id} 即時作廢）</strong>
+            <span class="badge {brk_badge_cls}">4H {brk_zh}</span>
+          </div>
+          <div style="font-size:0.82rem;margin:6px 0 4px;">
+            原區間 <b>${snap.intraday_break_box_lo:,.0f} ～ ${snap.intraday_break_box_hi:,.0f}</b>
+            ｜觸發 K 線：<b>{esc(snap.intraday_break_time_tw)}</b> 4H 收盤 <b>{brk_px_s}</b>（門檻 {brk_lvl_s}）
+          </div>
+          <div class="muted" style="font-size:0.74rem;">舊箱體已作廢並停止箱內交易；待日線收盤確認並重新橫盤 ≥ {bbe.BOX_MIN_DAYS} 天（寬度 {bbe.BOX_MIN_WIDTH_PCT:.1f}%～{bbe.BOX_MAX_WIDTH_PCT:.0f}%）才會成型新箱體。</div>
         </div>"""
     else:
         box_block = f"""
@@ -843,6 +893,13 @@ def generate_html_report(
           <span class="muted" style="font-size:0.78rem;margin-left:8px;">上次破箱日：{esc(snap.last_box_end)}（已過 {snap.days_since_last_box} 天；需橫盤 ≥ {bbe.BOX_MIN_DAYS} 天、寬度 ≤ {bbe.BOX_MAX_WIDTH_PCT:.0f}%）</span>
         </div>"""
 
+    _box_status_map = {
+        "ACTIVE": ("badge-green", "進行中"),
+        "UP": ("badge-blue", "向上突破"),
+        "DN": ("badge-red", "向下跌破"),
+        "UP_4H": ("badge-blue", "4H 向上突破"),
+        "DN_4H": ("badge-red", "4H 向下跌破"),
+    }
     recent_boxes_rows = "".join(
         f"<tr>"
         f"<td data-label=\"編號\"><strong>Box #{b['id']}</strong></td>"
@@ -850,7 +907,7 @@ def generate_html_report(
         f"<td data-label=\"天數\">{b['days']} 天</td>"
         f"<td data-label=\"下緣～上緣\" class=\"num-nw\">${b['lo']:,.0f} ～ ${b['hi']:,.0f}</td>"
         f"<td data-label=\"寬度\">{b['width_pct']:.1f}%</td>"
-        f"<td data-label=\"狀態\"><span class=\"badge {'badge-green' if b['break_dir']=='ACTIVE' else ('badge-blue' if b['break_dir']=='UP' else 'badge-red')}\">{'進行中' if b['break_dir']=='ACTIVE' else ('向上突破' if b['break_dir']=='UP' else '向下跌破')}</span></td>"
+        f"<td data-label=\"狀態\"><span class=\"badge {_box_status_map.get(b['break_dir'], ('badge-red', '向下跌破'))[0]}\">{_box_status_map.get(b['break_dir'], ('badge-red', '向下跌破'))[1]}</span></td>"
         f"</tr>"
         for b in reversed(snap.recent_boxes)
     )
@@ -1229,12 +1286,20 @@ def send_notifications(
         logger.info("Notifications skipped (same 4H bar %s and no new BTC/ETH trade).", bar_4h_key)
         return False
 
+    bar_4h_close_utc = snap.last_bar_close_utc.replace(minute=0, second=0, microsecond=0, hour=(snap.last_bar_close_utc.hour // 4) * 4)
+    bar_4h_tw = fmt_tw(bar_4h_close_utc)
     tg_bias = qx._compute_macro_bias_and_delta(
         radar_snap, macro_snap, vix_snap, persist=False,
-        bar_key=fmt_tw(snap.last_bar_close_utc), gold_radar=gold_radar_snap,
+        bar_key=bar_4h_tw, gold_radar=gold_radar_snap,
     )
     gear_txt, _ = _gear_zh(snap.gear_code)
-    box_txt = f"Box #{snap.box_id}｜${snap.box_lo:,.0f}～${snap.box_hi:,.0f}（寬 {snap.box_width_pct:.1f}%）" if (snap.box_active and snap.box_lo and snap.box_hi) else f"未成型（距上次破箱 {snap.days_since_last_box} 天）"
+    if snap.box_active and snap.box_lo and snap.box_hi:
+        box_txt = f"Box #{snap.box_id}｜${snap.box_lo:,.0f}～${snap.box_hi:,.0f}（寬 {snap.box_width_pct:.1f}%）"
+    elif snap.intraday_break_dir and snap.intraday_break_price is not None:
+        brk_zh = "向上突破" if snap.intraday_break_dir == "UP" else "向下跌破"
+        box_txt = f"Box #{snap.intraday_break_box_id} 今日 4H {brk_zh}作廢（${snap.intraday_break_price:,.1f}，等待新箱體）"
+    else:
+        box_txt = f"未成型（距上次破箱 {snap.days_since_last_box} 天）"
     lines = [
         f"組合總淨值：**${port_stats['mtm_equity']:,.2f}**（BTC **${btc_stats['mtm_equity']:,.2f}** ｜ ETH **${eth_stats['mtm_equity']:,.2f}**）",
         f"BTC 即時：**${snap.live_price:,.1f}** ｜ ETH 即時：**${eth_snap.live_price:,.2f}**",
@@ -1437,7 +1502,14 @@ def main() -> int:
     print(f"  組合淨值: ${port_stats['mtm_equity']:,.2f} (BTC ${btc_stats['mtm_equity']:,.2f} + ETH ${eth_stats['mtm_equity']:,.2f}) | 結算: {port_stats['closed_count']} 筆")
     print(f"  大魚雷達: {snap.gear_code} | 總經分: {macro_snap.lag1_score:+.1f}")
     print(f"  BTC 價格: ${snap.live_price:,.1f} | EMA20: {'站上' if snap.above_ema20_1d else '跌破'} | 預期鎖: {snap.expectation_bias} ({snap.expectation_votes})")
-    print(f"  BTC 箱體: {'Box #' + str(snap.box_id) + f' (${snap.box_lo:,.0f}~${snap.box_hi:,.0f}, {snap.box_width_pct:.1f}%)' if snap.box_active else '未成型 (距上次破箱 ' + str(snap.days_since_last_box) + ' 天)'}")
+    if snap.box_active and snap.box_lo and snap.box_hi:
+        cli_box_txt = f"Box #{snap.box_id} (${snap.box_lo:,.0f}~${snap.box_hi:,.0f}, {snap.box_width_pct:.1f}%)"
+    elif snap.intraday_break_dir and snap.intraday_break_price is not None:
+        brk_zh = "向上突破" if snap.intraday_break_dir == "UP" else "向下跌破"
+        cli_box_txt = f"Box #{snap.intraday_break_box_id} 今日 4H {brk_zh}作廢 (${snap.intraday_break_price:,.1f}，等待新箱體)"
+    else:
+        cli_box_txt = f"未成型 (距上次破箱 {snap.days_since_last_box} 天)"
+    print(f"  BTC 箱體: {cli_box_txt}")
     print(f"  BTC 結論: [{snap.action}] {snap.action_reason}")
     print(f"  ETH 價格: ${eth_snap.live_price:,.2f} | EMA20: {'站上' if eth_snap.above_ema20_1d else '跌破'} | 預期鎖: {eth_snap.expectation_bias} ({eth_snap.expectation_votes})")
     print(f"  ETH 結論: [{eth_snap.action}] {eth_snap.action_reason}")
