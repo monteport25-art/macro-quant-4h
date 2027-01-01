@@ -1142,16 +1142,16 @@
   {
     "ts": "2027-01-01 12:00",
     "bar_close_tw": "2027-01-01 12:00 UTC+8",
-    "bias_score": -4.27,
-    "macro_score": 0.0,
-    "gold_score": -2.5,
-    "wti_oil": 76.36,
-    "real10": 2.81,
-    "dxy": 107.0,
+    "bias_score": -7.29,
+    "macro_score": -5.5,
+    "gold_score": -5.5,
+    "wti_oil": 80.87,
+    "real10": 2.95,
+    "dxy": 107.44,
     "hy_oas": 3.25,
-    "vix": 16.82,
+    "vix": 17.69,
     "fw_hike_prob": 100.0,
     "fed_speak": 1.88,
-    "btc_pos120": 17.4
+    "btc_pos120": 19.0
   }
 ]
