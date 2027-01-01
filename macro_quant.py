@@ -338,6 +338,14 @@ def _gear_zh(code: str) -> tuple[str, str]:
     return "震盪燈（只在動態箱體成型時做）", "badge-amber"
 
 
+def _eth_gear_zh(code: str) -> tuple[str, str]:
+    if code == "BIG_FISH_LONG":
+        return "共用 BTC：大魚多燈（只准做多）", "badge-green"
+    if code == "BIG_FISH_SHORT":
+        return "共用 BTC：大魚空燈（只准做空）", "badge-red"
+    return "共用 BTC 大魚雷達：震盪模式（雙重確認 3R・不限箱體）", "badge-amber"
+
+
 # ==============================================================================
 # Full Original War Room HTML Dashboard (BTC-ONLY Entries + All Original Panels)
 # ==============================================================================
@@ -595,6 +603,8 @@ def _render_top_entry_hero_html(
     blackout: BlackoutStatus,
     esc_fn,
     coin_catalysts: Optional[qx.CoinCatalystRadarSnapshot] = None,
+    macro_regime: str = "NEUTRAL",
+    now_utc: Optional[datetime] = None,
 ) -> str:
     """Prominent top-of-page Entry Decision Box showing WHEN BTC/ETH will open trades."""
     btc_op = btc_stats.get("open_pos")
@@ -632,35 +642,94 @@ def _render_top_entry_hero_html(
             parts.append(f"{s_lbl} {d_zh}（浮動 ${o['upnl_usd']:+.2f} / {o['upnl_r']:+.2f}R）")
         hero_title = "📌 目前持倉管理中（不重複開新單）"
         hero_sub = " ｜ ".join(parts)
+    elif snap.action == "HOLIDAY" or eth_snap.action == "HOLIDAY":
+        hero_cls = "state-blackout"
+        hero_title = "⏸️ 美股節日休市低流動性・暫停開新單"
+        unlock_utc = bbe.holiday_unlock_utc(now_utc) if now_utc is not None else None
+        if unlock_utc is not None and now_utc is not None:
+            unlock_ms = int(unlock_utc.timestamp() * 1000)
+            rem_min = max(1, int((unlock_utc - now_utc).total_seconds() // 60))
+            rem_txt = f"{rem_min // 60} 小時 {rem_min % 60} 分" if rem_min >= 60 else f"{rem_min} 分鐘"
+            hero_sub = (
+                f"聖誕／元旦美股休市低流動性期間暫停開新單（防假突破）— "
+                f"預計 <strong>{esc_fn(fmt_tw(unlock_utc))}</strong>（約 "
+                f"<strong id=\"holiday-countdown\" data-unlock-ms=\"{unlock_ms}\">{rem_txt}</strong> 後）"
+                f"恢復正常開單；下方門檻與訊號僅供提前預覽。"
+            )
+        else:
+            hero_sub = "聖誕／元旦美股休市低流動性期間暫停開新單（防假突破），下方門檻與訊號僅供提前預覽。"
     else:
         hero_cls = "state-wait"
         hero_title = "⏸️ 目前不開單・空手待機"
         hero_sub = "BTC 與 ETH 皆未達進場門檻，下方直接列出「價格到哪裡 / 還缺哪個訊號」才會開單。"
+
+    def _fmt_pill_meta(age_h: Any, sl_breached: bool) -> str:
+        tags: List[str] = []
+        if age_h is not None:
+            try:
+                ah = float(age_h)
+                if ah >= 1.0:
+                    tags.append(f"{ah:.0f}h前")
+                elif ah >= 0.25:
+                    tags.append(f"{int(round(ah * 60))}m前")
+                else:
+                    tags.append("剛出現")
+            except (TypeError, ValueError):
+                pass
+        if sl_breached:
+            tags.append("原止損已破")
+        return f"（{'·'.join(tags)}）" if tags else ""
 
     def _dual_confirm_pills(chk: Dict[str, Any]) -> str:
         m6_l = bool(chk.get("m6_long_48h"))
         m6_s = bool(chk.get("m6_short_48h"))
         ht_l = bool(chk.get("htf_long_48h"))
         ht_s = bool(chk.get("htf_short_48h"))
+        m6_l_b = bool(chk.get("m6_long_sl_breached"))
+        m6_s_b = bool(chk.get("m6_short_sl_breached"))
+        ht_l_b = bool(chk.get("htf_long_sl_breached"))
+        ht_s_b = bool(chk.get("htf_short_sl_breached"))
+        warn_style = ' style="border-color:rgba(245,158,11,0.65);background:rgba(245,158,11,0.14);color:#fcd34d;"'
+        m6_style = ""
         if m6_l and m6_s:
             m6_txt, m6_cls = "✅ 有多＋空", "is-ok"
+            if m6_l_b and m6_s_b:
+                m6_txt = "⚠️ 有多＋空（原止損已破）"
+                m6_cls, m6_style = "is-miss", warn_style
         elif m6_s:
-            m6_txt, m6_cls = "✅ 有空", "is-short-ok"
+            meta = _fmt_pill_meta(chk.get("m6_short_age_h"), m6_s_b)
+            m6_txt = f"{'⚠️' if m6_s_b else '✅'} 有空{meta}"
+            m6_cls = "is-miss" if m6_s_b else "is-short-ok"
+            m6_style = warn_style if m6_s_b else ""
         elif m6_l:
-            m6_txt, m6_cls = "✅ 有多", "is-ok"
+            meta = _fmt_pill_meta(chk.get("m6_long_age_h"), m6_l_b)
+            m6_txt = f"{'⚠️' if m6_l_b else '✅'} 有多{meta}"
+            m6_cls = "is-miss" if m6_l_b else "is-ok"
+            m6_style = warn_style if m6_l_b else ""
         else:
             m6_txt, m6_cls = "⏳ 無", "is-miss"
+
+        ht_style = ""
         if ht_l and ht_s:
             ht_txt, ht_cls = "✅ 有多＋空", "is-ok"
+            if ht_l_b and ht_s_b:
+                ht_txt = "⚠️ 有多＋空（原止損已破）"
+                ht_cls, ht_style = "is-miss", warn_style
         elif ht_s:
-            ht_txt, ht_cls = "✅ 有空", "is-short-ok"
+            meta = _fmt_pill_meta(chk.get("htf_short_age_h"), ht_s_b)
+            ht_txt = f"{'⚠️' if ht_s_b else '✅'} 有空{meta}"
+            ht_cls = "is-miss" if ht_s_b else "is-short-ok"
+            ht_style = warn_style if ht_s_b else ""
         elif ht_l:
-            ht_txt, ht_cls = "✅ 有多", "is-ok"
+            meta = _fmt_pill_meta(chk.get("htf_long_age_h"), ht_l_b)
+            ht_txt = f"{'⚠️' if ht_l_b else '✅'} 有多{meta}"
+            ht_cls = "is-miss" if ht_l_b else "is-ok"
+            ht_style = warn_style if ht_l_b else ""
         else:
             ht_txt, ht_cls = "⏳ 無", "is-miss"
         return (
-            f'<span class="entry-zone-chip {m6_cls}">15m MACD 背離：{m6_txt}</span>'
-            f'<span class="entry-zone-chip {ht_cls}">4H 2B/1-2-3：{ht_txt}</span>'
+            f'<span class="entry-zone-chip {m6_cls}"{m6_style}>15m MACD 背離：{m6_txt}</span>'
+            f'<span class="entry-zone-chip {ht_cls}"{ht_style}>4H 2B/1-2-3：{ht_txt}</span>'
         )
 
     def _slot_card(sym: str, s: bbe.BTCStateSnapshot, op: Optional[Dict[str, Any]], dec: int) -> str:
@@ -735,11 +804,12 @@ def _render_top_entry_hero_html(
                 elif s.box_active and s.box_lo is not None and s.box_hi is not None:
                     bp = s.box_pos_pct if s.box_pos_pct is not None else 0.0
                     if bp > 100.0:
-                        pos_html = f'已暫時突破箱頂（<strong class="pos">{bp:.0f}%</strong>，待 4H/日線收盤確認破箱）'
+                        pos_inner = f'已暫時突破箱頂（<strong class="pos">{bp:.0f}%</strong>，待 4H/日線收盤確認破箱）'
                     elif bp < 0.0:
-                        pos_html = f'已暫時跌破箱底（<strong class="neg">{bp:.0f}%</strong>，待 4H/日線收盤確認破箱）'
+                        pos_inner = f'已暫時跌破箱底（<strong class="neg">{bp:.0f}%</strong>，待 4H/日線收盤確認破箱）'
                     else:
-                        pos_html = f'目前在箱內 <strong class="cyan">{bp:.0f}%</strong> 處'
+                        pos_inner = f'目前在箱內 <strong class="cyan">{bp:.0f}%</strong> 處'
+                    pos_html = f'<span data-btc-box-pos data-box-lo="{s.box_lo:.2f}" data-box-hi="{s.box_hi:.2f}">{pos_inner}</span>'
                     mode_txt = (
                         f"動態箱體 <b>Box #{s.box_id}</b>（{fmt(s.box_lo)} ～ {fmt(s.box_hi)}，寬 {s.box_width_pct:.1f}%）"
                         f"｜{pos_html}"
@@ -798,27 +868,53 @@ def _render_top_entry_hero_html(
                         l_max = float(chk["long_max_px"])
                         s_sl = float(chk["short_sl"])
                         l_sl = float(chk["long_sl"])
+                        break_lo = float(chk.get("break_lo", s.box_lo * (1.0 - bbe.BOX_BREAK_BUF_PCT / 100.0)))
+                        break_hi = float(chk.get("break_hi", s.box_hi * (1.0 + bbe.BOX_BREAK_BUF_PCT / 100.0)))
                         if s_min > s.box_hi:
                             s_line = f"<span class=\"neg\">做空 ≥1.2R</span>：目前日ATR過寬，箱頂 {fmt(s.box_hi)} 仍不足 1.2R（需 > {fmt(s_min)}）"
                         else:
-                            ds = s_min - cur_px
-                            ds_s = f"還差 +{fmt(ds)} (+{ds/max(cur_px,1)*100:.1f}%)" if ds > 0 else "已達做空價區"
-                            s_line = f"<span class=\"neg\"><b>做空門檻</b></span>：價格需 ≥ <b>{fmt(s_min)}</b>（{ds_s}｜箱外止損 {fmt(s_sl)}）"
+                            if cur_px > break_hi:
+                                ds_s = "已超出破箱上限（待確認破箱，禁開箱內空單）"
+                            elif cur_px > s.box_hi:
+                                ds_s = "已暫破箱頂（僅剩緩衝區，慎防破箱）"
+                            elif cur_px >= s_min:
+                                ds_s = "已達做空價區"
+                            else:
+                                ds = s_min - cur_px
+                                ds_s = f"還差 +{fmt(ds)} (+{ds/max(cur_px,1)*100:.1f}%)"
+                            s_line = (
+                                f"<span class=\"neg\"><b>做空門檻</b></span>：價格需在 <b>{fmt(s_min)} ～ {fmt(break_hi)}</b>"
+                                f"（<span data-btc-short-dist data-smin=\"{s_min:.2f}\" data-box-hi=\"{s.box_hi:.2f}\" data-break-hi=\"{break_hi:.2f}\">{ds_s}</span>"
+                                f"｜箱外止損 {fmt(s_sl)}）"
+                            )
                         if l_max < s.box_lo:
                             l_line = f"<span class=\"pos\">做多 ≥1.2R</span>：目前日ATR過寬，箱底 {fmt(s.box_lo)} 仍不足 1.2R（需 < {fmt(l_max)}）"
                         else:
-                            dl = cur_px - l_max
-                            dl_s = f"還差 -{fmt(dl)} (-{dl/max(cur_px,1)*100:.1f}%)" if dl > 0 else "已達做多價區"
-                            l_line = f"<span class=\"pos\"><b>做多門檻</b></span>：價格需 ≤ <b>{fmt(l_max)}</b>（{dl_s}｜箱外止損 {fmt(l_sl)}）"
+                            if cur_px < break_lo:
+                                dl_s = "已跌破破箱下限（待確認破箱，禁開箱內多單）"
+                            elif cur_px < s.box_lo:
+                                dl_s = "已暫破箱底（僅剩緩衝區，慎防破箱）"
+                            elif cur_px <= l_max:
+                                dl_s = "已達做多價區"
+                            else:
+                                dl = cur_px - l_max
+                                dl_s = f"還差 -{fmt(dl)} (-{dl/max(cur_px,1)*100:.1f}%)"
+                            l_line = (
+                                f"<span class=\"pos\"><b>做多門檻</b></span>：價格需在 <b>{fmt(break_lo)} ～ {fmt(l_max)}</b>"
+                                f"（<span data-btc-long-dist data-lmax=\"{l_max:.2f}\" data-box-lo=\"{s.box_lo:.2f}\" data-break-lo=\"{break_lo:.2f}\">{dl_s}</span>"
+                                f"｜箱外止損 {fmt(l_sl)}）"
+                            )
                         fast_line = ""
                         if chk.get("fast_short_px") is not None and chk.get("fast_long_px") is not None and chk.get("fast_edge_pct"):
                             fe_pct = int(round(float(chk["fast_edge_pct"])))
                             fs_px = float(chk["fast_short_px"])
                             fl_px = float(chk["fast_long_px"])
+                            fast_out_note = "（目前在箱外，不觸發快攻）" if (cur_px < s.box_lo or cur_px > s.box_hi) else ""
                             fast_line = (
                                 f'<div class="muted" style="margin-top:4px;font-size:0.75rem;">'
-                                f'⚡ 箱緣 {fe_pct}% 快攻（免等 4H，需 15m 緊貼背離 ≤1.2%）：'
-                                f'空 ≥ <b>{fmt(fs_px)}</b> ｜ 多 ≤ <b>{fmt(fl_px)}</b></div>'
+                                f'⚡ 箱緣 {fe_pct}% 快攻（須在箱內、免等 4H、需 15m 緊貼背離 ≤1.2%）：'
+                                f'空 <b>{fmt(fs_px)} ～ {fmt(s.box_hi)}</b> ｜ 多 <b>{fmt(s.box_lo)} ～ {fmt(fl_px)}</b>'
+                                f'<span data-btc-fast-note data-box-lo="{s.box_lo:.2f}" data-box-hi="{s.box_hi:.2f}">{fast_out_note}</span></div>'
                             )
                         trig_txt = f"<div>{s_line}</div><div style=\"margin-top:3px;\">{l_line}</div>{fast_line}"
                     else:
@@ -867,36 +963,57 @@ def _render_top_entry_hero_html(
 
         conflict_warn_html = ""
         if coin_catalysts is not None and coin_catalysts.breaking_24h:
-            bearish_exp = (
-                (op is not None and op["direction"] == "SHORT")
-                or (pe is not None and pe.direction == "SHORT")
-                or s.expectation_bias == "BEARISH"
-                or (sym == "BTC" and s.box_active and (s.box_pos_pct or 0.0) >= 65.0)
-            )
-            bullish_exp = (
-                (op is not None and op["direction"] == "LONG")
-                or (pe is not None and pe.direction == "LONG")
-                or s.expectation_bias == "BULLISH"
-                or (sym == "BTC" and s.box_active and (s.box_pos_pct or 100.0) <= 35.0)
-            )
-            rel_high = [it for it in coin_catalysts.breaking_24h if it.severity == "HIGH" and it.symbol in (sym, "MARKET")]
-            if bearish_exp:
-                hit = next((it for it in rel_high if it.impact == "BULLISH"), None)
-                if hit is not None:
-                    v_lbl, _ = qx._catalyst_verdict_badge(hit.impact, hit.severity)
-                    h_t = hit.title_zh or hit.title
+            bp_val = s.box_pos_pct
+            in_box_top = bool(sym == "BTC" and s.box_active and bp_val is not None and 65.0 <= bp_val <= 100.0)
+            in_box_bot = bool(sym == "BTC" and s.box_active and bp_val is not None and 0.0 <= bp_val <= 35.0)
+            is_short_pos = (op is not None and op["direction"] == "SHORT") or (pe is not None and pe.direction == "SHORT")
+            is_long_pos = (op is not None and op["direction"] == "LONG") or (pe is not None and pe.direction == "LONG")
+            bearish_exp = is_short_pos or s.expectation_bias == "BEARISH" or in_box_top
+            bullish_exp = is_long_pos or s.expectation_bias == "BULLISH" or in_box_bot
+            rel_high = [it for it in coin_catalysts.breaking_24h if it.severity == "HIGH" and it.symbol == sym]
+            rel_high.extend([it for it in coin_catalysts.breaking_24h if it.severity == "HIGH" and it.symbol == "MARKET"])
+            bear_hit = next((it for it in rel_high if it.impact == "BEARISH"), None)
+            bull_hit = next((it for it in rel_high if it.impact == "BULLISH"), None)
+            macro_reg = (macro_regime or "NEUTRAL").strip().upper()
+
+            if bear_hit is not None:
+                v_lbl, _ = qx._catalyst_verdict_badge(bear_hit.impact, bear_hit.severity)
+                h_t = bear_hit.title_zh or bear_hit.title
+                if macro_reg == "RISK_OFF":
+                    if not is_short_pos:
+                        conflict_warn_html = (
+                            f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>順勢利空警示（{esc_fn(v_lbl)}）</b>：'
+                            f'{esc_fn(bear_hit.category_zh)} — {esc_fn(h_t[:68])}（大環境偏空與利空共振：下跌較有延續力，切勿盲目接飛刀；逆勢多單達目標即落袋）</div>'
+                        )
+                elif macro_reg == "RISK_ON":
                     conflict_warn_html = (
                         f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>反向警示（{esc_fn(v_lbl)}）</b>：'
-                        f'{esc_fn(hit.category_zh)} — {esc_fn(h_t[:68])}（大環境與消息衝突：提防短線軋空撐不久，逆勢單達目標即落袋）</div>'
+                        f'{esc_fn(bear_hit.category_zh)} — {esc_fn(h_t[:68])}（大環境偏多與利空衝突：提防短線洗盤急殺撐不久，逆勢空單達目標即落袋）</div>'
                     )
-            if not conflict_warn_html and bullish_exp:
-                hit = next((it for it in rel_high if it.impact == "BEARISH"), None)
-                if hit is not None:
-                    v_lbl, _ = qx._catalyst_verdict_badge(hit.impact, hit.severity)
-                    h_t = hit.title_zh or hit.title
+                elif bullish_exp:
+                    conflict_warn_html = (
+                        f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>利空警示（{esc_fn(v_lbl)}）</b>：'
+                        f'{esc_fn(bear_hit.category_zh)} — {esc_fn(h_t[:68])}（短線出現重大利空，低位接多留意破箱與止損風險）</div>'
+                    )
+
+            if not conflict_warn_html and bull_hit is not None:
+                v_lbl, _ = qx._catalyst_verdict_badge(bull_hit.impact, bull_hit.severity)
+                h_t = bull_hit.title_zh or bull_hit.title
+                if macro_reg == "RISK_ON":
+                    if not is_long_pos:
+                        conflict_warn_html = (
+                            f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>順勢利多警示（{esc_fn(v_lbl)}）</b>：'
+                            f'{esc_fn(bull_hit.category_zh)} — {esc_fn(h_t[:68])}（大環境偏多與利多共振：上漲較有延續力，切勿盲目摸頂做空；逆勢空單達目標即落袋）</div>'
+                        )
+                elif macro_reg == "RISK_OFF":
                     conflict_warn_html = (
                         f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>反向警示（{esc_fn(v_lbl)}）</b>：'
-                        f'{esc_fn(hit.category_zh)} — {esc_fn(h_t[:68])}（大環境與消息衝突：提防短線洗盤急殺撐不久，逆勢空單達目標即落袋）</div>'
+                        f'{esc_fn(bull_hit.category_zh)} — {esc_fn(h_t[:68])}（大環境偏空與利多衝突：提防短線軋空撐不久，逆勢多單達目標即落袋）</div>'
+                    )
+                elif bearish_exp:
+                    conflict_warn_html = (
+                        f'<div class="cat-warn" style="margin-top:8px;">⚠️ <b>利多警示（{esc_fn(v_lbl)}）</b>：'
+                        f'{esc_fn(bull_hit.category_zh)} — {esc_fn(h_t[:68])}（短線出現重大利多，高位放空留意突破與止損風險）</div>'
                     )
 
         return f"""
@@ -964,11 +1081,15 @@ def generate_html_report(
     bar_4h_tw = fmt_tw(bar_4h_close_utc)
     eth_latest_bar_tw = fmt_tw(eth_snap.last_bar_close_utc)
     gear_txt, gear_cls = _gear_zh(snap.gear_code)
+    eth_gear_txt, eth_gear_cls = _eth_gear_zh(eth_snap.gear_code)
 
     # Top Entry Decision Box (replaces single-line callout)
     btc_op = btc_stats["open_pos"]
     eth_op = eth_stats["open_pos"]
-    top_entry_hero_html = _render_top_entry_hero_html(snap, eth_snap, btc_stats, eth_stats, blackout, esc, coin_catalysts=coin_catalysts)
+    top_entry_hero_html = _render_top_entry_hero_html(
+        snap, eth_snap, btc_stats, eth_stats, blackout, esc,
+        coin_catalysts=coin_catalysts, macro_regime=macro_snap.lag1_regime, now_utc=now_utc,
+    )
     playbook = _build_macro_news_playbook(macro_snap, coin_catalysts, market_shocks)
     playbook_strip_html = _render_macro_news_playbook_strip_html(playbook, esc)
     market_shocks_html = qx.render_market_microstructure_strip_html(market_shocks)
@@ -1188,7 +1309,7 @@ def generate_html_report(
     expectation_panel_html = _render_expectation_panel_html(snap, "btc-expectation-bias-panel", esc)
 
     ema_cls = "pos" if snap.above_ema20_1d else "neg"
-    ema_txt = "站上 EMA20（可開 BF_LONG）" if snap.above_ema20_1d else "跌破 EMA20（防接飛刀，禁開 BF_LONG）"
+    ema_txt = f"昨日收盤 ${snap.last_1d_close:,.0f} 站上 EMA20（可開 BF_LONG）" if snap.above_ema20_1d else f"昨日收盤 ${snap.last_1d_close:,.0f} 跌破 EMA20（防接飛刀，禁開 BF_LONG）"
     btc_main_card_html = f"""
     <div class="card" id="sig-card-BTC" data-symbol="BTC" data-inst="BTCUSDT" style="margin-bottom:14px;border-color:rgba(56,189,248,0.4);">
       <div class="card-top" style="flex-wrap:wrap;gap:8px;">
@@ -1234,7 +1355,7 @@ def generate_html_report(
     eth_pos_detail = _render_pos_detail_html("ETH", eth_op, eth_snap.pending_entry, 2, esc)
     eth_exp_panel_html = _render_expectation_panel_html(eth_snap, "eth-expectation-bias-panel", esc)
     eth_ema_cls = "pos" if eth_snap.above_ema20_1d else "neg"
-    eth_ema_txt = "站上 EMA20（可開 BF_LONG）" if eth_snap.above_ema20_1d else "跌破 EMA20（防接飛刀，禁開 BF_LONG）"
+    eth_ema_txt = f"昨日收盤 ${eth_snap.last_1d_close:,.1f} 站上 EMA20（可開 BF_LONG）" if eth_snap.above_ema20_1d else f"昨日收盤 ${eth_snap.last_1d_close:,.1f} 跌破 EMA20（防接飛刀，禁開 BF_LONG）"
     eth_sig_rows = "".join(
         f"<tr>"
         f"<td data-label=\"時間 (UTC+8)\" class=\"num-nw\">{esc(s['time_tw'])}</td>"
@@ -1254,7 +1375,7 @@ def generate_html_report(
           <div class="ticker-code">共用 BTC 大魚雷達：震盪 {bbe.ETH_CHOP_RISK_PCT*100:.0f}% (3R) / 前瞻偏鎖 {bbe.ETH_EXP_RISK_PCT*100:.1f}% / 大魚 {bbe.ETH_BF_RISK_PCT*100:.0f}% (止損 ≤1.2%) ｜ 2年 +412.9% (-13.2%) ・ 5年 +671.5% (-20.0%)</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <span class="badge {gear_cls}">共用 BTC：{gear_txt}</span>
+          <span class="badge {eth_gear_cls}">{eth_gear_txt}</span>
           <span class="macro-price" id="live-px-ETH" style="margin:0;font-size:1.25rem;">${eth_snap.live_price:,.2f}</span>
           <span class="live-chg muted" id="live-chg-ETH">15m 收盤</span>
         </div>

@@ -140,6 +140,49 @@ def is_us_holiday_thin_liquidity(dt_utc: datetime) -> bool:
     return bool((ny.month == 12 and ny.day in (24, 25, 26, 31)) or (ny.month == 1 and ny.day == 1))
 
 
+def holiday_unlock_utc(dt_utc: datetime) -> Optional[datetime]:
+    """Return the UTC timestamp when the current US holiday thin-liquidity pause ends."""
+    if not is_us_holiday_thin_liquidity(dt_utc):
+        return None
+    ny = pd.Timestamp(dt_utc).tz_convert(NY_TZ_NAME)
+    cand = ny.normalize() + pd.Timedelta(days=1)
+    for _ in range(7):
+        cand_utc = cand.tz_convert("UTC").to_pydatetime()
+        if not is_us_holiday_thin_liquidity(cand_utc):
+            return cand_utc
+        cand = cand + pd.Timedelta(days=1)
+    return None
+
+
+def _summarize_48h_signal_side(
+    events: List[SignalEvent],
+    direction: int,
+    lookback: int,
+    t_last: int,
+    df_15m: pd.DataFrame,
+    active_15m: Optional[Dict[str, Any]],
+) -> Tuple[bool, Optional[float], bool]:
+    """Display-only summary: (has_signal, age_hours_of_latest, orig_sl_already_breached)."""
+    cands = [e for e in events if e.bar_index >= lookback and e.direction == direction]
+    if not cands:
+        return False, None, False
+    ev = max(cands, key=lambda e: e.bar_index)
+    age_h = max(0.0, (t_last - ev.bar_index) * 0.25)
+    sl = float(ev.stop_loss)
+    breached = False
+    if ev.bar_index < t_last:
+        if direction == 1:
+            breached = bool(float(df_15m["low"].iloc[ev.bar_index + 1 : t_last + 1].min()) <= sl)
+        else:
+            breached = bool(float(df_15m["high"].iloc[ev.bar_index + 1 : t_last + 1].max()) >= sl)
+    if not breached and active_15m is not None:
+        if direction == 1:
+            breached = bool(float(active_15m["low"]) <= sl)
+        else:
+            breached = bool(float(active_15m["high"]) >= sl)
+    return True, age_h, breached
+
+
 # ==============================================================================
 # 1. US-Runner-Safe Incremental Binance Spot Fetcher (data-api.binance.vision)
 # ==============================================================================
@@ -925,6 +968,7 @@ def compute_forward_expectation_bias(
     radar_snap: Optional[qx.SpatiotemporalRadarSnapshot],
     above_ema20_1d: bool,
     override: str = EXPECTATION_BIAS_OVERRIDE,
+    is_eth: bool = False,
 ) -> Dict[str, Any]:
     """Option 2: Automatic Forward Expectation Bias Gate.
 
@@ -941,6 +985,14 @@ def compute_forward_expectation_bias(
     bull_cnt = 0
 
     if radar_snap is None:
+        if is_eth:
+            return {
+                "bias": "NEUTRAL",
+                "votes": "無雷達資料",
+                "mode_label": "中性（維持 ETH V1 震盪雙向 3R 規則）",
+                "reason": "尚未取得前瞻總經雷達數據，維持 ETH V1 震盪雙向（Method C 固定 3R）規則。",
+                "signals": signals,
+            }
         return {
             "bias": "NEUTRAL",
             "votes": "無雷達資料",
@@ -1010,6 +1062,14 @@ def compute_forward_expectation_bias(
     signals.append({"name": "大魚雷達總經壓力", "value": mp_val, "tone_zh": mp_tone, "badge_cls": mp_cls})
 
     if ov == "OFF":
+        if is_eth:
+            return {
+                "bias": "NEUTRAL",
+                "votes": "手動關閉 OFF",
+                "mode_label": "中性（前瞻預期偏向鎖已手動關閉）",
+                "reason": "EXPECTATION_BIAS_OVERRIDE=OFF，維持 ETH V1 震盪雙向（Method C 固定 3R）規則。",
+                "signals": signals,
+            }
         return {
             "bias": "NEUTRAL",
             "votes": "手動關閉 OFF",
@@ -1018,6 +1078,14 @@ def compute_forward_expectation_bias(
             "signals": signals,
         }
     if ov == "BEARISH":
+        if is_eth:
+            return {
+                "bias": "BEARISH",
+                "votes": "手動鎖定 BEARISH",
+                "mode_label": "偏空（ETH V1 只做空・封鎖做多・長抱不設止盈）",
+                "reason": "手動開啟前瞻偏空鎖：ETH V1 只抓 4H 壓力位緊貼 15m 背離（止損 ≤ 1.2%）或 48h 雙重確認做空，不設止盈長抱。",
+                "signals": signals,
+            }
         return {
             "bias": "BEARISH",
             "votes": "手動鎖定 BEARISH",
@@ -1031,7 +1099,15 @@ def compute_forward_expectation_bias(
                 "bias": "NEUTRAL",
                 "votes": "手動偏多但被 EMA20 攔截",
                 "mode_label": "中性（日線未站上 EMA20 防接飛刀）",
-                "reason": "雖手動指定偏多鎖，但 BTC 日線收盤仍在 EMA20 下方，防接飛刀保護暫緩鎖多。",
+                "reason": f"雖手動指定偏多鎖，但 {'ETH' if is_eth else 'BTC'} 日線收盤仍在 EMA20 下方，防接飛刀保護暫緩鎖多。",
+                "signals": signals,
+            }
+        if is_eth:
+            return {
+                "bias": "BULLISH",
+                "votes": "手動鎖定 BULLISH",
+                "mode_label": "偏多（ETH V1 只做多・封鎖做空・長抱不設止盈）",
+                "reason": "手動開啟前瞻偏多鎖：ETH V1 只抓 4H 支撐位緊貼 15m 背離（止損 ≤ 1.2%）或 48h 雙重確認做多，不設止盈長抱。",
                 "signals": signals,
             }
         return {
@@ -1044,6 +1120,17 @@ def compute_forward_expectation_bias(
 
     # AUTO mode: require 3/3 forward expectation alignment
     if bear_cnt == 3:
+        if is_eth:
+            return {
+                "bias": "BEARISH",
+                "votes": "3/3 偏空共振",
+                "mode_label": "偏空（ETH V1 只做空・封鎖做多・長抱不設止盈）",
+                "reason": (
+                    f"三大前瞻預期指標 3/3 同步偏空（{signals[0]['value']}｜{signals[1]['value']}｜{signals[2]['value']}），"
+                    "自動封鎖做多，ETH V1 只等 4H 壓力位出現緊貼 15m 背離（止損 ≤ 1.2%）或 48h 雙重確認做空，不設止盈長抱。"
+                ),
+                "signals": signals,
+            }
         return {
             "bias": "BEARISH",
             "votes": "3/3 偏空共振",
@@ -1056,6 +1143,17 @@ def compute_forward_expectation_bias(
         }
     if bull_cnt == 3:
         if above_ema20_1d:
+            if is_eth:
+                return {
+                    "bias": "BULLISH",
+                    "votes": "3/3 偏多共振",
+                    "mode_label": "偏多（ETH V1 只做多・封鎖做空・長抱不設止盈）",
+                    "reason": (
+                        f"三大前瞻預期指標 3/3 同步偏多且 ETH 日線站上 EMA20（{signals[0]['value']}｜{signals[1]['value']}｜{signals[2]['value']}），"
+                        "自動封鎖做空，ETH V1 只等 4H 支撐位出現緊貼 15m 背離（止損 ≤ 1.2%）或 48h 雙重確認做多，不設止盈長抱。"
+                    ),
+                    "signals": signals,
+                }
             return {
                 "bias": "BULLISH",
                 "votes": "3/3 偏多共振",
@@ -1070,10 +1168,18 @@ def compute_forward_expectation_bias(
             "bias": "NEUTRAL",
             "votes": "3/3 偏多（EMA20 保護暫緩）",
             "mode_label": "中性（防接飛刀・等待站回日線 EMA20）",
-            "reason": "三大前瞻指標偏多，但 BTC 日線收盤仍在 EMA20 下方，為防止接飛刀暫維持雙向謹慎規則。",
+            "reason": f"三大前瞻指標偏多，但 {'ETH' if is_eth else 'BTC'} 日線收盤仍在 EMA20 下方，為防止接飛刀暫維持{'ETH V1 震盪雙向 3R 規則' if is_eth else '雙向謹慎規則'}。",
             "signals": signals,
         }
 
+    if is_eth:
+        return {
+            "bias": "NEUTRAL",
+            "votes": f"偏空 {bear_cnt}/3 · 偏多 {bull_cnt}/3",
+            "mode_label": "中性（維持 ETH V1 震盪雙向 3R 規則）",
+            "reason": "三大前瞻預期尚未達成 3/3 同向共振，維持 ETH V1 震盪雙向（Method C 固定 3R）規則。",
+            "signals": signals,
+        }
     return {
         "bias": "NEUTRAL",
         "votes": f"偏空 {bear_cnt}/3 · 偏多 {bull_cnt}/3",
@@ -1195,7 +1301,8 @@ def evaluate_btc_state(
     cur_hi = float(bhi15[t_last]) if (cur_act and math.isfinite(bhi15[t_last])) else None
     cur_lo = float(blo15[t_last]) if (cur_act and math.isfinite(blo15[t_last])) else None
     box_w_pct = ((cur_hi / cur_lo - 1.0) * 100.0) if (cur_hi and cur_lo) else None
-    box_pos_pct = ((last_close - cur_lo) / (cur_hi - cur_lo) * 100.0) if (cur_hi and cur_lo and cur_hi > cur_lo) else None
+    settled_box_pos_pct = ((last_close - cur_lo) / (cur_hi - cur_lo) * 100.0) if (cur_hi and cur_lo and cur_hi > cur_lo) else None
+    box_pos_pct = ((live_price - cur_lo) / (cur_hi - cur_lo) * 100.0) if (cur_hi and cur_lo and cur_hi > cur_lo) else None
     last_box_end = box_logs[-1]["end"] if box_logs else "—"
     days_since = (df_1d.index[-1] - pd.Timestamp(last_box_end, tz="UTC")).days if box_logs else -1
 
@@ -1385,7 +1492,7 @@ def evaluate_btc_state(
             edge_hi_pct = 100.0 if want_d == -1 else EXP_BOX_EDGE_ZONE * 100.0
             zone_lo_px = cur_lo + (1.0 - EXP_BOX_EDGE_ZONE) * bw if want_d == -1 else cur_lo
             zone_hi_px = cur_hi if want_d == -1 else cur_lo + EXP_BOX_EDGE_ZONE * bw
-            in_edge = box_pos_pct is not None and (edge_lo_pct <= box_pos_pct <= edge_hi_pct)
+            in_edge = settled_box_pos_pct is not None and (edge_lo_pct <= settled_box_pos_pct <= edge_hi_pct)
             exp_sl_ref = (cur_hi * (1.0 + BF_BOX_SL_PCT_BUF)) if want_d == -1 else (cur_lo * (1.0 - BF_BOX_SL_PCT_BUF))
 
             for b in range(t_last, catchup_lo - 1, -1):
@@ -1675,10 +1782,10 @@ def evaluate_btc_state(
             )
 
     # Build display-only filter status for each raw signal in recent_evs
-    m6_long_48h = any(e.direction == 1 for e in chop_m6 if e.bar_index >= lookback)
-    m6_short_48h = any(e.direction == -1 for e in chop_m6 if e.bar_index >= lookback)
-    htf_long_48h = any(e.direction == 1 for e in chop_htf if e.bar_index >= lookback)
-    htf_short_48h = any(e.direction == -1 for e in chop_htf if e.bar_index >= lookback)
+    m6_long_48h, m6_long_age_h, m6_long_sl_breached = _summarize_48h_signal_side(chop_m6, 1, lookback, t_last, df_15m, active_15m)
+    m6_short_48h, m6_short_age_h, m6_short_sl_breached = _summarize_48h_signal_side(chop_m6, -1, lookback, t_last, df_15m, active_15m)
+    htf_long_48h, htf_long_age_h, htf_long_sl_breached = _summarize_48h_signal_side(chop_htf, 1, lookback, t_last, df_15m, active_15m)
+    htf_short_48h, htf_short_age_h, htf_short_sl_breached = _summarize_48h_signal_side(chop_htf, -1, lookback, t_last, df_15m, active_15m)
 
     for e in recent_evs:
         ts_c = idx15[e.bar_index].to_pydatetime() + timedelta(minutes=15)
@@ -1786,9 +1893,17 @@ def evaluate_btc_state(
 
     btc_checklist: Dict[str, Any] = {
         "m6_long_48h": m6_long_48h,
+        "m6_long_age_h": m6_long_age_h,
+        "m6_long_sl_breached": m6_long_sl_breached,
         "m6_short_48h": m6_short_48h,
+        "m6_short_age_h": m6_short_age_h,
+        "m6_short_sl_breached": m6_short_sl_breached,
         "htf_long_48h": htf_long_48h,
+        "htf_long_age_h": htf_long_age_h,
+        "htf_long_sl_breached": htf_long_sl_breached,
         "htf_short_48h": htf_short_48h,
+        "htf_short_age_h": htf_short_age_h,
+        "htf_short_sl_breached": htf_short_sl_breached,
         "has_box": bool(cur_act and cur_hi is not None and cur_lo is not None and cur_hi > cur_lo),
     }
     if cur_act and cur_hi is not None and cur_lo is not None and cur_hi > cur_lo and math.isfinite(last_a1d):
@@ -1807,6 +1922,8 @@ def evaluate_btc_state(
             "long_sl": float(long_sl),
             "long_tp": float(long_tp),
             "long_max_px": float(long_max_px),
+            "break_lo": float(cur_lo * (1.0 - BOX_BREAK_BUF_PCT / 100.0)),
+            "break_hi": float(cur_hi * (1.0 + BOX_BREAK_BUF_PCT / 100.0)),
             "exp_bear_zone_lo": float(cur_lo + (1.0 - EXP_BOX_EDGE_ZONE) * bw_c),
             "exp_bear_zone_hi": float(cur_hi),
             "exp_bear_sl": float(cur_hi * (1.0 + BF_BOX_SL_PCT_BUF)),
@@ -1927,7 +2044,7 @@ def evaluate_eth_v1_state(
     else:
         gear_code, in_bf, bf_dir = "CHOP_HARVEST", False, 0
 
-    exp_info = compute_forward_expectation_bias(radar_snap, above_ema20)
+    exp_info = compute_forward_expectation_bias(radar_snap, above_ema20, is_eth=True)
     exp_bias = str(exp_info["bias"])
 
     all_m6 = generate_mtf_15m_div_events(df_15m, df_4h, vol_mult=1.2, dif_ratio=0.92, min_stop_pct=0.006)
@@ -2215,10 +2332,10 @@ def evaluate_eth_v1_state(
         )
 
     # Build display-only filter status for each raw ETH signal
-    eth_m6_long_48h = any(e.direction == 1 for e in chop_m6 if e.bar_index >= lookback)
-    eth_m6_short_48h = any(e.direction == -1 for e in chop_m6 if e.bar_index >= lookback)
-    eth_htf_long_48h = any(e.direction == 1 for e in chop_htf if e.bar_index >= lookback)
-    eth_htf_short_48h = any(e.direction == -1 for e in chop_htf if e.bar_index >= lookback)
+    eth_m6_long_48h, eth_m6_long_age_h, eth_m6_long_sl_breached = _summarize_48h_signal_side(chop_m6, 1, lookback, t_last, df_15m, active_15m)
+    eth_m6_short_48h, eth_m6_short_age_h, eth_m6_short_sl_breached = _summarize_48h_signal_side(chop_m6, -1, lookback, t_last, df_15m, active_15m)
+    eth_htf_long_48h, eth_htf_long_age_h, eth_htf_long_sl_breached = _summarize_48h_signal_side(chop_htf, 1, lookback, t_last, df_15m, active_15m)
+    eth_htf_short_48h, eth_htf_short_age_h, eth_htf_short_sl_breached = _summarize_48h_signal_side(chop_htf, -1, lookback, t_last, df_15m, active_15m)
 
     for e in recent_evs:
         ts_c = idx15[e.bar_index].to_pydatetime() + timedelta(minutes=15)
@@ -2294,9 +2411,17 @@ def evaluate_eth_v1_state(
 
     eth_checklist: Dict[str, Any] = {
         "m6_long_48h": eth_m6_long_48h,
+        "m6_long_age_h": eth_m6_long_age_h,
+        "m6_long_sl_breached": eth_m6_long_sl_breached,
         "m6_short_48h": eth_m6_short_48h,
+        "m6_short_age_h": eth_m6_short_age_h,
+        "m6_short_sl_breached": eth_m6_short_sl_breached,
         "htf_long_48h": eth_htf_long_48h,
+        "htf_long_age_h": eth_htf_long_age_h,
+        "htf_long_sl_breached": eth_htf_long_sl_breached,
         "htf_short_48h": eth_htf_short_48h,
+        "htf_short_age_h": eth_htf_short_age_h,
+        "htf_short_sl_breached": eth_htf_short_sl_breached,
         "has_box": False,
     }
 

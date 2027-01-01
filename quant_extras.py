@@ -9373,6 +9373,16 @@ def _is_duplicate_headline(title: str, seen_prefixes: set, seen_token_sets: List
     return False
 
 
+_ROUNDUP_RE = re.compile(
+    r"(?:\btop\s*\d+\s+(?:news|stories|events|hacks|moments|headlines)\b"
+    r"|\byear\s+in\s+review\b|\bannual\s+review\b"
+    r"|\bweekly\s+(?:recap|roundup)\b|\bmonthly\s+(?:recap|roundup)\b"
+    r"|\blook\s+back\s+at\s+20\d{2}\b"
+    r"|十大新聞|年度回顧|年度十大)",
+    re.I,
+)
+
+
 def _classify_coin_catalyst_v2(title: str, desc: str) -> Tuple[str, str, str, str, str, str, str]:
     """
     Classify a headline across the 6 BTC/ETH/Market price-moving pillars:
@@ -9381,6 +9391,10 @@ def _classify_coin_catalyst_v2(title: str, desc: str) -> Tuple[str, str, str, st
     # Use title primarily to avoid Google News desc boilerplate / outlet names triggering false matches
     title_s = (title or "").strip()
     text = f"{title_s} {(desc or '')[:120]}".strip()
+
+    # 0) Retrospective roundups / recaps should never trigger HIGH breaking alerts
+    if _ROUNDUP_RE.search(title_s):
+        return ("GOVERNANCE_OTHER", "📰 年度/盤點回顧", "NEUTRAL", "中性回顧", "badge-slate", "LOW", "🌍 總經/地緣突發")
 
     # 1) Protocol / Quantum Consensus (checked before generic security/vulnerability)
     if _QUANTUM_PROTO_RE.search(title_s) or _QUANTUM_PROTO_RE.search(text):
