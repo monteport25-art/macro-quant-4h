@@ -1187,7 +1187,7 @@
   {
     "ts": "2027-01-02 00:00",
     "bar_close_tw": "2027-01-02 00:00 UTC+8",
-    "bias_score": -7.37,
+    "bias_score": -7.33,
     "macro_score": -5.5,
     "gold_score": -5.5,
     "wti_oil": 80.87,
@@ -1196,7 +1196,7 @@
     "hy_oas": 3.25,
     "vix": 17.69,
     "fw_hike_prob": 100.0,
-    "fed_speak": 2.02,
+    "fed_speak": 1.94,
     "btc_pos120": 19.0
   }
 ]
