@@ -1,6 +1,6 @@
 {
-  "bar_close_tw": "2027-01-02 04:00 UTC+8",
-  "updated_tw": "2027-01-02 07:50",
+  "bar_close_tw": "2027-01-02 08:00 UTC+8",
+  "updated_tw": "2027-01-02 08:05",
   "bias_score": -7.37,
   "macro_score": -5.5,
   "bear_pts": 1.85,
@@ -17,8 +17,8 @@
   "btc_pos120": 19.0,
   "gold_score": -5.5,
   "prev_4h_snapshot": {
-    "bar_close_tw": "2027-01-02 00:00 UTC+8",
-    "updated_tw": "2027-01-02 03:50",
+    "bar_close_tw": "2027-01-02 04:00 UTC+8",
+    "updated_tw": "2027-01-02 07:50",
     "bias_score": -7.37,
     "macro_score": -5.5,
     "bear_pts": 1.85,
@@ -34,7 +34,7 @@
     "vix": 17.69,
     "btc_pos120": 19.0,
     "gold_score": -5.5,
-    "prev_updated_tw": "2027-01-01 20:00 UTC+8"
+    "prev_updated_tw": "2027-01-02 00:00 UTC+8"
   },
-  "prev_updated_tw": "2027-01-02 00:00 UTC+8"
+  "prev_updated_tw": "2027-01-02 04:00 UTC+8"
 }
