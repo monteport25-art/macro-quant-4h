@@ -1,6 +1,6 @@
 {
   "last_bar": "2027-01-02_00",
-  "updated_tw": "2027-01-02 08:01 UTC+8",
+  "updated_tw": "2027-01-02 08:31 UTC+8",
   "event": "schedule",
   "notified_news_ids": [
     "ba1b977c7a92",
@@ -27,6 +27,7 @@
     "SHOCK_BTC_PRICE_VOL_SHOCK_DN_20270101_21",
     "SHOCK_BTC_OI_SQUEEZE_DN_20270101_22",
     "SHOCK_ETH_OI_SQUEEZE_DN_20270101_22",
-    "SHOCK_BTC_BOX_BREACH_DN_20270101_23"
+    "SHOCK_BTC_BOX_BREACH_DN_20270101_23",
+    "62d1af08d414"
   ]
 }
