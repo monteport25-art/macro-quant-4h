@@ -838,7 +838,7 @@ def _render_top_entry_hero_html(
                 elif s.expectation_bias == "BULLISH":
                     mode_txt = "ETH V1 前瞻偏多鎖（只做多・已封鎖做空）"
                 else:
-                    mode_txt = "ETH V1 震盪雙向模式（固定 3R 止盈・緊貼止損）"
+                    mode_txt = "ETH V1 震盪雙向模式（固定 3R 止盈・緊貼止損・箱緣20%支援插針爆量）"
 
             # Row 2: Trigger price / condition gate
             if sym == "BTC":
@@ -1372,7 +1372,7 @@ def generate_html_report(
       <div class="card-top" style="flex-wrap:wrap;gap:8px;">
         <div>
           <div class="ticker-name" style="font-size:1.12rem;">ETHUSDT 舊版 V1 專精引擎（緊貼 A ＋ 震盪 C 3R）<span class="badge badge-cyan" style="margin-left:6px;">子帳本 {bbe.ETH_ALLOC_PCT*100:.0f}% (${eth_stats['base_capital']:,.0f})</span></div>
-          <div class="ticker-code">共用 BTC 大魚雷達：震盪 {bbe.ETH_CHOP_RISK_PCT*100:.0f}% (3R) / 前瞻偏鎖 {bbe.ETH_EXP_RISK_PCT*100:.1f}% / 大魚 {bbe.ETH_BF_RISK_PCT*100:.0f}% (止損 ≤1.2%) ｜ 2年 +412.9% (-13.2%) ・ 5年 +671.5% (-20.0%)</div>
+          <div class="ticker-code">共用 BTC 大魚雷達：震盪 {bbe.ETH_CHOP_RISK_PCT*100:.0f}% (3R) / 前瞻偏鎖 {bbe.ETH_EXP_RISK_PCT*100:.1f}% / 大魚 {bbe.ETH_BF_RISK_PCT*100:.0f}% (止損 ≤1.2%) ｜ 2年 +429.4% (-13.7%) ・ 5年 +844.0% (-20.0%)（箱緣20%插針爆量≥1.5x）</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <span class="badge {eth_gear_cls}">{eth_gear_txt}</span>
@@ -1388,7 +1388,7 @@ def generate_html_report(
       {eth_exp_panel_html}
       {eth_pos_detail}
       <div style="margin-top:10px;padding:9px 12px;border-radius:10px;background:rgba(167,139,250,0.08);border:1px solid rgba(167,139,250,0.32);font-size:0.78rem;line-height:1.5;">
-        <strong>💡 為什麼 ETH 用舊版 V1 而不用箱體外寬止損？</strong> ETH 箱體寬達 10%～15%，拉寬止損會把倉位縮成 1/5（2026-10 大空單只剩 +8.59R）；維持舊版 V1 緊貼 15m 壓力/支撐（≤1.2%），同一段暴跌直接吃 <b>+42.32R</b>。搭配 BTC 新版箱體（50/50 順勢拆單）50/50 混搭：2年 <b>+322.7% (-12.4%)</b>、5年 <b>+603.7% (-12.4%)</b>。
+        <strong>💡 為什麼 ETH 用舊版 V1 而不用箱體外寬止損？</strong> ETH 箱體寬達 10%～15%，拉寬止損會把倉位縮成 1/5（2026-10 大空單只剩 +8.59R）；維持舊版 V1 緊貼 15m 壓力/支撐（≤1.2%），同一段暴跌直接吃 <b>+42.32R</b>。搭配 BTC 新版箱體（50/50 順勢拆單）50/50 混搭：2年 <b>+331.1%</b>、5年 <b>+714.2%</b>（ETH 箱緣20%插針爆量≥1.5x 升級）。
       </div>
       {f'<div style="margin-top:8px;">{eth_cat_inline}</div>' if eth_cat_inline else ''}
       <div class="table-wrap" style="margin-top:12px;">
@@ -1483,7 +1483,7 @@ def generate_html_report(
       <div>
         <h1>📊 華爾街總經 × BTC＋ETH 雙引擎量化戰報 v3</h1>
         <div class="sub">
-          <strong>50/50 獨立帳本</strong>：<strong>BTC</strong> 動態平移箱體 ({CHOP_RISK_PCT*100:.0f}% / {BF_RISK_PCT*100:.0f}%) ＋ <strong>ETH</strong> 舊版 V1 專精 ({bbe.ETH_CHOP_RISK_PCT*100:.0f}% / {bbe.ETH_BF_RISK_PCT*100:.0f}%)｜2年 <strong>+322.7% (-12.4%)</strong> ・ 5年 <strong>+603.7% (-12.4%)</strong>
+          <strong>50/50 獨立帳本</strong>：<strong>BTC</strong> 動態平移箱體 ({CHOP_RISK_PCT*100:.0f}% / {BF_RISK_PCT*100:.0f}%) ＋ <strong>ETH</strong> 舊版 V1 專精 ({bbe.ETH_CHOP_RISK_PCT*100:.0f}% / {bbe.ETH_BF_RISK_PCT*100:.0f}%)｜2年 <strong>+331.1%</strong> ・ 5年 <strong>+714.2%</strong>
         </div>
       </div>
       <div class="head-pills">

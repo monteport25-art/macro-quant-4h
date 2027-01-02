@@ -58,10 +58,16 @@ CHOP_RISK_PCT = float(os.getenv("CHOP_RISK_PCT", "0.02"))
 BF_RISK_PCT = float(os.getenv("BF_RISK_PCT", "0.06"))
 
 # Verified ETH Old V1 parameters (Tight A <=1.2% + Chop C 3R + EMA20 anti-falling-knife)
+# + Verified 48h box-edge upgrade: inside ETH's own 1D dynamic box (d5_w15) outer 20%, allow
+#   peak-bar volume >=1.5x for 15m MACD divergence paired with 4H 2B/1-2-3 (2Y +429.4% / 5Y +844.0%).
 ETH_CHOP_RISK_PCT = float(os.getenv("ETH_CHOP_RISK_PCT", "0.02"))
 ETH_BF_RISK_PCT = float(os.getenv("ETH_BF_RISK_PCT", "0.03"))
 ETH_EXP_RISK_PCT = float(os.getenv("ETH_EXP_RISK_PCT", "0.025"))
 ETH_CHOP_TP_R = 3.0
+ETH_EDGE_PEAK_VOL_ENABLED = os.getenv("ETH_EDGE_PEAK_VOL_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+ETH_BOX_MAX_WIDTH_PCT = float(os.getenv("ETH_BOX_MAX_WIDTH_PCT", "15.0"))
+ETH_EDGE_ZONE = float(os.getenv("ETH_EDGE_ZONE", "0.20"))
+ETH_EDGE_PEAK_VOL_MULT = float(os.getenv("ETH_EDGE_PEAK_VOL_MULT", "1.5"))
 
 MAX_LEVERAGE = float(os.getenv("MAX_LEVERAGE", "20.0"))
 MAKER_FEE = 0.0002          # 0.02% limit TP
@@ -653,6 +659,7 @@ def generate_mtf_15m_div_events(
     vol_mult: float = 1.2,
     dif_ratio: float = 0.92,
     min_stop_pct: float = 0.006,
+    peak_vol_mult: Optional[float] = None,
 ) -> List[SignalEvent]:
     """Strictly causal 4H S/R + 15m MACD DIF divergence + volume surge generator."""
     h4 = df_4h["high"].to_numpy(dtype=np.float64)
@@ -759,7 +766,8 @@ def generate_mtf_15m_div_events(
                 ws = max(p1.confirm_index + 1, t - 8)
                 if ws > t:
                     continue
-                p2_h = float(np.max(h15[ws : t + 1]))
+                p2_idx = ws + int(np.argmax(h15[ws : t + 1]))
+                p2_h = float(h15[p2_idx])
                 if p2_h <= p1.price:
                     continue
                 dif_p2 = float(np.max(dif[ws : t + 1]))
@@ -769,7 +777,12 @@ def generate_mtf_15m_div_events(
                 if matched is None:
                     continue
                 vs = float(vol_sma15[t])
-                if not (math.isfinite(vs) and vs > 0.0 and v15[t] >= vol_mult * vs):
+                cross_vol_ok = bool(math.isfinite(vs) and vs > 0.0 and v15[t] >= vol_mult * vs)
+                peak_vol_ok = False
+                if (not cross_vol_ok) and peak_vol_mult is not None:
+                    vs_p = float(vol_sma15[p2_idx])
+                    peak_vol_ok = bool(math.isfinite(vs_p) and vs_p > 0.0 and v15[p2_idx] >= peak_vol_mult * vs_p)
+                if not (cross_vol_ok or peak_vol_ok):
                     continue
                 sl = p2_h + 0.15 * a15
                 risk = sl - close_t
@@ -781,7 +794,7 @@ def generate_mtf_15m_div_events(
                     bar_index=t, timestamp=index[t], direction=-1, signal_type="MTF_15M_DIV",
                     action="ENTRY_FULL", weight=1.0, entry_price=close_t, stop_loss=sl,
                     take_profit=close_t - 3.0 * risk, risk_dist=risk, atr=a15,
-                    meta={"sr_level": matched},
+                    meta={"sr_level": matched, "vol_src": "CROSS" if cross_vol_ok else "PEAK"},
                 )
                 break
 
@@ -798,7 +811,8 @@ def generate_mtf_15m_div_events(
                 ws = max(p1.confirm_index + 1, t - 8)
                 if ws > t:
                     continue
-                p2_l = float(np.min(l15[ws : t + 1]))
+                p2_idx = ws + int(np.argmin(l15[ws : t + 1]))
+                p2_l = float(l15[p2_idx])
                 if p2_l >= p1.price:
                     continue
                 dif_p2 = float(np.min(dif[ws : t + 1]))
@@ -808,7 +822,12 @@ def generate_mtf_15m_div_events(
                 if matched is None:
                     continue
                 vs = float(vol_sma15[t])
-                if not (math.isfinite(vs) and vs > 0.0 and v15[t] >= vol_mult * vs):
+                cross_vol_ok = bool(math.isfinite(vs) and vs > 0.0 and v15[t] >= vol_mult * vs)
+                peak_vol_ok = False
+                if (not cross_vol_ok) and peak_vol_mult is not None:
+                    vs_p = float(vol_sma15[p2_idx])
+                    peak_vol_ok = bool(math.isfinite(vs_p) and vs_p > 0.0 and v15[p2_idx] >= peak_vol_mult * vs_p)
+                if not (cross_vol_ok or peak_vol_ok):
                     continue
                 sl = p2_l - 0.15 * a15
                 risk = close_t - sl
@@ -820,7 +839,7 @@ def generate_mtf_15m_div_events(
                     bar_index=t, timestamp=index[t], direction=1, signal_type="MTF_15M_DIV",
                     action="ENTRY_FULL", weight=1.0, entry_price=close_t, stop_loss=sl,
                     take_profit=close_t + 3.0 * risk, risk_dist=risk, atr=a15,
-                    meta={"sr_level": matched},
+                    meta={"sr_level": matched, "vol_src": "CROSS" if cross_vol_ok else "PEAK"},
                 )
                 break
 
@@ -2003,7 +2022,7 @@ def evaluate_eth_v1_state(
     open_pos_gear: str = "",
     open_pos_be_done: bool = False,
 ) -> BTCStateSnapshot:
-    """ETHUSDT Old V1 Champion engine (exact parity with backtest: 2Y +412.9% / 5Y +671.5%).
+    """ETHUSDT Old V1 Champion engine (2Y +429.4% (-13.7%) / 5Y +844.0% (-20.0%) with PEAK_1.5 edge20%).
 
     Rules:
       - Shares BTC's Big Fish Radar (market-wide regime gate).
@@ -2014,8 +2033,9 @@ def evaluate_eth_v1_state(
           * If Forward Expectation Bias Lock is active (BEARISH / BULLISH):
             lock to expectation-aligned side only, allow Method C or tight 15m M6 (<=1.2%),
             uncapped runner (+2R BE + 3.5x 1D ATR trail), risk 2.5%.
-          * If NEUTRAL: exact V1 Chop Method C (48h 15m MACD div + 4H 2B/1-2-3),
-            tight original SL + fixed 3R limit TP, risk 2%.
+          * If NEUTRAL: V1 Chop Method C (48h 15m MACD div + 4H 2B/1-2-3),
+            tight original SL + fixed 3R limit TP, risk 2%. Inside ETH's own 1D dynamic box
+            (d5_w15) outer 20%, peak-bar volume >= 1.5x is also accepted for 15m div pairing.
     """
     idx15 = df_15m.index
     bfl15, bfs15 = align_radar_to_index(idx15, pd.Timedelta(minutes=15), radar_daily, override_mode)
@@ -2062,7 +2082,34 @@ def evaluate_eth_v1_state(
         return False
 
     bf_a12 = [e for e in all_m6 if _bf_ok(e) and (e.risk_dist / e.entry_price <= BF_MAX_RAW_SL_PCT)]
-    chop_m6 = [e for e in all_m6 if not bool(bfl15[e.bar_index] ^ bfs15[e.bar_index])]
+    strict_chop_m6 = [e for e in all_m6 if not bool(bfl15[e.bar_index] ^ bfs15[e.bar_index])]
+    if ETH_EDGE_PEAK_VOL_ENABLED:
+        eth_act1d, eth_hi1d, eth_lo1d, eth_id1d, _ = detect_shifting_boxes_1d(
+            df_1d, min_days=BOX_MIN_DAYS, max_width_pct=ETH_BOX_MAX_WIDTH_PCT
+        )
+        eth_act15, eth_bhi15, eth_blo15, _ = align_dynamic_boxes_to_15m(
+            idx15, df_1d, eth_act1d, eth_hi1d, eth_lo1d, eth_id1d, df_4h=None, intraday_4h_break=False
+        )
+        all_m6_pk = generate_mtf_15m_div_events(
+            df_15m, df_4h, vol_mult=1.2, dif_ratio=0.92, min_stop_pct=0.006, peak_vol_mult=ETH_EDGE_PEAK_VOL_MULT
+        )
+        strict_bars = {e.bar_index for e in strict_chop_m6}
+        extra_edge_m6: List[SignalEvent] = []
+        for e in all_m6_pk:
+            i = e.bar_index
+            if i in strict_bars or bool(bfl15[i] ^ bfs15[i]) or not bool(eth_act15[i]):
+                continue
+            bh_i, bl_i = float(eth_bhi15[i]), float(eth_blo15[i])
+            if not (math.isfinite(bh_i) and math.isfinite(bl_i) and bh_i > bl_i):
+                continue
+            frac = (e.entry_price - bl_i) / (bh_i - bl_i)
+            if (e.direction == -1 and (1.0 - ETH_EDGE_ZONE) <= frac <= 1.0) or (
+                e.direction == 1 and 0.0 <= frac <= ETH_EDGE_ZONE
+            ):
+                extra_edge_m6.append(e)
+        chop_m6 = sorted(strict_chop_m6 + extra_edge_m6, key=lambda e: e.bar_index)
+    else:
+        chop_m6 = strict_chop_m6
     chop_htf = [e for e in (m2b + m123) if not bool(bfl15[e.bar_index] ^ bfs15[e.bar_index])]
 
     # Recent 48h raw signals (status annotations added after entry decision below)
@@ -2172,9 +2219,9 @@ def evaluate_eth_v1_state(
             if can_reverse_open and d_str == open_pos_dir:
                 break
             w_lo_b = max(0, b - ARM_WINDOW_15M_BARS)
-            m6_recent_dirs_b = {e.direction for e in chop_m6 if w_lo_b <= e.bar_index <= b}
+            m6_recent_dirs_b = {e.direction for e in strict_chop_m6 if w_lo_b <= e.bar_index <= b}
             htf_same = [e for e in chop_htf if e.bar_index == b and e.direction == want_d]
-            m6_same = [e for e in chop_m6 if e.bar_index == b and e.direction == want_d and (e.risk_dist / e.entry_price <= BF_MAX_RAW_SL_PCT)]
+            m6_same = [e for e in strict_chop_m6 if e.bar_index == b and e.direction == want_d and (e.risk_dist / e.entry_price <= BF_MAX_RAW_SL_PCT)]
 
             cand_exp: Optional[SignalEvent] = None
             if htf_same and want_d in m6_recent_dirs_b:
@@ -2398,9 +2445,14 @@ def evaluate_eth_v1_state(
                     status_txt = "歷史參考訊號"
                     status_cls = "badge-slate"
 
+        sig_type_disp = (
+            "MTF_15M_DIV(箱緣插針量)"
+            if (e.signal_type == "MTF_15M_DIV" and e.meta.get("vol_src") == "PEAK")
+            else e.signal_type
+        )
         recent_list.append({
             "time_tw": fmt_tw(ts_c),
-            "type": e.signal_type,
+            "type": sig_type_disp,
             "dir": d_str_e,
             "price": round(e.entry_price, 2),
             "orig_sl": round(e.stop_loss, 2),
