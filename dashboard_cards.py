@@ -265,7 +265,7 @@ def render_macro_tab_html(
       </div>
       <div class="gauge-wrap"><div class="gauge-pin" style="left:{score_pct:.1f}%;"></div></div>
     </div>
-    <div class="grid-4" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">{''.join(macro_cards)}</div>
+    <div class="grid-4" style="grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));">{''.join(macro_cards)}</div>
     """
 
 
@@ -448,7 +448,7 @@ def render_calendar_tab_html(
         <div class="sec-head" style="margin-bottom:8px;">
           <div>
             <h3 id="cal-day-heading" style="margin:0;font-size:0.95rem;">近期 14 天重要事件</h3>
-            <span class="muted" id="cal-day-sub" style="font-size:0.74rem;">點擊左側日期篩選單日</span>
+            <span class="muted" id="cal-day-sub" style="font-size:0.74rem;">點擊日曆日期篩選單日</span>
           </div>
           <button type="button" class="btn" id="cal-view-toggle">切換整月</button>
         </div>

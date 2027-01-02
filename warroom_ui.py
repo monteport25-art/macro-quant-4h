@@ -28,6 +28,7 @@ ORIGINAL_CSS = r"""
 }
 
 * { box-sizing: border-box; }
+code { word-break: break-word; overflow-wrap: anywhere; }
 html, body {
   margin: 0;
   padding: 0;
@@ -67,6 +68,7 @@ header h1 { margin: 0; font-size: clamp(1.18rem, 2.2vw, 1.52rem); letter-spacing
   font-size: 0.74rem;
   color: #cbd5e1;
   white-space: nowrap;
+  max-width: 100%;
 }
 .live-dot {
   width: 8px; height: 8px; border-radius: 50%;
@@ -94,6 +96,7 @@ header h1 { margin: 0; font-size: clamp(1.18rem, 2.2vw, 1.52rem); letter-spacing
   font-size: 0.71rem;
   font-weight: 700;
   white-space: nowrap;
+  max-width: 100%;
   border: 1px solid transparent;
 }
 .badge-green { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.42); }
@@ -111,6 +114,7 @@ header h1 { margin: 0; font-size: clamp(1.18rem, 2.2vw, 1.52rem); letter-spacing
   background: rgba(15, 23, 42, 0.85);
   border: 1px solid var(--border);
   white-space: nowrap;
+  max-width: 100%;
 }
 
 /* Cards & Grids */
@@ -119,8 +123,11 @@ header h1 { margin: 0; font-size: clamp(1.18rem, 2.2vw, 1.52rem); letter-spacing
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 14px 16px;
+  min-width: 0;
+  max-width: 100%;
 }
-.card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.card-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+.card-top > * { min-width: 0; }
 .ticker-name { font-size: 0.98rem; font-weight: 700; color: #f8fafc; }
 .ticker-code { font-size: 0.73rem; color: var(--muted); margin-top: 2px; }
 .macro-price { font-size: 1.38rem; font-weight: 800; font-variant-numeric: tabular-nums; margin: 6px 0 4px; }
@@ -137,6 +144,8 @@ header h1 { margin: 0; font-size: clamp(1.18rem, 2.2vw, 1.52rem); letter-spacing
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 .k-lbl { font-size: 0.71rem; color: var(--muted); margin-bottom: 3px; }
 .k-val { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -221,6 +230,7 @@ header h1 { margin: 0; font-size: clamp(1.18rem, 2.2vw, 1.52rem); letter-spacing
   color: #e2e8f0;
   cursor: pointer;
   font-size: 0.73rem;
+  max-width: 100%;
   transition: border-color 0.15s;
 }
 .ribbon-chip:hover { border-color: var(--cyan); }
@@ -242,6 +252,8 @@ header h1 { margin: 0; font-size: clamp(1.18rem, 2.2vw, 1.52rem); letter-spacing
   padding: 12px;
   background: rgba(8, 12, 20, 0.56);
   border: 1px solid rgba(148, 163, 184, 0.22);
+  min-width: 0;
+  max-width: 100%;
 }
 .entry-slot.slot-long { border-color: rgba(16, 185, 129, 0.58); }
 .entry-slot.slot-short { border-color: rgba(239, 68, 68, 0.58); }
@@ -259,7 +271,7 @@ header h1 { margin: 0; font-size: clamp(1.18rem, 2.2vw, 1.52rem); letter-spacing
 .entry-live-px { font-size: 1.24rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .live-chg { font-size: 0.72rem; font-variant-numeric: tabular-nums; }
 
-.entry-action-pill { padding: 3px 10px; border-radius: 999px; font-size: 0.73rem; font-weight: 800; }
+.entry-action-pill { padding: 3px 10px; border-radius: 999px; font-size: 0.73rem; font-weight: 800; max-width: 100%; }
 .pill-go-long { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.55); }
 .pill-go-short { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.55); }
 .pill-hold { background: rgba(56, 189, 248, 0.20); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.50); }
@@ -316,11 +328,12 @@ header h1 { margin: 0; font-size: clamp(1.18rem, 2.2vw, 1.52rem); letter-spacing
 .shared-gate-bar.bias-bull { border-color: rgba(16, 185, 129, 0.52); background: rgba(16, 185, 129, 0.06); }
 .exp-sig-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 .exp-sig-chip {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px;
   padding: 3px 8px; border-radius: 8px;
   background: rgba(8, 12, 20, 0.60);
   border: 1px solid rgba(148, 163, 184, 0.18);
   font-size: 0.72rem;
+  max-width: 100%;
 }
 
 /* Tabs */
@@ -370,6 +383,8 @@ details.guide-drawer, details.chain-guide, details.chain-daily-drawer {
   border: 1px solid rgba(148, 163, 184, 0.22);
   background: rgba(8, 12, 20, 0.48);
   padding: 8px 11px;
+  min-width: 0;
+  max-width: 100%;
 }
 details.guide-drawer summary, details.chain-guide summary, details.chain-daily-drawer summary {
   cursor: pointer;
@@ -405,6 +420,8 @@ details.guide-drawer summary, details.chain-guide summary, details.chain-daily-d
   background: rgba(8, 12, 20, 0.56);
   border: 1px solid var(--border);
   border-top: 3px solid var(--cyan);
+  min-width: 0;
+  max-width: 100%;
 }
 .mm-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.74rem; color: #cbd5e1; }
 .mm-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; margin: 5px 0 3px; }
@@ -426,6 +443,8 @@ details.guide-drawer summary, details.chain-guide summary, details.chain-daily-d
   border-radius: 9px;
   background: rgba(15, 23, 42, 0.80);
   border: 1px solid rgba(148, 163, 184, 0.20);
+  min-width: 0;
+  max-width: 100%;
 }
 .chain-step.step-bull { border-color: rgba(16, 185, 129, 0.35); }
 .chain-step.step-bear { border-color: rgba(239, 68, 68, 0.35); }
@@ -465,7 +484,7 @@ details.guide-drawer summary, details.chain-guide summary, details.chain-daily-d
 .ne-event-bar { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
 .ne-title { font-size: 1.05rem; font-weight: 800; color: #f8fafc; }
 .ne-time { font-size: 0.78rem; color: #cbd5e1; margin-top: 2px; }
-.ne-nums { display: flex; gap: 12px; }
+.ne-nums { display: flex; flex-wrap: wrap; gap: 12px; max-width: 100%; }
 .ne-num-item { display: flex; flex-direction: column; padding: 6px 10px; border-radius: 8px; background: rgba(8, 12, 20, 0.56); border: 1px solid var(--border); font-size: 0.80rem; }
 .ne-num-item span { font-size: 0.67rem; color: var(--muted); }
 .ne-frontrun-bar, .ne-preest-box {
@@ -529,15 +548,26 @@ footer {
 /* Responsive Breakpoints */
 @media (max-width: 1120px) {
   .chain-5-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cal-layout { grid-template-columns: 1fr; }
+  .cal-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 960px) {
-  .entry-hero-grid, .engine-detail-grid, .grid-3, .grid-2, .scenario-grid { grid-template-columns: 1fr; }
+  .entry-hero-grid, .engine-detail-grid, .grid-4, .grid-3, .grid-2, .scenario-grid { grid-template-columns: minmax(0, 1fr); }
   .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 780px) {
-  .wrap { padding: 12px 10px 30px; }
-  .chain-5-grid { grid-template-columns: 1fr; }
+  .wrap { padding: 10px 10px 28px; max-width: 100%; }
+  .card, .entry-hero { padding: 12px; }
+  .entry-slot { padding: 10px; }
+  .chain-5-grid { grid-template-columns: minmax(0, 1fr); }
+  .badge, .pill, .score-pill, .entry-action-pill, .ribbon-chip {
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+    text-align: left;
+  }
+  .tab-bar { padding: 5px; gap: 5px; }
+  .tab-btn { padding: 6px 10px; font-size: 0.76rem; flex: 1 1 auto; text-align: center; }
   .table-wrap { overflow-x: visible; border: none; background: transparent; }
   table.resp-table, table.resp-table thead, table.resp-table tbody, table.resp-table tr, table.resp-table td,
   #ledger-table, #ledger-table thead, #ledger-table tbody, #ledger-table tr, #ledger-table td { display: block; width: 100%; }
@@ -550,22 +580,26 @@ footer {
     padding: 8px 10px;
   }
   table.resp-table td, #ledger-table td {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 0;
+    display: block;
+    width: 100%;
+    padding: 6px 0;
     border-bottom: 1px dashed rgba(148, 163, 184, 0.14);
-    text-align: right;
+    text-align: left;
+    word-break: break-word;
+    overflow-wrap: anywhere;
   }
   table.resp-table td:last-child, #ledger-table td:last-child { border-bottom: none; }
   table.resp-table td::before, #ledger-table td::before {
     content: attr(data-label);
-    font-size: 0.70rem;
+    display: block;
+    font-size: 0.68rem;
     color: var(--muted);
     font-weight: 700;
-    text-align: left;
+    margin-bottom: 2px;
   }
+  table.resp-table td:not([data-label])::before,
+  #ledger-table td:not([data-label])::before { display: none; }
+  .cdt-val, .cdt-dt { display: inline; margin-right: 6px; }
 }
 """
 
@@ -680,7 +714,7 @@ function fmtNum(val, dec) {
         return eMs >= tMs - 2 * 86400000 && eMs <= tMs + 14 * 86400000;
       });
       if (dayHeadEl) dayHeadEl.textContent = '近期 14 天重要事件';
-      if (daySubEl) daySubEl.textContent = `共 ${rows.length} 項｜點擊左側日期篩選單日`;
+      if (daySubEl) daySubEl.textContent = `共 ${rows.length} 項｜點擊日曆日期篩選單日`;
     }
     if (!rows.length) {
       listEl.innerHTML = '<div class="muted" style="padding:14px;text-align:center;">目前篩選條件無事件</div>';
