@@ -602,7 +602,7 @@ def render_system_guide_html() -> str:
             <tr>
               <td data-label="模組 / 模式"><strong>BTC 動態箱體（震盪）</strong></td>
               <td data-label="風險比例"><strong>2%</strong></td>
-              <td data-label="進場觸發條件">1D 橫盤 ≥5 天、寬 3.5%～10%；48h 雙重確認（15m MACD 背離＋4H 2B/1-2-3），或箱緣 20% 緊貼 15m 背離 ≤1.2% 快攻。</td>
+              <td data-label="進場觸發條件">1D 橫盤 ≥5 天、寬 3.5%～10%；48h 雙重確認（15m MACD/RSI(60/40) 背離＋4H 2B/1-2-3），或箱緣 20% 緊貼 15m MACD/RSI 背離 ≤1.2% 快攻。</td>
               <td data-label="止損 / 止盈">箱外 0.25×日ATR 止損；對邊 10% 內止盈（≥1.2R）。<b>順大環境/中性</b>先鎖 50%、尾倉保本＋3.5×日ATR 追蹤；<b>逆大環境</b> 100% 全平。</td>
             </tr>
             <tr>
@@ -614,7 +614,7 @@ def render_system_guide_html() -> str:
             <tr>
               <td data-label="模組 / 模式"><strong>BTC 大魚雷達</strong></td>
               <td data-label="風險比例"><strong>6%</strong></td>
-              <td data-label="進場觸發條件">大魚亮燈（支援 <code>BIG_FISH</code> 雙向）＋ 4H 關鍵位 15m MACD 背離＋收盤放量 ≥1.2x（原始止損 ≤1.2%）。</td>
+              <td data-label="進場觸發條件">大魚亮燈（支援 <code>BIG_FISH</code> 雙向）＋ 4H 關鍵位 15m MACD 背離＋收盤放量 ≥1.2x＋收盤影線拒絕 ≥50%（原始止損 ≤1.2%）。</td>
               <td data-label="止損 / 止盈">箱內放箱外 0.5%，否則用 15m 原始止損；不設止盈，+2R 保本＋3.5×日ATR 追蹤＋雷達翻轉出場。</td>
             </tr>
             <tr>

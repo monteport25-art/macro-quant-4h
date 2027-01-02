@@ -528,7 +528,7 @@ def _render_top_entry_hero_html(
             tags.append("原止損已破")
         return f"（{'·'.join(tags)}）" if tags else ""
 
-    def _dual_confirm_pills(chk: Dict[str, Any]) -> str:
+    def _dual_confirm_pills(chk: Dict[str, Any], sym: str = "BTC") -> str:
         def _one(lbl: str, l_on: bool, s_on: bool, l_age: Any, s_age: Any, l_b: bool, s_b: bool) -> str:
             warn_st = ' style="border-color:rgba(245,158,11,0.65);color:#fcd34d;"'
             if l_on and s_on:
@@ -538,8 +538,9 @@ def _render_top_entry_hero_html(
             if l_on:
                 return f'<span class="entry-zone-chip {"is-miss" if l_b else "is-ok"}"{warn_st if l_b else ""}>{lbl}：{"⚠️" if l_b else "✅"} 有多{_fmt_pill_meta(l_age, l_b)}</span>'
             return f'<span class="entry-zone-chip is-miss">{lbl}：⏳ 無</span>'
+        m15_lbl = "15m MACD/RSI 背離" if (sym == "BTC" and bbe.BTC_CHOP_RSI_ENABLED) else "15m MACD 背離"
         return (
-            _one("15m MACD 背離", bool(chk.get("m6_long_48h")), bool(chk.get("m6_short_48h")), chk.get("m6_long_age_h"), chk.get("m6_short_age_h"), bool(chk.get("m6_long_sl_breached")), bool(chk.get("m6_short_sl_breached")))
+            _one(m15_lbl, bool(chk.get("m6_long_48h")), bool(chk.get("m6_short_48h")), chk.get("m6_long_age_h"), chk.get("m6_short_age_h"), bool(chk.get("m6_long_sl_breached")), bool(chk.get("m6_short_sl_breached")))
             + _one("4H 2B/1-2-3", bool(chk.get("htf_long_48h")), bool(chk.get("htf_short_48h")), chk.get("htf_long_age_h"), chk.get("htf_short_age_h"), bool(chk.get("htf_long_sl_breached")), bool(chk.get("htf_short_sl_breached")))
         )
 
@@ -611,7 +612,8 @@ def _render_top_entry_hero_html(
 
             if sym == "BTC":
                 if s.in_bf_regime:
-                    trig_txt = f"等待 4H 關鍵位出現 <b>15m MACD 背離＋放量 ≥1.2x</b>（原始止損 ≤1.2%）。"
+                    wick_txt = f"＋收盤影線 ≥{int(round(bbe.BTC_BF_WICK_MIN_REJ*100))}%" if bbe.BTC_BF_WICK_ENABLED else ""
+                    trig_txt = f"等待 4H 關鍵位出現 <b>15m MACD 背離＋放量 ≥1.2x{wick_txt}</b>（原始止損 ≤1.2%）。"
                 elif s.box_active and s.box_lo is not None and s.box_hi is not None:
                     cur_px = s.live_price
                     if s.expectation_bias == "BEARISH" and chk.get("exp_bear_zone_lo") is not None:
@@ -646,7 +648,7 @@ def _render_top_entry_hero_html(
                     trig_txt = "等待 48h 內同時出現 <b>15m MACD 背離 ＋ 4H 2B/1-2-3</b> 雙重確認（固定 3R）。"
 
             confirm_row = (
-                f'<div class="entry-cond-row"><span class="entry-cond-lbl">③ 48 小時訊號進度</span><div>{_dual_confirm_pills(chk)}</div></div>'
+                f'<div class="entry-cond-row"><span class="entry-cond-lbl">③ 48 小時訊號進度</span><div>{_dual_confirm_pills(chk, sym)}</div></div>'
                 if (not s.in_bf_regime and (sym == "ETH" or s.box_active)) else ""
             )
             body = f'<div class="entry-cond-list"><div class="entry-cond-row"><span class="entry-cond-lbl">① 模式與位置</span>{mode_txt}</div><div class="entry-cond-row"><span class="entry-cond-lbl">② 觸發門檻</span>{trig_txt}</div>{confirm_row}</div>'

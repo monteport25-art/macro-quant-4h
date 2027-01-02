@@ -3,9 +3,9 @@
 Matches the verified B-version Golden Main architecture:
   - Dynamic Shifting Box (1D settled): >=5 days, width 3.5%~10.0%, daily close >0.8% kills old box.
   - Big Fish Radar direction gate + 1D EMA20 anti-falling-knife guard for BIG_FISH_LONG.
-  - Chop Box Entry (Method C: 48h 15m MACD div + 4H 2B/1-2-3): SL outside box by 0.25x 1D ATR,
+  - Chop Box Entry (Method C: 48h 15m MACD/RSI(60/40) div + 4H 2B/1-2-3): SL outside box by 0.25x 1D ATR,
     TP at opposite box edge (10% inside), R:R >= 1.2, risk 2% (CHOP_RISK_PCT).
-  - Big Fish Entry (4H S/R + 15m MACD div + vol>=1.2x, raw SL<=1.2%): if inside active box,
+  - Big Fish Entry (4H S/R + 15m MACD div + vol>=1.2x + rejection wick>=50%, raw SL<=1.2%): if inside active box,
     SL placed 0.5% outside box & BE/trail held off until box breaks; uncapped 100% runner
     (+2R BE + 3.5x 1D ATR trail + RADAR_FLIP exit), risk 6% (BF_RISK_PCT).
   - Risk-preserving sizing: qty = min(equity * risk_pct / stop_dist, equity * max_lev / entry).
@@ -59,6 +59,17 @@ ETH_ALLOC_PCT = float(os.getenv("ETH_ALLOC_PCT", "0.50"))
 # Verified BTC B-version Golden Main parameters
 CHOP_RISK_PCT = float(os.getenv("CHOP_RISK_PCT", "0.02"))
 BF_RISK_PCT = float(os.getenv("BF_RISK_PCT", "0.06"))
+
+# Verified BTC Option 1 upgrade (BF: M0_AND_Wick | CHOP: M0_OR_S2_RSI, 5Y +709.6% / -23.8% / Cal 29.88)
+BTC_BF_WICK_ENABLED = os.getenv("BTC_BF_WICK_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+BTC_BF_WICK_MIN_REJ = float(os.getenv("BTC_BF_WICK_MIN_REJ", "0.50"))
+BTC_CHOP_RSI_ENABLED = os.getenv("BTC_CHOP_RSI_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+BTC_CHOP_RSI_PERIOD = int(os.getenv("BTC_CHOP_RSI_PERIOD", "14"))
+BTC_CHOP_RSI_HIGH_THR = float(os.getenv("BTC_CHOP_RSI_HIGH_THR", "60.0"))
+BTC_CHOP_RSI_LOW_THR = float(os.getenv("BTC_CHOP_RSI_LOW_THR", "40.0"))
+BTC_CHOP_RSI_PULLBACK = float(os.getenv("BTC_CHOP_RSI_PULLBACK", "5.0"))
+BTC_CHOP_RSI_DIV_MIN = float(os.getenv("BTC_CHOP_RSI_DIV_MIN", "3.0"))
+M15_DIV_SIGNAL_TYPES = ("MTF_15M_DIV", "MTF_15M_RSI_DIV")
 
 # Verified ETH Old V1 parameters (Tight A <=1.2% + Chop C 3R + EMA20 anti-falling-knife)
 # + Verified 48h box-edge upgrade: inside ETH's own 1D dynamic box (d5_w15) outer 20%, allow
@@ -701,22 +712,8 @@ def compute_causal_macd(closes: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     return dif, hist
 
 
-def generate_mtf_15m_div_events(
-    df_15m: pd.DataFrame,
-    df_4h: pd.DataFrame,
-    vol_mult: float = 1.2,
-    dif_ratio: float = 0.92,
-    min_stop_pct: float = 0.006,
-    peak_vol_mult: Optional[float] = None,
-    peak_vol_long_mask: Optional[np.ndarray] = None,
-    peak_vol_short_mask: Optional[np.ndarray] = None,
-) -> List[SignalEvent]:
-    """Strictly causal 4H S/R + 15m MACD DIF divergence + volume surge generator.
-
-    Optional ``peak_vol_long_mask`` / ``peak_vol_short_mask`` restrict peak-bar volume
-    eligibility strictly inside the loop so non-eligible bars never contaminate
-    ``used_p1`` or the 8-bar cooldown.
-    """
+def _compute_4h_struct_sr(df_4h: pd.DataFrame) -> Tuple[np.ndarray, List[Tuple[float, ...]], List[Tuple[float, ...]]]:
+    """Strictly causal 4H structural resistance/support levels shared by 15m generators."""
     h4 = df_4h["high"].to_numpy(dtype=np.float64)
     l4 = df_4h["low"].to_numpy(dtype=np.float64)
     c4 = df_4h["close"].to_numpy(dtype=np.float64)
@@ -751,6 +748,46 @@ def generate_mtf_15m_div_events(
         ]
         struct_res_4h[j] = _keep_unique(r_list, 0.25 * cur_a4, 6)
         struct_sup_4h[j] = _keep_unique(s_list, 0.25 * cur_a4, 6)
+    return atr4, struct_res_4h, struct_sup_4h
+
+
+def compute_causal_wilder_rsi(closes: np.ndarray, period: int = 14) -> np.ndarray:
+    """Strictly causal Wilder RSI(period)."""
+    n = len(closes)
+    out = np.full(n, np.nan, dtype=np.float64)
+    if n <= period:
+        return out
+    deltas = np.diff(closes)
+    gains = np.where(deltas > 0.0, deltas, 0.0)
+    losses = np.where(deltas < 0.0, -deltas, 0.0)
+    avg_g = float(np.mean(gains[:period]))
+    avg_l = float(np.mean(losses[:period]))
+    out[period] = 100.0 if avg_l == 0.0 else 100.0 - 100.0 / (1.0 + avg_g / avg_l)
+    inv_p = 1.0 / period
+    for i in range(period, len(deltas)):
+        avg_g = (avg_g * (period - 1) + gains[i]) * inv_p
+        avg_l = (avg_l * (period - 1) + losses[i]) * inv_p
+        out[i + 1] = 100.0 if avg_l == 0.0 else (0.0 if avg_g == 0.0 else 100.0 - 100.0 / (1.0 + avg_g / avg_l))
+    return out
+
+
+def generate_mtf_15m_div_events(
+    df_15m: pd.DataFrame,
+    df_4h: pd.DataFrame,
+    vol_mult: float = 1.2,
+    dif_ratio: float = 0.92,
+    min_stop_pct: float = 0.006,
+    peak_vol_mult: Optional[float] = None,
+    peak_vol_long_mask: Optional[np.ndarray] = None,
+    peak_vol_short_mask: Optional[np.ndarray] = None,
+) -> List[SignalEvent]:
+    """Strictly causal 4H S/R + 15m MACD DIF divergence + volume surge generator.
+
+    Optional ``peak_vol_long_mask`` / ``peak_vol_short_mask`` restrict peak-bar volume
+    eligibility strictly inside the loop so non-eligible bars never contaminate
+    ``used_p1`` or the 8-bar cooldown.
+    """
+    atr4, struct_res_4h, struct_sup_4h = _compute_4h_struct_sr(df_4h)
 
     close_4h_ns = (df_4h.index + pd.Timedelta(hours=4)).as_unit("ns").asi8
     close_15m_ns = (df_15m.index + pd.Timedelta(minutes=15)).as_unit("ns").asi8
@@ -848,11 +885,12 @@ def generate_mtf_15m_div_events(
                     continue
                 used_p1_h.add(p1.index)
                 last_s = t
+                rej_ratio = (float(h15[t]) - close_t) / max(float(h15[t]) - float(l15[t]), 1e-9)
                 ev_s = SignalEvent(
                     bar_index=t, timestamp=index[t], direction=-1, signal_type="MTF_15M_DIV",
                     action="ENTRY_FULL", weight=1.0, entry_price=close_t, stop_loss=sl,
                     take_profit=close_t - 3.0 * risk, risk_dist=risk, atr=a15,
-                    meta={"sr_level": matched, "vol_src": "CROSS" if cross_vol_ok else "PEAK"},
+                    meta={"sr_level": matched, "vol_src": "CROSS" if cross_vol_ok else "PEAK", "rej_ratio": round(rej_ratio, 4)},
                 )
                 break
 
@@ -896,11 +934,12 @@ def generate_mtf_15m_div_events(
                     continue
                 used_p1_l.add(p1.index)
                 last_l = t
+                rej_ratio = (close_t - float(l15[t])) / max(float(h15[t]) - float(l15[t]), 1e-9)
                 ev_l = SignalEvent(
                     bar_index=t, timestamp=index[t], direction=1, signal_type="MTF_15M_DIV",
                     action="ENTRY_FULL", weight=1.0, entry_price=close_t, stop_loss=sl,
                     take_profit=close_t + 3.0 * risk, risk_dist=risk, atr=a15,
-                    meta={"sr_level": matched, "vol_src": "CROSS" if cross_vol_ok else "PEAK"},
+                    meta={"sr_level": matched, "vol_src": "CROSS" if cross_vol_ok else "PEAK", "rej_ratio": round(rej_ratio, 4)},
                 )
                 break
 
@@ -909,6 +948,187 @@ def generate_mtf_15m_div_events(
             events.append(chosen)
 
     return events
+
+
+def generate_mtf_15m_rsi_div_events(
+    df_15m: pd.DataFrame,
+    df_4h: pd.DataFrame,
+    period: int = BTC_CHOP_RSI_PERIOD,
+    high_thr: float = BTC_CHOP_RSI_HIGH_THR,
+    low_thr: float = BTC_CHOP_RSI_LOW_THR,
+    pullback_min: float = BTC_CHOP_RSI_PULLBACK,
+    div_min: float = BTC_CHOP_RSI_DIV_MIN,
+    vol_mult: float = 1.2,
+    min_stop_pct: float = 0.006,
+) -> List[SignalEvent]:
+    """Strictly causal 4H S/R + 15m Wilder RSI divergence + volume surge generator."""
+    atr4, struct_res_4h, struct_sup_4h = _compute_4h_struct_sr(df_4h)
+
+    close_4h_ns = (df_4h.index + pd.Timedelta(hours=4)).as_unit("ns").asi8
+    close_15m_ns = (df_15m.index + pd.Timedelta(minutes=15)).as_unit("ns").asi8
+    map_4h = np.searchsorted(close_4h_ns, close_15m_ns, side="right") - 1
+
+    o15 = df_15m["open"].to_numpy(dtype=np.float64)
+    h15 = df_15m["high"].to_numpy(dtype=np.float64)
+    l15 = df_15m["low"].to_numpy(dtype=np.float64)
+    c15 = df_15m["close"].to_numpy(dtype=np.float64)
+    v15 = df_15m["volume"].to_numpy(dtype=np.float64)
+    atr15 = compute_wilder_atr(h15, l15, c15, 14)
+    vol_sma15 = compute_rolling_sma(v15, 20)
+    osc = compute_causal_wilder_rsi(c15, period)
+
+    tr15 = CausalPivotTracker(pivot_left=3, pivot_right=2, min_pivot_swing_atr=0.3)
+    for t in range(len(df_15m)):
+        tr15.update(t, h15, l15, float(atr15[t]))
+
+    ph_list: List[Pivot] = tr15.major_highs
+    pl_list: List[Pivot] = tr15.major_lows
+    hi_end = hi_start = lo_end = lo_start = 0
+    used_h: set[int] = set()
+    used_l: set[int] = set()
+    last_s = last_l = -1000
+    events: List[SignalEvent] = []
+    index = df_15m.index
+
+    for t in range(40, len(c15)):
+        while hi_end < len(ph_list) and ph_list[hi_end].confirm_index <= t:
+            hi_end += 1
+        while hi_start < hi_end and (t - ph_list[hi_start].index) > 60:
+            hi_start += 1
+        while lo_end < len(pl_list) and pl_list[lo_end].confirm_index <= t:
+            lo_end += 1
+        while lo_start < lo_end and (t - pl_list[lo_start].index) > 60:
+            lo_start += 1
+
+        j = int(map_4h[t])
+        if j < 0:
+            continue
+        a15, a4, vs = float(atr15[t]), float(atr4[j]), float(vol_sma15[t])
+        ot, op = float(osc[t]), float(osc[t - 1])
+        if not (math.isfinite(a15) and a15 > 0.0 and math.isfinite(a4) and a4 > 0.0 and math.isfinite(vs) and vs > 0.0):
+            continue
+        if not (math.isfinite(ot) and math.isfinite(op)):
+            continue
+        if v15[t] < vol_mult * vs:
+            continue
+        close_t, open_t = float(c15[t]), float(o15[t])
+        ev: Optional[SignalEvent] = None
+
+        chk_s = (ot < op) and (close_t < open_t) and (t - last_s) >= 8 and (hi_end > hi_start) and bool(struct_res_4h[j])
+        chk_l = (ot > op) and (close_t > open_t) and (t - last_l) >= 8 and (lo_end > lo_start) and bool(struct_sup_4h[j])
+
+        if chk_s:
+            for ip in range(hi_end - 1, hi_start - 1, -1):
+                p1 = ph_list[ip]
+                if p1.index in used_h or (t - p1.index) < 6 or t <= p1.index + 1:
+                    continue
+                seg1 = osc[max(0, p1.index - 2) : p1.confirm_index + 1]
+                if not np.any(np.isfinite(seg1)):
+                    continue
+                osc_p1 = float(np.nanmax(seg1))
+                if osc_p1 < high_thr:
+                    continue
+                mid = osc[p1.index + 1 : t]
+                if not np.any(np.isfinite(mid)) or float(np.nanmin(mid)) >= osc_p1 - pullback_min:
+                    continue
+                ws = max(p1.confirm_index + 1, t - 8)
+                if ws > t:
+                    continue
+                p2_idx = ws + int(np.argmax(h15[ws : t + 1]))
+                p2_h = float(h15[p2_idx])
+                if p2_h <= p1.price:
+                    continue
+                seg2 = osc[ws : t + 1]
+                if not np.any(np.isfinite(seg2)):
+                    continue
+                osc_p2 = float(np.nanmax(seg2))
+                if osc_p2 > osc_p1 - div_min:
+                    continue
+                matched = next((R for R in struct_res_4h[j] if R <= p2_h <= R + 2.5 * a4), None)
+                if matched is None:
+                    continue
+                sl = p2_h + 0.15 * a15
+                risk = sl - close_t
+                if 0.2 * a15 <= risk <= 6.0 * a15 and min_stop_pct <= risk / close_t <= 0.05:
+                    used_h.add(p1.index)
+                    last_s = t
+                    ev = SignalEvent(
+                        bar_index=t, timestamp=index[t], direction=-1, signal_type="MTF_15M_RSI_DIV",
+                        action="ENTRY_FULL", weight=1.0, entry_price=close_t, stop_loss=sl,
+                        take_profit=close_t - 3.0 * risk, risk_dist=risk, atr=a15,
+                        meta={"sr_level": matched, "vol_src": "CROSS", "rsi_div": round(osc_p1 - osc_p2, 2)},
+                    )
+                    break
+
+        if ev is None and chk_l:
+            for ip in range(lo_end - 1, lo_start - 1, -1):
+                p1 = pl_list[ip]
+                if p1.index in used_l or (t - p1.index) < 6 or t <= p1.index + 1:
+                    continue
+                seg1 = osc[max(0, p1.index - 2) : p1.confirm_index + 1]
+                if not np.any(np.isfinite(seg1)):
+                    continue
+                osc_p1 = float(np.nanmin(seg1))
+                if osc_p1 > low_thr:
+                    continue
+                mid = osc[p1.index + 1 : t]
+                if not np.any(np.isfinite(mid)) or float(np.nanmax(mid)) <= osc_p1 + pullback_min:
+                    continue
+                ws = max(p1.confirm_index + 1, t - 8)
+                if ws > t:
+                    continue
+                p2_idx = ws + int(np.argmin(l15[ws : t + 1]))
+                p2_l = float(l15[p2_idx])
+                if p2_l >= p1.price:
+                    continue
+                seg2 = osc[ws : t + 1]
+                if not np.any(np.isfinite(seg2)):
+                    continue
+                osc_p2 = float(np.nanmin(seg2))
+                if osc_p2 < osc_p1 + div_min:
+                    continue
+                matched = next((S for S in struct_sup_4h[j] if S - 2.5 * a4 <= p2_l <= S), None)
+                if matched is None:
+                    continue
+                sl = p2_l - 0.15 * a15
+                risk = close_t - sl
+                if 0.2 * a15 <= risk <= 6.0 * a15 and min_stop_pct <= risk / close_t <= 0.05:
+                    used_l.add(p1.index)
+                    last_l = t
+                    ev = SignalEvent(
+                        bar_index=t, timestamp=index[t], direction=1, signal_type="MTF_15M_RSI_DIV",
+                        action="ENTRY_FULL", weight=1.0, entry_price=close_t, stop_loss=sl,
+                        take_profit=close_t + 3.0 * risk, risk_dist=risk, atr=a15,
+                        meta={"sr_level": matched, "vol_src": "CROSS", "rsi_div": round(osc_p2 - osc_p1, 2)},
+                    )
+                    break
+
+        if ev is not None:
+            events.append(ev)
+
+    return events
+
+
+def _merge_15m_signals_or(
+    primary: List[SignalEvent],
+    secondary: List[SignalEvent],
+    cooldown: int = 8,
+) -> List[SignalEvent]:
+    """Causal OR-union prioritizing ``primary`` on same-bar collisions with per-direction cooldown."""
+    by_bar: Dict[int, List[Tuple[int, SignalEvent]]] = {}
+    for src_prio, evs in ((0, primary), (1, secondary)):
+        for e in evs:
+            by_bar.setdefault(e.bar_index, []).append((src_prio, e))
+    out: List[SignalEvent] = []
+    last_bar = {1: -1000, -1: -1000}
+    for t in sorted(by_bar.keys()):
+        cands = sorted(by_bar[t], key=lambda x: x[0])
+        for _, e in cands:
+            if (t - last_bar[e.direction]) >= cooldown:
+                last_bar[e.direction] = t
+                out.append(e)
+                break
+    return out
 
 
 def generate_4h_vic_events(df_4h: pd.DataFrame, mode: StrategyMode) -> List[SignalEvent]:
@@ -1498,7 +1718,22 @@ def prepare_symbol_context(
         box_logs = [dict(b) for b in raw_box_logs]
         if last_day_break is not None and box_logs and int(box_logs[-1]["id"]) == int(last_day_break[4]):
             box_logs[-1]["break_dir"] = "UP_4H" if last_day_break[1] == "UP" else "DN_4H"
-        all_m6 = generate_mtf_15m_div_events(df_15m, df_4h, vol_mult=1.2, dif_ratio=0.92, min_stop_pct=0.006)
+        all_macd = generate_mtf_15m_div_events(df_15m, df_4h, vol_mult=1.2, dif_ratio=0.92, min_stop_pct=0.006)
+        if BTC_CHOP_RSI_ENABLED:
+            all_rsi = generate_mtf_15m_rsi_div_events(
+                df_15m,
+                df_4h,
+                period=BTC_CHOP_RSI_PERIOD,
+                high_thr=BTC_CHOP_RSI_HIGH_THR,
+                low_thr=BTC_CHOP_RSI_LOW_THR,
+                pullback_min=BTC_CHOP_RSI_PULLBACK,
+                div_min=BTC_CHOP_RSI_DIV_MIN,
+                vol_mult=1.2,
+                min_stop_pct=0.006,
+            )
+            all_m6 = _merge_15m_signals_or(all_macd, all_rsi, cooldown=8)
+        else:
+            all_m6 = all_macd
 
     e4_2b = generate_4h_vic_events(df_4h, StrategyMode.ONLY_2B)
     e4_123 = generate_4h_vic_events(df_4h, StrategyMode.ONLY_123)
@@ -1513,16 +1748,22 @@ def prepare_symbol_context(
             return True
         return False
 
+    bf_src_events = all_m6 if is_eth else all_macd
     bf_a12 = [
-        e for e in all_m6
+        e for e in bf_src_events
         if e.meta.get("vol_src", "CROSS") == "CROSS"
         and _bf_ok(e)
         and (e.risk_dist / max(e.entry_price, 1e-9) <= BF_MAX_RAW_SL_PCT)
+        and (is_eth or (not BTC_BF_WICK_ENABLED) or float(e.meta.get("rej_ratio", 0.0)) >= BTC_BF_WICK_MIN_REJ)
     ]
     chop_m6 = [e for e in all_m6 if not bool(bfl15[e.bar_index] or bfs15[e.bar_index])]
     strict_chop_m6 = [e for e in chop_m6 if e.meta.get("vol_src", "CROSS") == "CROSS"]
     chop_htf = [e for e in (m2b + m123) if not bool(bfl15[e.bar_index] or bfs15[e.bar_index])]
-    all_raw_events = all_m6 + m2b + m123
+    all_raw_events = (
+        all_m6 + m2b + m123
+        if is_eth
+        else [e for e in all_macd if bool(bfl15[e.bar_index] or bfs15[e.bar_index])] + chop_m6 + m2b + m123
+    )
 
     return SymbolContext(
         symbol=sym_u,
@@ -1751,7 +1992,8 @@ def evaluate_entry_state(
                     reason = f"ETH V1 觸發大魚 {d_str}（緊貼 15m 壓力/支撐，停損 {abs(entry-sl)/entry*100:.2f}% ≤ 1.2%），100% 長抱不設止盈。{rev_suffix}{cu_suffix}"
                     strat_c = "ETH_V1_BF_A12"
                 else:
-                    reason = f"觸發大魚 {d_str} 訊號（4H 壓力/支撐＋15m 背離＋放量≥1.2x），100% 長抱不設止盈。{rev_suffix}{cu_suffix}"
+                    wick_txt = f"＋收盤影線拒絕≥{int(round(BTC_BF_WICK_MIN_REJ*100))}%" if BTC_BF_WICK_ENABLED else ""
+                    reason = f"觸發大魚 {d_str} 訊號（4H 壓力/支撐＋15m MACD 背離＋放量≥1.2x{wick_txt}），100% 長抱不設止盈。{rev_suffix}{cu_suffix}"
                     strat_c = "BF_A12"
                 pending_sig_bar_idx = cand_bf.bar_index
                 pending = PendingEntry(
@@ -1781,12 +2023,14 @@ def evaluate_entry_state(
             if bf_dir == 1 and not above_ema20:
                 reason = f"{'共用 BTC ' if is_eth else ''}大魚多燈亮起，但 {sym_lbl} 日線收盤仍在 EMA20 下方（防接飛刀啟動，暫不開多）。"
             elif bf_dir == 0:
+                wick_wait = f"＋收盤影線≥{int(round(BTC_BF_WICK_MIN_REJ*100))}%" if ((not is_eth) and BTC_BF_WICK_ENABLED) else ""
                 if not above_ema20:
-                    reason = f"{'共用 BTC ' if is_eth else ''}大魚多空雙燈亮起（{sym_lbl} 日線在 EMA20 下方，僅准空單），等待 4H 壓力出現緊貼 15m MACD 背離＋放量。"
+                    reason = f"{'共用 BTC ' if is_eth else ''}大魚多空雙燈亮起（{sym_lbl} 日線在 EMA20 下方，僅准空單），等待 4H 壓力出現緊貼 15m MACD 背離＋放量{wick_wait}。"
                 else:
-                    reason = f"{'共用 BTC ' if is_eth else ''}大魚多空雙燈亮起，等待 4H 關鍵位出現 15m MACD 背離＋放量（原始止損 ≤ 1.2%）。"
+                    reason = f"{'共用 BTC ' if is_eth else ''}大魚多空雙燈亮起，等待 4H 關鍵位出現 15m MACD 背離＋放量{wick_wait}（原始止損 ≤ 1.2%）。"
             else:
-                reason = f"{'共用 BTC ' if is_eth else ''}大魚 {'多' if bf_dir == 1 else '空'} 燈亮起，{sym_lbl} 等待 4H 壓力/支撐位出現緊貼 15m 背離（原始止損 ≤ 1.2%）。"
+                wick_wait = f"＋收盤影線≥{int(round(BTC_BF_WICK_MIN_REJ*100))}%" if ((not is_eth) and BTC_BF_WICK_ENABLED) else ""
+                reason = f"{'共用 BTC ' if is_eth else ''}大魚 {'多' if bf_dir == 1 else '空'} 燈亮起，{sym_lbl} 等待 4H 壓力/支撐位出現緊貼 15m 背離{wick_wait}（原始止損 ≤ 1.2%）。"
 
     elif (not is_eth) and cur_act and cur_hi is not None and cur_lo is not None:
         bw = cur_hi - cur_lo
@@ -1975,8 +2219,9 @@ def evaluate_entry_state(
                         action = d_str
                         edge_pct_i = int(round(BOX_FAST15M_EDGE_ZONE * 100.0))
                         if is_fast_edge:
+                            sig_lbl = "RSI" if cand.signal_type == "MTF_15M_RSI_DIV" else "MACD"
                             strat_name = "CHOP_EDGE20_15M"
-                            reason = f"動態箱體 Box #{b_bid} 箱緣 {edge_pct_i}% 快攻觸發 {d_str}（15m 緊貼背離 ≤1.2% 免等 4H・賺賠比 {rr:.2f}R ≥ {BOX_CHOP_MIN_RR:.1f}R）。{rev_suffix}{cu_suffix}"
+                            reason = f"動態箱體 Box #{b_bid} 箱緣 {edge_pct_i}% 快攻觸發 {d_str}（15m {sig_lbl} 緊貼背離 ≤1.2% 免等 4H・賺賠比 {rr:.2f}R ≥ {BOX_CHOP_MIN_RR:.1f}R）。{rev_suffix}{cu_suffix}"
                             sl_note_s = f"箱緣 {edge_pct_i}% 快攻・箱體外 0.25×日ATR（Box #{b_bid}）{tp_rule_hint}{rev_suffix}{cu_suffix}"
                         else:
                             strat_name = "CHOP_METHOD_C"
@@ -2015,9 +2260,10 @@ def evaluate_entry_state(
                     reason = f"箱體訊號賠率僅 {last_chop_rr_skip:.2f}R < {BOX_CHOP_MIN_RR:.1f}R（進場位置太靠近箱子中間），自動跳過。"
                 else:
                     edge_pct_i = int(round(BOX_FAST15M_EDGE_ZONE * 100.0))
+                    div_lbl = "15m MACD/RSI 背離" if BTC_CHOP_RSI_ENABLED else "15m MACD 背離"
                     reason = (
-                        f"動態箱體 Box #{cur_bid} 成型中，等待 48h 內同時出現 15m MACD 背離＋4H 2B/1-2-3 雙重確認"
-                        f"（或箱體上下緣 {edge_pct_i}% 內出現緊貼 15m MACD 背離 ≤1.2% 免等 4H 快攻）。"
+                        f"動態箱體 Box #{cur_bid} 成型中，等待 48h 內同時出現 {div_lbl}＋4H 2B/1-2-3 雙重確認"
+                        f"（或箱體上下緣 {edge_pct_i}% 內出現緊貼 {div_lbl} ≤1.2% 免等 4H 快攻）。"
                     )
 
     elif is_eth and exp_bias in ("BEARISH", "BULLISH"):
@@ -2269,9 +2515,11 @@ def evaluate_entry_state(
             if d_e == 1 and not above_ema20:
                 reasons_e.append("EMA20 防接飛刀")
             if e.signal_type != "MTF_15M_DIV":
-                reasons_e.append("大魚檔僅取 15m 背離")
+                reasons_e.append("大魚檔僅取 15m MACD 背離")
             elif is_peak_src:
                 reasons_e.append("大魚檔需收盤放量（不含插針量）")
+            elif (not is_eth) and BTC_BF_WICK_ENABLED and float(e.meta.get("rej_ratio", 1.0)) < BTC_BF_WICK_MIN_REJ:
+                reasons_e.append(f"收盤影線拒絕 {float(e.meta.get('rej_ratio', 0.0))*100:.0f}% < {BTC_BF_WICK_MIN_REJ*100:.0f}%")
             if e.risk_dist / max(e.entry_price, 1e-9) > BF_MAX_RAW_SL_PCT:
                 reasons_e.append("原始止損 > 1.2%")
             if reasons_e:
@@ -2294,7 +2542,7 @@ def evaluate_entry_state(
                     if not (edge_lo_e <= pos_e <= edge_hi_e):
                         status_txt = f"未進場：箱內 {pos_e:.0f}% 非{'上緣' if want_d_e==-1 else '下緣'}35%"
                         status_cls = "badge-amber"
-                    elif e.signal_type == "MTF_15M_DIV" and (e.risk_dist / max(e.entry_price, 1e-9) > BF_MAX_RAW_SL_PCT):
+                    elif e.signal_type in M15_DIV_SIGNAL_TYPES and (e.risk_dist / max(e.entry_price, 1e-9) > BF_MAX_RAW_SL_PCT):
                         w_lo = max(0, e.bar_index - ARM_WINDOW_15M_BARS)
                         if not any(h.direction == d_e and w_lo <= h.bar_index <= e.bar_index for h in ctx.chop_htf):
                             status_txt = "未進場：止損 > 1.2% 且缺4H確認"
@@ -2302,7 +2550,7 @@ def evaluate_entry_state(
                         elif e.bar_index < t_last:
                             status_txt = "歷史參考訊號"
                             status_cls = "badge-slate"
-                    elif e.signal_type != "MTF_15M_DIV":
+                    elif e.signal_type not in M15_DIV_SIGNAL_TYPES:
                         w_lo = max(0, e.bar_index - ARM_WINDOW_15M_BARS)
                         if not any(m.direction == d_e and w_lo <= m.bar_index <= e.bar_index for m in ctx.chop_m6):
                             status_txt = "未進場：缺15m背離配對"
@@ -2316,7 +2564,7 @@ def evaluate_entry_state(
             else:
                 reasons_e = []
                 w_lo = max(0, e.bar_index - ARM_WINDOW_15M_BARS)
-                if e.signal_type == "MTF_15M_DIV":
+                if e.signal_type in M15_DIV_SIGNAL_TYPES:
                     has_pair = any(h.direction == d_e and w_lo <= h.bar_index <= e.bar_index for h in ctx.chop_htf)
                     if not has_pair:
                         pos_frac_e = (e.entry_price - cur_lo) / bw_e
@@ -2399,7 +2647,10 @@ def evaluate_entry_state(
             )
             status_cls = "badge-slate"
 
-        sig_type_disp = "MTF_15M_DIV(箱緣插針量)" if is_peak_src else e.signal_type
+        sig_type_disp = (
+            "MTF_15M_DIV(箱緣插針量)" if is_peak_src
+            else ("MTF_15M_RSI_DIV" if e.signal_type == "MTF_15M_RSI_DIV" else e.signal_type)
+        )
         recent_list.append({
             "time_tw": fmt_tw(ts_c),
             "type": sig_type_disp,
