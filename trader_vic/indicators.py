@@ -153,18 +153,28 @@ def compute_ema(values: np.ndarray, period: int) -> np.ndarray:
 
 
 def compute_rolling_sma(values: np.ndarray, period: int) -> np.ndarray:
-    """Compute strictly causal trailing Simple Moving Average."""
+    """Compute strictly causal trailing Simple Moving Average (NaN-safe)."""
     if period < 1:
         raise ValueError(f"period must be >= 1, got {period!r}")
-    n = len(values)
+    arr = np.asarray(values, dtype=np.float64)
+    n = len(arr)
     sma = np.full(n, np.nan, dtype=np.float64)
     if n < period:
         return sma
 
-    csum = np.cumsum(values, dtype=np.float64)
-    sma[period - 1] = csum[period - 1] / float(period)
-    if n > period:
-        sma[period:] = (csum[period:] - csum[:-period]) / float(period)
+    valid = np.isfinite(arr)
+    csum_val = np.cumsum(np.where(valid, arr, 0.0), dtype=np.float64)
+    csum_cnt = np.cumsum(valid.astype(np.int64))
+
+    end_vals = csum_val[period - 1 :]
+    end_cnts = csum_cnt[period - 1 :]
+    prev_vals = np.concatenate(([0.0], csum_val[: n - period]))
+    prev_cnts = np.concatenate(([0], csum_cnt[: n - period]))
+    win_cnt = end_cnts - prev_cnts
+    full_mask = win_cnt == period
+    out_slice = np.full(n - period + 1, np.nan, dtype=np.float64)
+    out_slice[full_mask] = (end_vals[full_mask] - prev_vals[full_mask]) / float(period)
+    sma[period - 1 :] = out_slice
     return sma
 
 
@@ -241,6 +251,8 @@ class CausalPivotTracker:
         new_major: list[Pivot] = []
         use_swing_filter = self.min_pivot_swing_atr > 0.0
         atr_valid = math.isfinite(atr_t) and atr_t > 0.0
+        prev_major_high = self.major_highs[-1] if self.major_highs else None
+        prev_major_low = self.major_lows[-1] if self.major_lows else None
 
         cand_h = float(highs[p])
         is_high = (
@@ -254,7 +266,7 @@ class CausalPivotTracker:
                 self.major_highs.append(hp)
                 new_major.append(hp)
             elif atr_valid:
-                last_opp = self.major_lows[-1] if self.major_lows else None
+                last_opp = prev_major_low
                 if last_opp is None or (cand_h - last_opp.price) >= self.min_pivot_swing_atr * atr_t:
                     self.major_highs.append(hp)
                     new_major.append(hp)
@@ -271,7 +283,7 @@ class CausalPivotTracker:
                 self.major_lows.append(lp)
                 new_major.append(lp)
             elif atr_valid:
-                last_opp = self.major_highs[-1] if self.major_highs else None
+                last_opp = prev_major_high
                 if last_opp is None or (last_opp.price - cand_l) >= self.min_pivot_swing_atr * atr_t:
                     self.major_lows.append(lp)
                     new_major.append(lp)
